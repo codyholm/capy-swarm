@@ -1,0 +1,280 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace CapySwarm.Game
+{
+    /// <summary>
+    /// Structured log emitter for CAPYTEST automation testing.
+    /// Format: CAPYTEST v=1 event=<name> key=value ...
+    /// </summary>
+    public static class CapyTestLog
+    {
+        private const string Prefix = "CAPYTEST v=1";
+        private static bool _enabled = false;
+
+        public static bool IsEnabled => _enabled;
+
+        public static void Enable() => _enabled = true;
+        public static void Disable() => _enabled = false;
+
+        // For testing: last formatted line (before print)
+        private static string _lastFormattedLine = null;
+        public static string LastFormattedLine => _lastFormattedLine;
+
+        // Lazy-initialized print action - allows tests to override before Unity is touched
+        private static Action<string> _printAction = null;
+
+        /// <summary>
+        /// Delegate for printing log lines. Defaults to UnityEngine.Debug.Log.
+        /// Tests can set this to Console.WriteLine or a no-op before calling any logging methods.
+        /// </summary>
+        public static Action<string> PrintAction
+        {
+            get => _printAction ??= CreateUnityPrintAction();
+            set => _printAction = value;
+        }
+
+        // Separate method to isolate Unity reference - only JIT compiled when called
+        private static Action<string> CreateUnityPrintAction() => s => UnityEngine.Debug.Log(s);
+
+        private static void Log(string eventName, params (string key, object value)[] fields)
+        {
+            if (!_enabled) return;
+
+            _lastFormattedLine = FormatLine(eventName, fields);
+            PrintAction(_lastFormattedLine);
+        }
+
+        /// <summary>
+        /// Format a log line without printing. Useful for testing.
+        /// </summary>
+        public static string FormatLine(string eventName, params (string key, object value)[] fields)
+        {
+            var sb = new StringBuilder(Prefix);
+            sb.Append($" event={eventName}");
+
+            foreach (var (key, value) in fields)
+            {
+                var v = value?.ToString() ?? "none";
+                // Escape spaces in values
+                if (v.Contains(' '))
+                    v = $"\"{v}\"";
+                sb.Append($" {key}={v}");
+            }
+
+            return sb.ToString();
+        }
+
+        public static void RunStart(string arena, string mode, int? seed, int runSeconds,
+            bool captureEnabled, float? captureStartSeconds = null, float? captureEverySeconds = null,
+            float? snapshotEverySeconds = null, string reportPath = null)
+        {
+            var fields = new System.Collections.Generic.List<(string, object)>
+            {
+                ("arena", arena),
+                ("mode", mode),
+                ("seed", seed.HasValue ? seed.Value : (object)"none"),
+                ("run_seconds", runSeconds),
+                ("capture_enabled", captureEnabled.ToString().ToLowerInvariant())
+            };
+
+            if (captureEnabled)
+            {
+                if (captureStartSeconds.HasValue)
+                    fields.Add(("capture_start_seconds", captureStartSeconds.Value));
+                if (captureEverySeconds.HasValue)
+                    fields.Add(("capture_every_seconds", captureEverySeconds.Value));
+            }
+
+            if (snapshotEverySeconds.HasValue)
+                fields.Add(("snapshot_every_seconds", snapshotEverySeconds.Value));
+
+            fields.Add(("report_path", reportPath ?? "none"));
+
+            Log("run_start", fields.ToArray());
+        }
+
+        public static void Spawn(string type, int count, int total, string enemyType = null)
+        {
+            if (enemyType != null)
+                Log("spawn", ("type", type), ("enemy_type", enemyType), ("count", count), ("total", total));
+            else
+                Log("spawn", ("type", type), ("count", count), ("total", total));
+        }
+
+        public static void Pickup(string type, string by, int playerSize)
+        {
+            Log("pickup", ("type", type), ("by", by), ("player_size", playerSize));
+        }
+
+        public static void AbilityChoiceOpened(int frame, float tSeconds, string source)
+        {
+            Log("ability_choice_opened",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("source", source));
+        }
+
+        public static void AbilityChoicesRolled(int frame, float tSeconds, string source, IReadOnlyList<string> choices)
+        {
+            Log("ability_choices_rolled",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("source", source),
+                ("choices", JoinValues(choices)));
+        }
+
+        public static void AbilityRerolled(int frame, float tSeconds, string source, int rerollCount, IReadOnlyList<string> choices)
+        {
+            Log("ability_rerolled",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("source", source),
+                ("reroll_count", rerollCount),
+                ("choices", JoinValues(choices)));
+        }
+
+        public static void AbilityPicked(int frame, float tSeconds, string abilityId, int tier, int abilitiesChosen, string source)
+        {
+            Log("ability_picked",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("ability_id", abilityId),
+                ("tier", tier),
+                ("abilities_chosen", abilitiesChosen),
+                ("source", source));
+        }
+
+        public static void AbilityCast(int frame, float tSeconds, string abilityId, int tier, int count)
+        {
+            Log("ability_cast",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("ability_id", abilityId),
+                ("tier", tier),
+                ("count", count));
+        }
+
+        public static void AbilityHit(int frame, float tSeconds, string abilityId, int damage, bool defeated)
+        {
+            Log("ability_hit",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("ability_id", abilityId),
+                ("damage", damage),
+                ("defeated", defeated.ToString().ToLowerInvariant()));
+        }
+
+        public static void AbilityDefeat(int frame, float tSeconds, string abilityId, int damage)
+        {
+            Log("ability_defeat",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("ability_id", abilityId),
+                ("damage", damage));
+        }
+
+        public static void AbilityChargeAbsorbed(int frame, float tSeconds, string abilityId, int chargesRemaining)
+        {
+            Log("ability_charge_absorbed",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("ability_id", abilityId),
+                ("charges_remaining", chargesRemaining));
+        }
+
+        public static void AbilityCooldownsReset(int frame, float tSeconds, string source)
+        {
+            Log("ability_cooldowns_reset",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("source", source));
+        }
+
+        public static void Battle(int playerSizeBefore, int playerSizeAfter, int botSizeBefore, int botSizeAfter, string result)
+        {
+            Log("battle",
+                ("player_size_before", playerSizeBefore),
+                ("player_size_after", playerSizeAfter),
+                ("bot_size_before", botSizeBefore),
+                ("bot_size_after", botSizeAfter),
+                ("result", result));
+        }
+
+        public static void BattleContact(float leaderDistance, float minSegmentDistance, float contactRadius)
+        {
+            Log("battle_contact",
+                ("leader_distance", leaderDistance),
+                ("min_segment_distance", minSegmentDistance),
+                ("contact_radius", contactRadius));
+        }
+
+        public static void RespawnScheduled(string enemyType, float delaySeconds, int? frame = null, float? tSeconds = null)
+        {
+            if (frame.HasValue && tSeconds.HasValue)
+            {
+                Log("respawn_scheduled",
+                    ("enemy_type", enemyType),
+                    ("delay_seconds", delaySeconds),
+                    ("frame", frame.Value),
+                    ("t_seconds", tSeconds.Value));
+                return;
+            }
+
+            Log("respawn_scheduled", ("enemy_type", enemyType), ("delay_seconds", delaySeconds));
+        }
+
+        public static void Respawned(string enemyType, float posX, float posY)
+        {
+            Log("respawned", ("enemy_type", enemyType), ("position_x", posX), ("position_y", posY));
+        }
+
+        public static void Screenshot(string path, int frame)
+        {
+            Log("screenshot", ("path", path), ("frame", frame));
+        }
+
+        public static void Snapshot(int frame, float tSeconds, float playerX, float playerY, int playerSize, int botCount)
+        {
+            Log("snapshot",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("player_x", playerX),
+                ("player_y", playerY),
+                ("player_size", playerSize),
+                ("bot_count", botCount));
+        }
+
+        public static void AssertionFailed(string id, string message, int frame)
+        {
+            Log("assertion_failed", ("id", id), ("message", message), ("frame", frame));
+        }
+
+        public static void Report(string path, string format = "json")
+        {
+            Log("report", ("path", path), ("format", format));
+        }
+
+        public static void Summary(int totalSpawns, int totalPickups, int totalBattles, int totalRespawns,
+            int finalPlayerSize, int finalBotCount, int assertionFailures)
+        {
+            Log("summary",
+                ("total_spawns", totalSpawns),
+                ("total_pickups", totalPickups),
+                ("total_battles", totalBattles),
+                ("total_respawns", totalRespawns),
+                ("final_player_size", finalPlayerSize),
+                ("final_bot_count", finalBotCount),
+                ("assertion_failures", assertionFailures));
+        }
+
+        private static string JoinValues(IReadOnlyList<string> values)
+        {
+            if (values == null || values.Count == 0)
+                return "none";
+
+            return string.Join(",", values);
+        }
+    }
+}

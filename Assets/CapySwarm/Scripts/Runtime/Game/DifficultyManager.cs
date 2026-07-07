@@ -1,0 +1,75 @@
+using UnityEngine;
+using CapySwarm.Types;
+
+namespace CapySwarm.Game
+{
+    public sealed class DifficultyManager
+    {
+        private readonly System.Func<int> _getCurrentBotCount;
+        private readonly System.Action _spawnAdditionalBot;
+        private readonly System.Action _applyBotSpeedMultiplier;
+
+        public DifficultyManager(
+            System.Func<int> getCurrentBotCount,
+            System.Action spawnAdditionalBot,
+            System.Action applyBotSpeedMultiplier)
+        {
+            _getCurrentBotCount = getCurrentBotCount;
+            _spawnAdditionalBot = spawnAdditionalBot;
+            _applyBotSpeedMultiplier = applyBotSpeedMultiplier;
+        }
+
+        public void Update(RoundState state)
+        {
+            if (state == null) return;
+            if (state.Mode != GameMode.Endless) return;
+
+            float elapsed = state.ElapsedTime;
+            int maxBots = state.ArenaConfig.Tuning?.EndlessMaxBotCountOverride ?? GameConstants.EndlessMaxBotCount;
+
+            // Bot spawning: every 60s starting at t=60. Catch-up while loop (D5) — if bot count is
+            // already at the cap, break WITHOUT advancing LastBotSpawnTime so a freed-up slot
+            // (e.g. a bot defeated) is picked up on a later Update() call instead of losing the tick.
+            while (elapsed - state.LastBotSpawnTime >= GameConstants.EndlessBotSpawnInterval)
+            {
+                if (_getCurrentBotCount() >= maxBots) break;
+
+                _spawnAdditionalBot();
+                state.LastBotSpawnTime += GameConstants.EndlessBotSpawnInterval;
+                Debug.Log($"Endless: Spawned additional bot at t={elapsed:F0}s. Total bots: {_getCurrentBotCount()}");
+            }
+
+            // Speed increase: first increase at t=90 (60 + 30s offset from bot spawn), then every
+            // 60s thereafter. Catch-up while loop (D5) — each iteration recomputes its own next
+            // threshold since the first gap (90s) differs from the steady-state interval (60s).
+            float speedStartTime = GameConstants.EndlessBotSpawnInterval + GameConstants.EndlessSpeedIncreaseOffset; // 60 + 30 = 90
+            while (state.CurrentSpeedMultiplier < GameConstants.EndlessMaxSpeedMultiplier)
+            {
+                float nextThreshold = state.LastSpeedIncreaseTime <= 0f
+                    ? speedStartTime
+                    : state.LastSpeedIncreaseTime + GameConstants.EndlessSpeedIncreaseInterval;
+
+                if (elapsed < nextThreshold) break;
+
+                state.CurrentSpeedMultiplier = Mathf.Min(
+                    state.CurrentSpeedMultiplier + GameConstants.EndlessSpeedIncreasePercent,
+                    GameConstants.EndlessMaxSpeedMultiplier);
+                state.LastSpeedIncreaseTime = nextThreshold;
+                _applyBotSpeedMultiplier();
+                Debug.Log($"Endless: Speed increased to {state.CurrentSpeedMultiplier:P0} at t={elapsed:F0}s");
+            }
+
+            while (elapsed - state.LastPressureRampTime >= GameConstants.EndlessPressureRampInterval)
+            {
+                state.PressureLevel++;
+                state.LastPressureRampTime += GameConstants.EndlessPressureRampInterval;
+            }
+
+            while (elapsed - state.LastEnergySpawnRateRampTime >= GameConstants.EndlessEnergySpawnRateRampInterval)
+            {
+                state.EnergySpawnRateLevel++;
+                state.LastEnergySpawnRateRampTime += GameConstants.EndlessEnergySpawnRateRampInterval;
+            }
+        }
+    }
+}

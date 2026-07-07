@@ -1,0 +1,112 @@
+namespace CapySwarm.Tests
+{
+    using CapySwarm.Game;
+    using CapySwarm.Types;
+    using static CapySwarm.Testing.Assertions;
+    using TestSuite = NUnit.Framework.TestFixtureAttribute;
+    using TestCase = NUnit.Framework.TestCaseAttribute;
+
+    // GameLogic.CreateRoundState(ArenaId.Mall, GameMode.Endless, 1024, 800) — that factory is
+    // Cluster 12's job (needs Arenas.cs from Cluster 10 too) and doesn't exist yet at Cluster 8.
+    // Adapted to construct RoundState/ArenaConfig directly (DifficultyManager.Update only reads
+    // state.ArenaConfig.Tuning?.EndlessMaxBotCountOverride, which a bare `new ArenaConfig()`
+    // satisfies via the null-conditional fallback to GameConstants.EndlessMaxBotCount). Same
+    // "clusters compile against only earlier clusters" reasoning as the ScalingArchitectureTests /
+    // DemoMode splits logged in Clusters 2/4.
+    [TestSuite]
+    public class DifficultyManagerTests
+    {
+        private static RoundState NewEndlessState() => new RoundState
+        {
+            Mode = GameMode.Endless,
+            ArenaConfig = new ArenaConfig(),
+        };
+
+        [TestCase]
+        public void Update_LargeElapsedTime_CatchesUpPressureRamp()
+        {
+            var state = NewEndlessState();
+            state.ElapsedTime = GameConstants.EndlessPressureRampInterval * 3;
+            state.CurrentSpeedMultiplier = GameConstants.EndlessMaxSpeedMultiplier;
+
+            var manager = new DifficultyManager(
+                getCurrentBotCount: () => GameConstants.EndlessMaxBotCount,
+                spawnAdditionalBot: () => { },
+                applyBotSpeedMultiplier: () => { });
+
+            manager.Update(state);
+
+            AssertInt(state.PressureLevel).IsEqual(3);
+            AssertFloat(state.LastPressureRampTime).IsEqual(state.ElapsedTime);
+            AssertInt(state.EnergySpawnRateLevel).IsEqual(3);
+            AssertFloat(state.LastEnergySpawnRateRampTime).IsEqual(state.ElapsedTime);
+        }
+
+        [TestCase]
+        public void Update_PressureAndEnergySpawnRateRamps_CatchUpIndependently()
+        {
+            var state = NewEndlessState();
+            state.ElapsedTime = GameConstants.EndlessPressureRampInterval * 3;
+            state.PressureLevel = 2;
+            state.LastPressureRampTime = GameConstants.EndlessPressureRampInterval * 2;
+            state.CurrentSpeedMultiplier = GameConstants.EndlessMaxSpeedMultiplier;
+
+            var manager = new DifficultyManager(
+                getCurrentBotCount: () => GameConstants.EndlessMaxBotCount,
+                spawnAdditionalBot: () => { },
+                applyBotSpeedMultiplier: () => { });
+
+            manager.Update(state);
+
+            AssertInt(state.PressureLevel).IsEqual(3);
+            AssertFloat(state.LastPressureRampTime).IsEqual(state.ElapsedTime);
+            AssertInt(state.EnergySpawnRateLevel).IsEqual(3);
+            AssertFloat(state.LastEnergySpawnRateRampTime).IsEqual(state.ElapsedTime);
+        }
+
+        // loops, not just pressure/energy. Regression guard: a single big ElapsedTime jump must
+        // land in the exact same RoundState as the equivalent sequence of small per-second ticks
+        // — this is the property that single-step `if`-based ramps would fail (they'd silently
+        // "lose" ticks on the jump path, e.g. after an app background/resume on mobile).
+        [TestCase]
+        public void Update_300SecondJump_MatchesState_Of300OneSecondUpdates()
+        {
+            int jumpBotCount = 0;
+            var jumpState = NewEndlessState();
+            var jumpManager = new DifficultyManager(
+                getCurrentBotCount: () => jumpBotCount,
+                spawnAdditionalBot: () => jumpBotCount++,
+                applyBotSpeedMultiplier: () => { });
+
+            jumpState.ElapsedTime = 300f;
+            jumpManager.Update(jumpState);
+
+            int incBotCount = 0;
+            var incState = NewEndlessState();
+            var incManager = new DifficultyManager(
+                getCurrentBotCount: () => incBotCount,
+                spawnAdditionalBot: () => incBotCount++,
+                applyBotSpeedMultiplier: () => { });
+
+            for (int t = 1; t <= 300; t++)
+            {
+                incState.ElapsedTime = t;
+                incManager.Update(incState);
+            }
+
+            AssertInt(jumpBotCount).IsEqual(incBotCount);
+            AssertFloat(jumpState.LastBotSpawnTime).IsEqual(incState.LastBotSpawnTime);
+            AssertFloat(jumpState.CurrentSpeedMultiplier).IsEqual(incState.CurrentSpeedMultiplier);
+            AssertFloat(jumpState.LastSpeedIncreaseTime).IsEqual(incState.LastSpeedIncreaseTime);
+            AssertInt(jumpState.PressureLevel).IsEqual(incState.PressureLevel);
+            AssertFloat(jumpState.LastPressureRampTime).IsEqual(incState.LastPressureRampTime);
+            AssertInt(jumpState.EnergySpawnRateLevel).IsEqual(incState.EnergySpawnRateLevel);
+            AssertFloat(jumpState.LastEnergySpawnRateRampTime).IsEqual(incState.LastEnergySpawnRateRampTime);
+
+            // Sanity: the jump path actually caught up (didn't silently freeze at 0/1.0).
+            AssertInt(jumpBotCount).IsGreater(0);
+            AssertFloat(jumpState.CurrentSpeedMultiplier).IsGreater(1.0f);
+            AssertInt(jumpState.PressureLevel).IsGreater(0);
+        }
+    }
+}
