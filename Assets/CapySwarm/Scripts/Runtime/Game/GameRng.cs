@@ -14,6 +14,8 @@ namespace CapySwarm.Game
         /// <summary>Returns a random int in [min, maxExclusive).</summary>
         public static int Range(int min, int maxExclusive) => Source.Next(min, maxExclusive);
 
+        public static int RangeInclusive(int min, int max) => Source.Next(min, max + 1);
+
         /// <summary>Returns a random float in [min, max).</summary>
         public static float RangeF(float min, float max) => min + (NextFloat() * (max - min));
 

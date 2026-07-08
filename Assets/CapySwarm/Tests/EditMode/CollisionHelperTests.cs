@@ -42,13 +42,13 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
-        public void IsWithinRadius_ZeroRadius_OnlyEqualPositionsTrue()
+        public void IsWithinRadius_ZeroRadius_AlwaysReturnsFalse()
         {
             var a = new Vector2(0, 0);
             var b = new Vector2(0, 0); // Same position, distance = 0
             float radius = 0;
 
-            // distance 0 < radius 0 = false
+            // ..._OnlyEqualPositionsTrue (the old name claimed the opposite of what the body asserts).
             AssertBool(CollisionHelper.IsWithinRadius(a, b, radius)).IsFalse();
         }
 

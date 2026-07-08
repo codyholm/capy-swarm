@@ -1,0 +1,477 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using CapySwarm.Config;
+using CapySwarm.Types;
+
+namespace CapySwarm.Game.Orchestrators
+{
+    public sealed class CollisionsOrchestrator
+    {
+        private const float PlayerBoundsMarginPx = 20f;
+
+        /// <summary>Ends the round on a fatal battle (wired to RoundFlowOrchestrator.EndRound). Falls
+        /// back to flagging IsGameOver if unset (tests).</summary>
+        public Action<GameContext> EndRound { get; set; }
+
+        // ==================== FRAME STEP 10: player collisions ====================
+        public void CheckPlayerCollisions(GameContext ctx)
+        {
+            if (ctx?.PlayerHerd == null || ctx.State == null) return;
+
+            // Cache player segment positions once per frame for all collision checks.
+            ctx.PlayerHerd.GetSegmentPositions(ctx.PlayerSegments);
+
+            var playerPos = ctx.PlayerHerd.LeaderPosition;
+            float leaderRadius = ctx.PlayerHerd.GetEffectiveLeaderRadius();
+            float foodRadius = ctx.PlayerHerd.GetEffectiveFoodRadius();
+            float coinRadius = ctx.PlayerHerd.GetEffectiveCoinRadius();
+
+            CheckFoodCollisions(ctx, foodRadius);
+            CheckCoinCollisions(ctx, coinRadius);
+            CheckEnergyCollisions(ctx, leaderRadius);
+            CheckShieldCollisions(ctx, leaderRadius);
+
+            if (!ctx.UsePhysicsObstacles)
+                CheckObstacleCollisions(ctx, playerPos, leaderRadius);
+
+            CheckBotBattles(ctx, playerPos);
+        }
+
+
+        private void CheckFoodCollisions(GameContext ctx, float pickupRadius)
+        {
+            var food = ctx.SnapshotActive(PickupType.Food);
+            for (int i = 0; i < food.Count; i++)
+            {
+                var f = food[i];
+                if (!AnySegmentWithin(ctx.PlayerSegments, f.PositionPx, pickupRadius))
+                    continue;
+
+                ctx.Pickups.Release(f);
+                ApplyPlayerFoodTick(ctx, f.PositionPx);
+                DemoReport.Inc("total_pickups");
+                break;
+            }
+        }
+
+        private void ApplyPlayerFoodTick(GameContext ctx, Vector2 worldPositionPx)
+        {
+            var state = ctx.State;
+            ctx.PlayerHerd.PulseLeader();
+
+            ctx.FoodEatenThisRound++;
+            if (ctx.FoodEatenThisRound >= GameConstants.FoodPerSegment)
+            {
+                ctx.PlayerHerd.Grow(GameConstants.FoodGrowthAmount);
+                ctx.FoodEatenThisRound = 0;
+
+                if (ctx.PlayerHerd.TotalSize > state.MaxHerdSize)
+                    state.MaxHerdSize = ctx.PlayerHerd.TotalSize;
+
+                // Keep later pickup checks THIS frame aligned with the newly-added follower.
+                ctx.PlayerHerd.GetSegmentPositions(ctx.PlayerSegments);
+            }
+
+            CapyTestLog.Pickup("food", "player", ctx.PlayerHerd.TotalSize);
+        }
+
+        private void CheckCoinCollisions(GameContext ctx, float pickupRadius)
+        {
+            var coins = ctx.SnapshotActive(PickupType.Coin);
+            for (int i = 0; i < coins.Count; i++)
+            {
+                var c = coins[i];
+                if (!AnySegmentWithin(ctx.PlayerSegments, c.PositionPx, pickupRadius))
+                    continue;
+
+                ctx.State.CoinsCollected++;
+                ctx.PlayerHerd.PulseLeader();
+                ctx.Pickups.Release(c);
+
+                CapyTestLog.Pickup("coin", "player", ctx.PlayerHerd.TotalSize);
+                DemoReport.Inc("total_pickups");
+                break;
+            }
+        }
+
+        private void CheckEnergyCollisions(GameContext ctx, float leaderRadius)
+        {
+            if (ctx.State.Mode != GameMode.Endless) return;
+
+            float pickupRadius = leaderRadius + GameConstants.EnergyCollisionRadius;
+            var energy = ctx.SnapshotActive(PickupType.Energy);
+            for (int i = 0; i < energy.Count; i++)
+            {
+                var e = energy[i];
+                if (!AnySegmentWithin(ctx.PlayerSegments, e.PositionPx, pickupRadius))
+                    continue;
+
+                ctx.State.LivesRemaining = Mathf.Min(ctx.State.LivesRemaining + 1, GameConstants.EndlessMaxLives);
+                ctx.Pickups.Release(e);
+
+                CapyTestLog.Pickup("energy", "player", ctx.PlayerHerd.TotalSize);
+                DemoReport.Inc("total_pickups");
+                break;
+            }
+        }
+
+        private void CheckShieldCollisions(GameContext ctx, float leaderRadius)
+        {
+            float pickupRadius = leaderRadius + GameConstants.ShieldPickupCollisionRadius;
+            var shields = ctx.SnapshotActive(PickupType.Shield);
+            for (int i = 0; i < shields.Count; i++)
+            {
+                var s = shields[i];
+                if (!AnySegmentWithin(ctx.PlayerSegments, s.PositionPx, pickupRadius))
+                    continue;
+
+                GrantShield(ctx, GameConstants.ShieldDuration);
+                ctx.Pickups.Release(s);
+
+                CapyTestLog.Pickup("shield", "player", ctx.PlayerHerd.TotalSize);
+                DemoReport.Inc("total_pickups");
+                break;
+            }
+        }
+
+        // ---- obstacles ----
+
+        /// <summary>Non-physics arenas: poll obstacle configs. Physics arenas use the bump event.</summary>
+        public void CheckObstacleCollisions(GameContext ctx, Vector2 playerPos, float leaderRadius)
+        {
+            var configs = ctx.State.ArenaConfig?.ObstacleConfigs;
+            if (configs == null) return;
+
+            foreach (var obstacle in configs)
+            {
+                if (CollisionHelper.IsWithinRadius(playerPos, obstacle.Position, leaderRadius + obstacle.Radius))
+                {
+                    HandleObstacleHit(ctx, obstacle.Position);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Physics arenas: called from HerdView.ObstacleBumped with the obstacle collider.</summary>
+        public void OnPlayerObstacleBumped(GameContext ctx, Collider2D obstacle)
+        {
+            if (ctx?.State == null || ctx.State.IsGameOver || obstacle == null) return;
+            Vector2 obstaclePosPx = ctx.UnitsToPx(obstacle.transform.position);
+            HandleObstacleHit(ctx, obstaclePosPx);
+        }
+
+        private void HandleObstacleHit(GameContext ctx, Vector2 obstaclePosPx)
+        {
+            var state = ctx.State;
+            bool canTakeDamage = (state.ElapsedTime - state.LastObstacleHitTime) >= GameConstants.ObstacleHitCooldown;
+
+            if (canTakeDamage)
+            {
+                state.LastObstacleHitTime = state.ElapsedTime;
+
+                if (!TryAbsorbIncomingHit(ctx, "obstacle", ctx.PlayerHerd.LeaderPosition))
+                {
+                    ctx.PlayerHerd.Shrink(GameConstants.ObstacleCollisionPenalty);
+                    ctx.PlayerHerd.FlashDamage();
+                    ctx.PlayerHerd.StartDamageFlicker(GameConstants.DamageFlickerDuration);
+
+                    if (state.Mode == GameMode.Endless && ctx.PlayerHerd.TotalSize <= 1)
+                    {
+                        state.LivesRemaining--;
+                        if (state.LivesRemaining > 0)
+                        {
+                            Vector2 safe = SpawnHelper.FindSafeSpawnNearCenter(state.ArenaConfig, 40f, 30f);
+                            ctx.PlayerHerd.SetLeaderPosition(safe);
+                        }
+                    }
+                }
+            }
+
+            // ALWAYS knockback (even while damage is on cooldown).
+            ApplyPlayerObstacleKnockback(ctx, obstaclePosPx);
+        }
+
+        // ---- bot battles ----
+
+        public void CheckBotBattles(GameContext ctx, Vector2 playerPos)
+        {
+            var state = ctx.State;
+            var bots = ctx.BotManager?.Bots;
+            if (bots == null) return;
+
+            bool isGodMode = state.ArenaId == ArenaId.SpriteShowcase;
+            bool canResolveBattle = (state.ElapsedTime - state.LastBotBattleTime) >= GameConstants.BotBattleCooldown;
+
+            ctx.PlayerHerd.GetSegmentPositions(ctx.PlayerSegments);
+
+            for (int i = bots.Count - 1; i >= 0; i--)
+            {
+                var bot = bots[i];
+                if (bot == null || !bot.Visible) continue;
+
+                bot.GetSegmentPositions(ctx.BotSegments);
+                float contactRadius = ctx.PlayerHerd.EffectiveCollisionRadius + bot.EffectiveCollisionRadius;
+
+                if (!CollisionHelper.AnyPointsWithinRadius(ctx.PlayerSegments, ctx.BotSegments, contactRadius))
+                    continue;
+
+                Vector2 closestBotSegmentPos = ClosestBotSegment(ctx, bot.LeaderPosition, out float minDistSq);
+
+                // Always separate on contact so herds don't "meld" while overlapping.
+                ApplyPlayerBotBattleKnockback(ctx, closestBotSegmentPos);
+
+                if (!canResolveBattle)
+                    break;
+
+                if (CapyTestLog.IsEnabled)
+                {
+                    float leaderDistance = Vector2.Distance(playerPos, bot.LeaderPosition);
+                    float minSegmentDistance = float.IsFinite(minDistSq) ? Mathf.Sqrt(minDistSq) : float.PositiveInfinity;
+                    CapyTestLog.BattleContact(leaderDistance, minSegmentDistance, contactRadius);
+                }
+
+                state.LastBotBattleTime = state.ElapsedTime;
+
+                int playerSizeBefore = ctx.PlayerHerd.TotalSize;
+                int botSizeBefore = bot.TotalSize;
+                (int playerDelta, int botDelta) = BattleHelper.ResolveBattle(playerSizeBefore, botSizeBefore);
+
+                if (playerDelta > 0)
+                {
+                    ctx.PlayerHerd.Grow(playerDelta);
+                }
+                else if (playerDelta < 0)
+                {
+                    if (!isGodMode && !TryAbsorbIncomingHit(ctx, "battle", ctx.PlayerHerd.LeaderPosition))
+                    {
+                        if (ctx.PlayerHerd.TotalSize <= 1)
+                        {
+                            if (state.Mode == GameMode.Endless)
+                            {
+                                state.LivesRemaining--;
+                                if (state.LivesRemaining > 0)
+                                {
+                                    Vector2 safe = SpawnHelper.FindSafeSpawnNearCenter(state.ArenaConfig, 40f, 30f);
+                                    ctx.PlayerHerd.SetLeaderPosition(safe);
+                                    return;
+                                }
+                            }
+
+                            InvokeEndRound(ctx);
+                            return;
+                        }
+
+                        int intendedLoss = -playerDelta;
+                        int actualLoss = Mathf.Min(intendedLoss, ctx.PlayerHerd.FollowerCount);
+                        if (actualLoss > 0)
+                        {
+                            ctx.PlayerHerd.Shrink(actualLoss);
+                            ctx.PlayerHerd.FlashDamage();
+                            ctx.PlayerHerd.StartDamageFlicker(GameConstants.DamageFlickerDuration);
+                        }
+                    }
+                }
+
+                if (botDelta > 0)
+                    bot.Grow(botDelta);
+                else if (botDelta < 0)
+                    bot.Shrink(-botDelta);
+
+                if (ctx.PlayerHerd.TotalSize > state.MaxHerdSize)
+                    state.MaxHerdSize = ctx.PlayerHerd.TotalSize;
+
+                string battleResult = playerDelta > 0 ? "player_won" : (botDelta > 0 ? "bot_won" : "draw");
+                CapyTestLog.Battle(playerSizeBefore, ctx.PlayerHerd.TotalSize, botSizeBefore, bot.TotalSize, battleResult);
+                DemoReport.Inc("total_battles");
+
+                if (BattleHelper.IsDefeated(bot.TotalSize))
+                    HandleBotDefeated(ctx, bot, botSizeBefore);
+
+                break; // one battle per frame
+            }
+        }
+
+        private void HandleBotDefeated(GameContext ctx, HerdView bot, int botSizeBeforeDefeat)
+        {
+            var state = ctx.State;
+            state.BotsDefeated++;
+
+            int coinsToSpawn = BattleHelper.GetDefeatCoins(botSizeBeforeDefeat);
+            int remaining = GameConstants.CoinMaxCount - ctx.ActiveCount(PickupType.Coin);
+            coinsToSpawn = remaining <= 0 ? 0 : Mathf.Min(coinsToSpawn, remaining);
+            for (int c = 0; c < coinsToSpawn; c++)
+            {
+                Vector2 offset = new Vector2(GameRng.RangeF(-20f, 20f), GameRng.RangeF(-20f, 20f));
+                SpawnController.SpawnCoinAt(ctx.Pickups, bot.LeaderPosition + offset,
+                    GameConstants.CoinMaxCount, () => ctx.ActiveCount(PickupType.Coin));
+            }
+
+            // scan for the bot to avoid double-scheduling (a defeated bot is hidden + scheduled once).
+            bool alreadyScheduled = false;
+            for (int i = 0; i < ctx.PendingBotRespawns.Count; i++)
+            {
+                if (ctx.PendingBotRespawns[i].view == bot) { alreadyScheduled = true; break; }
+            }
+
+            if (!alreadyScheduled)
+            {
+                bot.Visible = false;
+                float delaySeconds = GameRng.RangeF(GameConstants.BotRespawnDelaySeconds, GameConstants.BotRespawnDelaySeconds + 2f);
+                float respawnTime = state.ElapsedTime + delaySeconds;
+                ctx.PendingBotRespawns.Add((bot, respawnTime));
+
+                string enemyTypeStr = (bot.EnemyType?.ToString() ?? "none").ToLowerInvariant();
+                CapyTestLog.RespawnScheduled(enemyTypeStr, delaySeconds, null, state.ElapsedTime);
+            }
+        }
+
+        // ==================== FRAME STEP 10b: bots eat food ====================
+        public void CheckBotFoodCollisions(GameContext ctx)
+        {
+            var bots = ctx.BotManager?.Bots;
+            if (bots == null || bots.Count == 0) return;
+
+            var food = ctx.SnapshotActive(PickupType.Food);
+            if (food.Count == 0) return;
+
+            // Copy the snapshot into a dedicated reusable buffer (GC-free, mirrors the other scratch
+            // lists): SnapshotActive reuses ActiveScratch, and we mutate this list — nulling out
+            // consumed entries — across multiple bots (each eats at most one), so it needs its own.
+            var foodList = ctx.BotFoodScratch;
+            foodList.Clear();
+            foodList.AddRange(food);
+
+            foreach (var bot in bots)
+            {
+                if (bot == null || !bot.Visible) continue;
+
+                var botPos = bot.LeaderPosition;
+                float pickupRadius = bot.GetEffectiveFoodRadius();
+
+                for (int i = 0; i < foodList.Count; i++)
+                {
+                    var f = foodList[i];
+                    if (f == null) continue;
+                    if (!CollisionHelper.IsWithinRadius(botPos, f.PositionPx, pickupRadius))
+                        continue;
+
+                    foodList[i] = null; // consumed
+                    bot.PulseLeader();
+                    ctx.Pickups.Release(f);
+                    bot.Grow(GameConstants.FoodGrowthAmount);
+                    break;
+                }
+            }
+        }
+
+        // ==================== shared helpers ====================
+
+        private static bool AnySegmentWithin(List<Vector2> segments, Vector2 point, float radius)
+        {
+            for (int i = 0; i < segments.Count; i++)
+            {
+                if (CollisionHelper.IsWithinRadius(segments[i], point, radius))
+                    return true;
+            }
+            return false;
+        }
+
+        private static Vector2 ClosestBotSegment(GameContext ctx, Vector2 fallback, out float minDistSq)
+        {
+            Vector2 closest = fallback;
+            minDistSq = float.PositiveInfinity;
+            for (int p = 0; p < ctx.PlayerSegments.Count; p++)
+            {
+                var pPos = ctx.PlayerSegments[p];
+                for (int b = 0; b < ctx.BotSegments.Count; b++)
+                {
+                    float d2 = (pPos - ctx.BotSegments[b]).sqrMagnitude;
+                    if (d2 < minDistSq)
+                    {
+                        minDistSq = d2;
+                        closest = ctx.BotSegments[b];
+                    }
+                }
+            }
+            return closest;
+        }
+
+        private void GrantShield(GameContext ctx, float durationSeconds)
+        {
+            var state = ctx.State;
+            state.HasActiveShield = true;
+            state.ShieldExpiresAt = state.ElapsedTime + durationSeconds;
+            RefreshShieldVisual(ctx);
+        }
+
+        private bool TryAbsorbIncomingHit(GameContext ctx, string source, Vector2 popupPositionPx)
+        {
+            var state = ctx.State;
+            bool absorbed = false;
+            bool refreshAfterAbsorb = false;
+
+            if (state.HasActiveShield)
+            {
+                state.HasActiveShield = false;
+                absorbed = true;
+                refreshAfterAbsorb = true;
+            }
+            else if (ctx.Abilities?.TryConsumeBubbleGuardCharge() ?? false)
+            {
+                absorbed = true;
+            }
+
+            if (!absorbed)
+                return false;
+
+            if (source == "battle")
+                ctx.PlayerHerd?.StartDamageFlicker(GameConstants.DamageFlickerDuration);
+
+            if (refreshAfterAbsorb)
+                RefreshShieldVisual(ctx);
+            return true;
+        }
+
+        private static void RefreshShieldVisual(GameContext ctx)
+        {
+            bool visible = ctx.State.HasActiveShield || (ctx.Abilities?.HasBubbleGuardCharges ?? false);
+            ctx.PlayerHerd?.SetShieldActive(visible);
+        }
+
+        private void ApplyPlayerObstacleKnockback(GameContext ctx, Vector2 obstaclePositionPx)
+            => ApplyKnockback(ctx, obstaclePositionPx, GameConstants.ObstacleCollisionBounce);
+
+        private void ApplyPlayerBotBattleKnockback(GameContext ctx, Vector2 botPositionPx)
+            => ApplyKnockback(ctx, botPositionPx, GameConstants.BotBattleKnockback);
+
+        private void ApplyKnockback(GameContext ctx, Vector2 sourcePositionPx, float distancePx)
+        {
+            var state = ctx.State;
+            if (ctx.PlayerHerd == null || state?.ArenaConfig == null) return;
+
+            Vector2 dir = ctx.PlayerHerd.LeaderPosition - sourcePositionPx;
+            if (dir.sqrMagnitude < 0.0001f)
+            {
+                dir = ctx.PlayerHerd.TargetDirection.sqrMagnitude > 0.0001f
+                    ? -ctx.PlayerHerd.TargetDirection
+                    : new Vector2(0f, 1f); // gameplay-space "down"
+            }
+
+            Vector2 newPos = ctx.PlayerHerd.LeaderPosition + dir.normalized * distancePx;
+            newPos = new Vector2(
+                Mathf.Clamp(newPos.x, PlayerBoundsMarginPx, state.ArenaConfig.Width - PlayerBoundsMarginPx),
+                Mathf.Clamp(newPos.y, PlayerBoundsMarginPx, state.ArenaConfig.Height - PlayerBoundsMarginPx));
+
+            ctx.PlayerHerd.NudgeLeaderTo(newPos);
+        }
+
+        private void InvokeEndRound(GameContext ctx)
+        {
+            if (EndRound != null)
+                EndRound(ctx);
+            else if (ctx.State != null)
+                ctx.State.IsGameOver = true;
+        }
+    }
+}

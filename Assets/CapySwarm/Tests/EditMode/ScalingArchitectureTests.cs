@@ -183,10 +183,9 @@ namespace CapySwarm.Tests
 
             float formationScale = HerdFormationMath.GetFormationScaleOrFallback(measuredRenderedFootprintPx, collisionScale);
             AssertThat(formationScale).IsEqual(2f);
-
-            int spacingIndex = Mathf.Max(1, Mathf.RoundToInt(
-                GameConstants.FormationRowSpacingIndex * Mathf.Max(formationScale, 0.5f)));
-            AssertThat(spacingIndex).IsEqual(GameConstants.FormationRowSpacingIndex * 2);
+            // orphaned GameConstants.FormationRowSpacingIndex was removed here — the constant is wired
+            // to nothing; real row spacing is HerdState.GetRowSpacingPx via FormationProfile, tested in
+            // HerdStateTests. The chosen/fallback/formationScale assertions above are the live ones.)
         }
 
         [TestCase]

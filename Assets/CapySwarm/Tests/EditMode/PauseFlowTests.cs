@@ -1,0 +1,90 @@
+namespace CapySwarm.Tests
+{
+    using NUnit.Framework;
+    using CapySwarm.UI;
+
+    [TestFixture]
+    public sealed class PauseFlowTests
+    {
+        // ==================== CanOpen (the "not over results" + idempotency guard) ====================
+
+        [Test]
+        public void CanOpen_NotOpen_And_RoundLive_ReturnsTrue()
+        {
+            Assert.IsTrue(PauseFlow.CanOpen(isOpen: false, isGameOver: false));
+        }
+
+        [Test]
+        public void CanOpen_AlreadyOpen_ReturnsFalse()
+        {
+            Assert.IsFalse(PauseFlow.CanOpen(isOpen: true, isGameOver: false));
+        }
+
+        [Test]
+        public void CanOpen_RoundOver_ReturnsFalse()
+        {
+            // Pause must not open over the results screen — results owns the screen at game over.
+            Assert.IsFalse(PauseFlow.CanOpen(isOpen: false, isGameOver: true));
+        }
+
+        [Test]
+        public void CanOpen_AlreadyOpen_And_RoundOver_ReturnsFalse()
+        {
+            Assert.IsFalse(PauseFlow.CanOpen(isOpen: true, isGameOver: true));
+        }
+
+        // ==================== CanClose (Resume is unconditional while open) ====================
+
+        [Test]
+        public void CanClose_IsOpen_ReturnsTrue()
+        {
+            Assert.IsTrue(PauseFlow.CanClose(isOpen: true));
+        }
+
+        [Test]
+        public void CanClose_NotOpen_ReturnsFalse()
+        {
+            Assert.IsFalse(PauseFlow.CanClose(isOpen: false));
+        }
+
+        // ==================== DecideEscapeToggle (the Escape-key feel) ====================
+
+        [Test]
+        public void DecideEscapeToggle_NoEscapePress_ReturnsNone()
+        {
+            Assert.AreEqual(PauseToggleAction.None,
+                PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: false));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_Open_ReturnsClose()
+        {
+            Assert.AreEqual(PauseToggleAction.Close,
+                PauseFlow.DecideEscapeToggle(isOpen: true, isGameOver: false, escapePressed: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_NotOpen_And_RoundLive_ReturnsOpen()
+        {
+            Assert.AreEqual(PauseToggleAction.Open,
+                PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_NotOpen_And_RoundOver_ReturnsNone()
+        {
+            // Escape must NOT open pause over the results screen — suppressed at game over.
+            Assert.AreEqual(PauseToggleAction.None,
+                PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: true, escapePressed: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_Open_And_RoundOver_ReturnsClose()
+        {
+            // Escape-while-open always closes (Resume), even if the round ended — defensive: a paused
+            // round cannot end (FixedUpdate early-returns while paused), but the contract is defined.
+            Assert.AreEqual(PauseToggleAction.Close,
+                PauseFlow.DecideEscapeToggle(isOpen: true, isGameOver: true, escapePressed: true));
+        }
+    }
+}

@@ -151,10 +151,8 @@ public static class GameConstants
     public const float BotBattleKnockback = 50f;
 
     // ==================== HERD PHYSICS ====================
-    // Unified row spacing index (path history steps between rows).
-    // Intent: HerdController scales this by a formation scale derived from the
-    // measured SpriteFrames footprint (with a safe fallback when footprint is unknown).
-    public const int FormationRowSpacingIndex = 9;
+    // nothing — real row spacing is HerdState.GetRowSpacingPx via FormationProfile, already tested.
+    // Removed alongside the dead self-validating block in ScalingArchitectureTests.)
 
     // Lateral spacing multiplier (fraction of rendered footprint between column centers).
     // The rendered footprint is derived from measured SpriteFrames footprint; fallback is

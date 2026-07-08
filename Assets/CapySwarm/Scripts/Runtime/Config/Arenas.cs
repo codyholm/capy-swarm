@@ -176,7 +176,7 @@ namespace CapySwarm.Config
         public static string GetRandomPovCaption(ArenaId arenaId)
         {
             var templates = BaseArenas[arenaId].PovTemplates;
-            return templates[GameRng.Range(0, templates.Length - 1)];
+            return templates[GameRng.RangeInclusive(0, templates.Length - 1)];
         }
     }
 

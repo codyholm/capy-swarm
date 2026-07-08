@@ -71,6 +71,18 @@ namespace CapySwarm.Types
         Cone
     }
 
+    /// <summary>
+    /// (Pickup_Food/Pickup_Coin/Pickup_Shield/Pickup_Energy), each a differently-configured
+    /// instance of the same pickup composition (shadow + glow ring + icon sprite).
+    /// </summary>
+    public enum PickupType
+    {
+        Food,
+        Coin,
+        Shield,
+        Energy
+    }
+
     // ==================== ARENA CONFIGURATION ====================
 
     public class ArenaTuning

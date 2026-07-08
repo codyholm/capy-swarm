@@ -172,6 +172,50 @@ namespace CapySwarm.Game
             return null;
         }
 
+        public static Vector2? TryGetValidPointWithObstacleClearance(
+            Rect bounds,
+            ArenaConfig arenaConfig,
+            float clearanceRadius,
+            List<Vector2> avoidPoints = null,
+            float avoidRadius = 50f,
+            float margin = 50f,
+            int maxAttempts = 30)
+        {
+            avoidPoints ??= new List<Vector2>();
+
+            float minX = bounds.position.x + margin;
+            float maxX = bounds.position.x + bounds.size.x - margin;
+            float minY = bounds.position.y + margin;
+            float maxY = bounds.position.y + bounds.size.y - margin;
+
+            if (maxX <= minX || maxY <= minY) return null;
+
+            for (int i = 0; i < maxAttempts; i++)
+            {
+                float x = minX + (GameRng.NextFloat() * (maxX - minX));
+                float y = minY + (GameRng.NextFloat() * (maxY - minY));
+                var point = new Vector2(x, y);
+
+                if (!IsPointClearConfig(arenaConfig, point, clearanceRadius))
+                    continue;
+
+                bool tooClose = false;
+                foreach (var avoidPoint in avoidPoints)
+                {
+                    if (Vector2.Distance(point, avoidPoint) < avoidRadius)
+                    {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) continue;
+
+                return point;
+            }
+
+            return null;
+        }
+
         /// <summary>
         /// Get a random point within arena bounds (simpler, no obstacle checks)
         /// </summary>

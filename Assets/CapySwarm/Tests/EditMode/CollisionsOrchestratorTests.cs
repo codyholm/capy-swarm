@@ -1,0 +1,164 @@
+namespace CapySwarm.Tests
+{
+    using System.Collections.Generic;
+    using NUnit.Framework;
+    using UnityEditor;
+    using UnityEngine;
+    using CapySwarm.Game;
+    using CapySwarm.Game.Orchestrators;
+    using CapySwarm.Types;
+
+    /// <summary>
+    /// (mapping 02 §7): when eating food GROWS the herd, the player segment-position cache is
+    /// refreshed the SAME tick, so a coin sitting exactly at the newly-added follower's formation
+    /// slot is collected in that same frame's coin pass.
+    ///
+    /// The pair of tests is the discriminator: with NO food the coin at the unborn follower's slot is
+    /// unreachable (control), but with food-driven growth in the same tick it IS collected — which can
+    /// only happen if <see cref="CollisionsOrchestrator"/> re-caches segments between the food and
+    /// coin passes. Runs headless (no MonoBehaviour lifecycle) by driving a GameContext directly.
+    /// </summary>
+    [TestFixture]
+    public sealed class CollisionsOrchestratorTests
+    {
+        private const string FoodPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Food.prefab";
+        private const string CoinPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Coin.prefab";
+
+        private const float LeaderX = 200f;
+        private const float YLine = 500f;
+
+        private readonly List<GameObject> _spawned = new List<GameObject>();
+
+        [TearDown]
+        public void TearDown()
+        {
+            for (int i = _spawned.Count - 1; i >= 0; i--)
+            {
+                if (_spawned[i] != null)
+                    Object.DestroyImmediate(_spawned[i]);
+            }
+            _spawned.Clear();
+        }
+
+        [Test]
+        public void FoodGrowth_RefreshesSegmentCache_CoinAtNewFollowerCollectedSameTick()
+        {
+            var ctx = BuildContext(out HerdView herd, out PickupPool pool);
+
+            // The slot the NEXT follower (index 3) will occupy once the herd grows from 3 → 4.
+            Vector2 newFollowerPos = herd.State.ComputeFollowerSpawnPosition(3);
+
+            // Pre-condition guard: with only 3 followers, NO current segment reaches that slot — so a
+            // coin there is only collectable AFTER the follower is born (else the test is inconclusive).
+            herd.GetSegmentPositions(ctx.PlayerSegments);
+            float coinRadius = herd.GetEffectiveCoinRadius();
+            Assert.IsFalse(AnyWithin(ctx.PlayerSegments, newFollowerPos, coinRadius),
+                "test setup invalid: the coin slot is already within reach of an existing segment");
+
+            var food = pool.Acquire(PickupType.Food, herd.LeaderPosition); // at the leader → eaten
+            var coin = pool.Acquire(PickupType.Coin, newFollowerPos);      // at the unborn follower
+            var collisions = new CollisionsOrchestrator();
+
+            collisions.CheckPlayerCollisions(ctx);
+
+            Assert.AreEqual(5, herd.TotalSize, "eating the food should have grown the herd hero+3 → hero+4");
+            Assert.AreEqual(4, herd.FollowerCount, "follower count should have grown 3 → 4");
+            Assert.IsFalse(IsActive(pool, food), "the food at the leader should have been collected");
+            Assert.IsFalse(IsActive(pool, coin),
+                "the coin at the NEW follower's slot must be collected the same tick — the segment cache " +
+                "was refreshed after food growth (mapping 02 §7)");
+        }
+
+        [Test]
+        public void CoinAtUnbornFollowerSlot_NotCollected_WithoutGrowth()
+        {
+            var ctx = BuildContext(out HerdView herd, out PickupPool pool);
+
+            Vector2 newFollowerPos = herd.State.ComputeFollowerSpawnPosition(3);
+            var coin = pool.Acquire(PickupType.Coin, newFollowerPos); // no food → no growth this tick
+            var collisions = new CollisionsOrchestrator();
+
+            collisions.CheckPlayerCollisions(ctx);
+
+            Assert.AreEqual(4, herd.TotalSize, "no food present → herd stays at size 4 (hero + 3)");
+            Assert.IsTrue(IsActive(pool, coin),
+                "without food-driven growth, the coin at the unborn follower's slot is unreachable");
+        }
+
+        // ==================== setup helpers ====================
+
+        private GameContext BuildContext(out HerdView herd, out PickupPool pool)
+        {
+            herd = BuildStraightTrailHerd(3);
+            pool = BuildPool();
+
+            var ctx = new GameContext
+            {
+                PlayerHerd = herd,
+                Pickups = pool,
+                UsePhysicsObstacles = false,
+                State = new RoundState
+                {
+                    ArenaId = ArenaId.Mall,
+                    Mode = GameMode.Endless,
+                    ElapsedTime = 0f,
+                    MaxHerdSize = 4,
+                    ArenaConfig = new ArenaConfig
+                    {
+                        Id = ArenaId.Mall,
+                        Width = 9720f,
+                        Height = 9720f,
+                        ObstacleConfigs = new List<ObstacleConfig>(),
+                    },
+                },
+            };
+            return ctx;
+        }
+
+        private HerdView BuildStraightTrailHerd(int followerCount)
+        {
+            var go = new GameObject("PlayerHerd");
+            _spawned.Add(go);
+            var view = go.AddComponent<HerdView>();
+
+            view.SetDirection(new Vector2(1f, 0f)); // forces EnsureInitialized; gameplay forward = +X
+            view.State.SetFootprints(64f, 64f);     // player capybara raw footprint (rendered 96)
+            view.State.SetLeaderPosition(new Vector2(0f, YLine));
+            for (int x = 1; x <= (int)LeaderX; x++)
+                view.State.Tick(new Vector2(x, YLine));
+
+            view.Grow(followerCount); // places the followers on the straight trail
+            return view;
+        }
+
+        private PickupPool BuildPool()
+        {
+            var go = new GameObject("Pickups");
+            _spawned.Add(go);
+            var pool = go.AddComponent<PickupPool>();
+
+            var food = AssetDatabase.LoadAssetAtPath<Pickup>(FoodPrefabPath);
+            var coin = AssetDatabase.LoadAssetAtPath<Pickup>(CoinPrefabPath);
+            Assert.IsNotNull(food, $"missing {FoodPrefabPath}");
+            Assert.IsNotNull(coin, $"missing {CoinPrefabPath}");
+            pool.Configure(food, coin, null, null);
+            return pool;
+        }
+
+        private static bool IsActive(PickupPool pool, Pickup pickup)
+        {
+            var active = pool.Active;
+            for (int i = 0; i < active.Count; i++)
+                if (active[i] == pickup) return true;
+            return false;
+        }
+
+        private static bool AnyWithin(List<Vector2> segments, Vector2 point, float radius)
+        {
+            for (int i = 0; i < segments.Count; i++)
+                if (CollisionHelper.IsWithinRadius(segments[i], point, radius))
+                    return true;
+            return false;
+        }
+    }
+}

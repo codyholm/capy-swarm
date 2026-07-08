@@ -1,14 +1,9 @@
 using System;
+using UnityEngine;
+using CapySwarm.Types;
 
 namespace CapySwarm.Game
 {
-    /// <summary>
-    /// Owns pickup spawn timers and decides when a spawn should occur.
-    /// Pure scheduling; the caller performs actual spawning.
-    ///
-    /// Spawning is intentionally split: this class owns scheduling while callers instantiate
-    /// prefabs under their runtime containers and apply the resulting positions.
-    /// </summary>
     public sealed class SpawnController
     {
         private float _foodSpawnTimer;
@@ -84,7 +79,7 @@ namespace CapySwarm.Game
 
         public static int GetRandomCoinSpawnAmount(int minInclusive, int maxInclusive)
         {
-            return GameRng.Range(minInclusive, maxInclusive + 1);
+            return GameRng.RangeInclusive(minInclusive, maxInclusive + 1);
         }
 
         public static float GetFoodSpawnIntervalSeconds(float spawnRatePerSecond, float spawnRateMultiplier)
@@ -93,9 +88,50 @@ namespace CapySwarm.Game
             return rate <= 0 ? float.PositiveInfinity : 1f / rate;
         }
 
-        //     (pickup.transform.localScale *= GameConstants.PickupIconScale).
-        //     food-variant icon lookup (variant index via GameRng, decision D2) + Appear() on the
-        //     pooled visual child.
-        //     gated by maxCount (no-op past the cap).
+        private static void ApplyPickupIconScale(Pickup pickup)
+        {
+            if (pickup == null) return;
+            pickup.transform.localScale = Vector3.one * GameConstants.PickupIconScale;
+        }
+
+        /// <summary>Spawns a food pickup at the given position (GAMEPLAY PIXELS).</summary>
+        public static Pickup SpawnFood(PickupPool pool, Vector2 position)
+        {
+            if (pool == null) return null;
+
+            var food = pool.Acquire(PickupType.Food, position);
+            ApplyPickupIconScale(food);
+            return food;
+        }
+
+        /// <summary>Spawns a shield pickup at the given position (GAMEPLAY PIXELS).</summary>
+        public static Pickup SpawnShield(PickupPool pool, Vector2 position)
+        {
+            if (pool == null) return null;
+
+            var shield = pool.Acquire(PickupType.Shield, position);
+            ApplyPickupIconScale(shield);
+            return shield;
+        }
+
+        /// <summary>Spawns an energy pickup at the given position (GAMEPLAY PIXELS).</summary>
+        public static Pickup SpawnEnergy(PickupPool pool, Vector2 position)
+        {
+            if (pool == null) return null;
+
+            var energy = pool.Acquire(PickupType.Energy, position);
+            ApplyPickupIconScale(energy);
+            return energy;
+        }
+
+        public static Pickup SpawnCoinAt(PickupPool pool, Vector2 position, int maxCount, Func<int> getCount)
+        {
+            if (pool == null || getCount == null) return null;
+            if (getCount() >= maxCount) return null;
+
+            var coin = pool.Acquire(PickupType.Coin, position);
+            ApplyPickupIconScale(coin);
+            return coin;
+        }
     }
 }
