@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using CapySwarm.Config;
 using CapySwarm.Game;
 using CapySwarm.Game.Abilities;
+using CapySwarm.Services;
 using CapySwarm.Types;
 
 namespace CapySwarm.UI
@@ -204,11 +205,13 @@ namespace CapySwarm.UI
             if (index < 0 || index >= _choices.Count)
                 return;
 
+            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
             _controller?.PickAbility(_choices[index]);
         }
 
         private void OnRerollPressed()
         {
+            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
             AbilityRerollResult result = _controller?.RequestAbilityReroll();
             if (result == null)
                 return;
@@ -223,6 +226,7 @@ namespace CapySwarm.UI
                 return;
 
             AbilityId id = _choices[AbilityChoiceFlow.AutoPickIndex];
+            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
             // Stop ticking BEFORE the pick cascades back through HideOverlay — PickAbility below calls
             // straight back into HideOverlay synchronously (re-entrancy guard, not a real race: Unity
             // is single-threaded, but this keeps AutoPick from firing twice if HideOverlay is ever

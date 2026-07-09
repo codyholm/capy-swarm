@@ -5,6 +5,7 @@ using UnityEngine.UI;
 using UnityEngine.InputSystem;
 #endif
 using CapySwarm.Game;
+using CapySwarm.Services;
 
 namespace CapySwarm.UI
 {
@@ -22,14 +23,14 @@ namespace CapySwarm.UI
 
         private void Awake()
         {
-            if (_resumeButton != null) _resumeButton.onClick.AddListener(Close);
+            if (_resumeButton != null) _resumeButton.onClick.AddListener(OnResumeButtonPressed);
             if (_quitButton != null) _quitButton.onClick.AddListener(OnQuitPressed);
             if (_panelRoot != null) _panelRoot.SetActive(false);
         }
 
         private void OnDestroy()
         {
-            if (_resumeButton != null) _resumeButton.onClick.RemoveListener(Close);
+            if (_resumeButton != null) _resumeButton.onClick.RemoveListener(OnResumeButtonPressed);
             if (_quitButton != null) _quitButton.onClick.RemoveListener(OnQuitPressed);
         }
 
@@ -80,8 +81,18 @@ namespace CapySwarm.UI
             if (_panelRoot != null) _panelRoot.SetActive(false);
         }
 
+        private void OnResumeButtonPressed()
+        {
+            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            Close();
+        }
+
         private void OnQuitPressed()
         {
+            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+
+            AudioManager.Instance?.StopBackgroundMusic();
+
             Debug.Log("[PauseMenu] Quit → Main Menu is not wired until the earlier menu screens land (stub).");
             if (_quitStatusText != null)
                 _quitStatusText.text = "Quit is not available in this build yet.";

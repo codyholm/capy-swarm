@@ -1,3 +1,9 @@
+using System.Collections.Generic;
+using System.Linq;
+using CapySwarm.Config;
+using CapySwarm.Game;
+using CapySwarm.Types;
+
 namespace CapySwarm.UI
 {
     public readonly struct ResultsPlayAgainAction
@@ -45,5 +51,90 @@ namespace CapySwarm.UI
         /// </summary>
         public static ResultsRoundEndedAction OnRoundEnded(int finalScore)
             => new ResultsRoundEndedAction(finalScore, showPanel: true);
+
+
+        /// <summary>
+        /// <see cref="RankHelper.GetPointsToNextRank"/>) — e.g. "Silver Capy (300 to Gold Capy)", or
+        /// just the name at the terminal tier (Mythic, no next tier to show progress toward). The
+        /// badge's COLOR is <see cref="RankInfo.Color"/> itself, applied directly by the shell (no
+        /// text-formatting needed for that part). Returns null for a null <paramref name="rank"/>.
+        /// </summary>
+        public static string FormatRankBadge(RankInfo rank, int bestScore)
+        {
+            if (rank == null) return null;
+
+            int? pointsToNext = RankHelper.GetPointsToNextRank(bestScore);
+            if (!pointsToNext.HasValue) return rank.Label;
+
+            var nextRank = RankHelper.GetNextRank(rank.Rank);
+            string nextLabel = RankHelper.RankTiers[nextRank.Value].Label;
+            return $"{rank.Label} ({pointsToNext.Value} to {nextLabel})";
+        }
+
+        public static string GetBadgeCallout(RoundResultSummary summary)
+        {
+            if (summary == null) return null;
+            if (summary.IsNewArenaBest) return "NEW PERSONAL BEST!";
+            if (summary.IsTop3) return "TOP 3!";
+            if (summary.IsNewGlobalBest) return "NEW BEST!";
+            return null;
+        }
+
+        public static string FormatTopScores(RoundResultSummary summary)
+        {
+            if (summary?.UpdatedTopScores == null || summary.UpdatedTopScores.Count == 0)
+                return null;
+
+            string modeLabel = summary.Mode == GameMode.Arcade ? "Arcade" : "Battle";
+            return $"Top Scores ({modeLabel}): {string.Join(" / ", summary.UpdatedTopScores)}";
+        }
+
+        public static string FormatUnlocks(RoundResultSummary summary)
+        {
+            if (summary?.NewlyUnlockedEndlessArenas == null || summary.NewlyUnlockedEndlessArenas.Count == 0)
+                return null;
+
+            var names = summary.NewlyUnlockedEndlessArenas.Select(a => Arenas.BaseArenas[a].DisplayName);
+            return $"Unlocked (Battle): {string.Join(", ", names)}";
+        }
+
+        public static List<string> FormatMissionLines(RoundState state)
+        {
+            var completed = Missions.GetCompletedMissions(state);
+            if (completed.Count == 0)
+                return new List<string> { "No missions completed" };
+
+            return completed.Select(m => m.Title).ToList();
+        }
+
+        public static List<string> FormatAchievementLines(RoundState state)
+        {
+            var achievements = AchievementsHelper.ComputeAchievements(state);
+            if (achievements.Count == 0)
+                return new List<string> { "No achievements earned" };
+
+            return achievements.Select(a => a.Label).ToList();
+        }
+
+        /// <summary>
+        /// The count-up display value for the score label: linearly interpolates from 0 to
+        /// <paramref name="finalScore"/> over <paramref name="durationSeconds"/> of
+        /// <paramref name="elapsedSeconds"/> (unscaled time, driven by the shell) — or the final
+        /// value immediately when <paramref name="reducedMotion"/> is set (accessibility: respects
+        /// <c>GamePersistentState.ReducedMotionMode</c>) or the duration is non-positive (guard
+        /// against div-by-zero/misconfiguration). Kept UnityEngine-free (plain float math) so it's
+        /// testable without a live Time/Update loop.
+        /// </summary>
+        public static int GetDisplayedScore(int finalScore, float elapsedSeconds, float durationSeconds, bool reducedMotion)
+        {
+            if (reducedMotion || durationSeconds <= 0f)
+                return finalScore;
+
+            float t = elapsedSeconds / durationSeconds;
+            if (t < 0f) t = 0f;
+            if (t > 1f) t = 1f;
+
+            return (int)System.Math.Round(finalScore * t, System.MidpointRounding.AwayFromZero);
+        }
     }
 }

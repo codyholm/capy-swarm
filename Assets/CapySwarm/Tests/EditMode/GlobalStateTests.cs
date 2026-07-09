@@ -1,0 +1,732 @@
+namespace CapySwarm.Tests
+{
+    using System;
+    using System.Collections.Generic;
+    using System.IO;
+    using System.Linq;
+    using NUnit.Framework;
+    using UnityEngine;
+    using CapySwarm.Config;
+    using CapySwarm.Game;
+    using CapySwarm.Services;
+    using CapySwarm.Types;
+    using CapySwarm.UI;
+
+    /// <summary>
+    /// <c>Scripts/Autoload/GlobalState.cs</c> (AddCoins/SpendCoins :52-66, UpdateBestScore :70-80,
+    /// ApplyRoundResults :82-130, ArenaHighScore :134-162, skins :180-198, settings :204-269) per
+    /// ArenaUnlocked-per-newly-unlocked-arena, CoinsChanged/BestScoreChanged fire only on change).
+    ///
+    /// All IO goes through <see cref="SavePathProvider"/> redirected to a per-test temp directory.
+    /// Each test builds its own GlobalState GameObject (Awake runs synchronously in EditMode) and
+    /// destroys it in TearDown so GlobalState.Instance never leaks between tests.
+    /// </summary>
+    [TestFixture]
+    public class GlobalStateTests
+    {
+        private string _tempDir;
+        private GameObject _go;
+        private GlobalState _state;
+
+        [SetUp]
+        public void SetUp()
+        {
+            // Defensive: other EditMode fixtures (e.g. BootstrapSceneTests, which additively opens
+            // Bootstrap.unity's real GlobalState) may leave a stale singleton around — Unity's
+            // scene-close/destroy timing for objects outside a real Play Mode session isn't
+            // guaranteed synchronous, so OnDestroy nulling GlobalState.Instance can lag behind a
+            // scene close. Best-effort destroy any live leftover, then unconditionally reset the
+            // static field via the test seam regardless of whether the destroy above actually ran
+            // in time.
+            if (GlobalState.Instance != null)
+                UnityEngine.Object.DestroyImmediate(GlobalState.Instance.gameObject);
+            GlobalState.ResetForTests();
+
+            _tempDir = Path.Combine(Path.GetTempPath(), "capy_globalstate_tests_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_tempDir);
+            SavePathProvider.SetOverrideDirectoryForTests(_tempDir);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (_go != null) UnityEngine.Object.DestroyImmediate(_go);
+            // Belt-and-suspenders symmetric to SetUp's defensive clear (see its comment).
+            if (GlobalState.Instance != null)
+                UnityEngine.Object.DestroyImmediate(GlobalState.Instance.gameObject);
+            GlobalState.ResetForTests();
+            SavePathProvider.ResetForTests();
+            if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true);
+        }
+
+        private GlobalState CreateGlobalState()
+        {
+            _go = new GameObject("GlobalState");
+            _state = _go.AddComponent<GlobalState>();
+            // Force lazy init deterministically (see GlobalState.State's doc comment): Unity's
+            // headless batchmode EditMode test runner does not reliably invoke Awake() for a
+            // freshly AddComponent'd MonoBehaviour, so touch the State getter now rather than
+            // assume Awake already ran.
+            _ = _state.State;
+            return _state;
+        }
+
+        // ==================== Awake / load ====================
+
+        [Test]
+        public void Awake_NoSaveFile_UsesFreshDefaults()
+        {
+            var gs = CreateGlobalState();
+
+            Assert.AreEqual(0, gs.State.Coins);
+            Assert.AreEqual(0, gs.State.BestScore);
+            Assert.IsTrue(gs.State.Skins.First(s => s.Id == "default").Unlocked);
+        }
+
+        [Test]
+        public void Awake_ExistingSaveFile_LoadsItsValues()
+        {
+            File.WriteAllText(SavePathProvider.SaveFilePath, "{ \"saveVersion\": 1, \"coins\": 777 }");
+
+            var gs = CreateGlobalState();
+
+            Assert.AreEqual(777, gs.State.Coins);
+        }
+
+        // ==================== AddCoins / SpendCoins ====================
+
+        [Test]
+        public void AddCoins_IncreasesCoins_SavesAndFiresCoinsChanged()
+        {
+            var gs = CreateGlobalState();
+            int? fired = null;
+            gs.CoinsChanged += c => fired = c;
+
+            gs.AddCoins(50);
+
+            Assert.AreEqual(50, gs.State.Coins);
+            Assert.AreEqual(50, fired);
+            Assert.AreEqual(50, SaveService.Load().Coins, "AddCoins must persist through the temp-dir seam");
+        }
+
+        [Test]
+        public void SpendCoins_SufficientFunds_DeductsSavesAndFiresEvent_ReturnsTrue()
+        {
+            var gs = CreateGlobalState();
+            gs.AddCoins(100);
+            int? fired = null;
+            gs.CoinsChanged += c => fired = c;
+
+            bool result = gs.SpendCoins(40);
+
+            Assert.IsTrue(result);
+            Assert.AreEqual(60, gs.State.Coins);
+            Assert.AreEqual(60, fired);
+            Assert.AreEqual(60, SaveService.Load().Coins);
+        }
+
+        [Test]
+        public void SpendCoins_InsufficientFunds_ReturnsFalse_NoEventNoMutation()
+        {
+            var gs = CreateGlobalState();
+            gs.AddCoins(10);
+            bool fired = false;
+            gs.CoinsChanged += _ => fired = true;
+
+            bool result = gs.SpendCoins(20);
+
+            Assert.IsFalse(result);
+            Assert.AreEqual(10, gs.State.Coins);
+            Assert.IsFalse(fired);
+        }
+
+        // ==================== UpdateBestScore ====================
+
+        [Test]
+        public void UpdateBestScore_HigherScore_UpdatesSavesAndFiresEvent_ReturnsTrue()
+        {
+            var gs = CreateGlobalState();
+            int? fired = null;
+            gs.BestScoreChanged += s => fired = s;
+
+            bool result = gs.UpdateBestScore(500);
+
+            Assert.IsTrue(result);
+            Assert.AreEqual(500, gs.State.BestScore);
+            Assert.AreEqual(500, fired);
+            Assert.AreEqual(500, SaveService.Load().BestScore);
+        }
+
+        [Test]
+        public void UpdateBestScore_LowerOrEqualScore_ReturnsFalse_NoEvent()
+        {
+            var gs = CreateGlobalState();
+            gs.UpdateBestScore(500);
+            bool fired = false;
+            gs.BestScoreChanged += _ => fired = true;
+
+            bool result = gs.UpdateBestScore(500);
+
+            Assert.IsFalse(result);
+            Assert.IsFalse(fired);
+            Assert.AreEqual(500, gs.State.BestScore);
+        }
+
+        // ==================== UpdateArenaHighScore ====================
+
+        [Test]
+        public void UpdateArenaHighScore_Improvement_UpdatesSavesAndFiresEvent_ReturnsTrue()
+        {
+            var gs = CreateGlobalState();
+            (ArenaId arena, int score)? fired = null;
+            gs.ArenaHighScoreChanged += (a, s) => fired = (a, s);
+
+            bool result = gs.UpdateArenaHighScore(ArenaId.Mall, 300);
+
+            Assert.IsTrue(result);
+            Assert.AreEqual(300, gs.State.ArenaHighScores[ArenaId.Mall]);
+            Assert.AreEqual((ArenaId.Mall, 300), fired);
+            Assert.AreEqual(300, SaveService.Load().ArenaHighScores[ArenaId.Mall]);
+        }
+
+        [Test]
+        public void UpdateArenaHighScore_ImprovementAlsoBeatsGlobalBest_FiresBestScoreChangedToo()
+        {
+            var gs = CreateGlobalState();
+            int? bestFired = null;
+            gs.BestScoreChanged += s => bestFired = s;
+
+            gs.UpdateArenaHighScore(ArenaId.Mall, 400);
+
+            Assert.AreEqual(400, gs.State.BestScore);
+            Assert.AreEqual(400, bestFired);
+            Assert.AreEqual(400, SaveService.Load().BestScore);
+        }
+
+        [Test]
+        public void UpdateArenaHighScore_NoImprovement_ReturnsFalse_NoEvent()
+        {
+            var gs = CreateGlobalState();
+            gs.UpdateArenaHighScore(ArenaId.Mall, 300);
+            bool fired = false;
+            gs.ArenaHighScoreChanged += (_, __) => fired = true;
+
+            bool result = gs.UpdateArenaHighScore(ArenaId.Mall, 100);
+
+            Assert.IsFalse(result);
+            Assert.IsFalse(fired);
+            Assert.AreEqual(300, gs.State.ArenaHighScores[ArenaId.Mall]);
+        }
+
+        // ==================== UnlockArena ====================
+
+        [Test]
+        public void UnlockArena_NewArena_AddsSavesAndFiresEvent()
+        {
+            var gs = CreateGlobalState();
+            ArenaId? fired = null;
+            gs.ArenaUnlocked += a => fired = a;
+
+            gs.UnlockArena(ArenaId.Ohio);
+
+            Assert.IsTrue(gs.State.UnlockedArenaIds.Contains(ArenaId.Ohio));
+            Assert.AreEqual(ArenaId.Ohio, fired);
+            Assert.IsTrue(SaveService.Load().UnlockedArenaIds.Contains(ArenaId.Ohio));
+        }
+
+        [Test]
+        public void UnlockArena_AlreadyUnlocked_NoDuplicateNoEvent()
+        {
+            var gs = CreateGlobalState();
+            gs.UnlockArena(ArenaId.Ohio);
+            bool fired = false;
+            gs.ArenaUnlocked += _ => fired = true;
+
+            gs.UnlockArena(ArenaId.Ohio);
+
+            Assert.IsFalse(fired);
+            Assert.AreEqual(1, gs.State.UnlockedArenaIds.Count(id => id == ArenaId.Ohio));
+        }
+
+        // ==================== PurchaseSkin ====================
+
+        [Test]
+        public void PurchaseSkin_EnoughCoinsLockedSkin_UnlocksDeductsSavesAndFiresCoinsChanged()
+        {
+            var gs = CreateGlobalState();
+            gs.AddCoins(200);
+            int? fired = null;
+            gs.CoinsChanged += c => fired = c;
+
+            bool result = gs.PurchaseSkin("banana");
+
+            Assert.IsTrue(result);
+            Assert.IsTrue(gs.State.Skins.First(s => s.Id == "banana").Unlocked);
+            Assert.AreEqual(0, gs.State.Coins);
+            Assert.AreEqual(0, fired);
+            Assert.IsTrue(SaveService.Load().Skins.First(s => s.Id == "banana").Unlocked);
+        }
+
+        [Test]
+        public void PurchaseSkin_InsufficientCoins_ReturnsFalseNoMutation()
+        {
+            var gs = CreateGlobalState();
+
+            bool result = gs.PurchaseSkin("banana");
+
+            Assert.IsFalse(result);
+            Assert.IsFalse(gs.State.Skins.First(s => s.Id == "banana").Unlocked);
+            Assert.AreEqual(0, gs.State.Coins);
+        }
+
+        [Test]
+        public void PurchaseSkin_AlreadyUnlocked_ReturnsFalse()
+        {
+            // purchase attempt has more than enough coins - the ONLY thing that can reject it is the
+            // already-Unlocked guard. Previously funding with exactly 200 left 0 coins after the
+            // first purchase, so a broken/deleted Unlocked check would have been masked by the
+            // insufficient-funds check instead, letting this test pass for the wrong reason.
+            var gs = CreateGlobalState();
+            gs.AddCoins(500);
+            gs.PurchaseSkin("banana");
+
+            bool result = gs.PurchaseSkin("banana");
+
+            Assert.IsFalse(result);
+            Assert.AreEqual(300, gs.State.Coins, "the rejected second purchase must not deduct coins again");
+        }
+
+        [Test]
+        public void PurchaseSkin_UnknownId_ReturnsFalse()
+        {
+            var gs = CreateGlobalState();
+            gs.AddCoins(1000);
+
+            bool result = gs.PurchaseSkin("not-a-real-skin");
+
+            Assert.IsFalse(result);
+            Assert.AreEqual(1000, gs.State.Coins);
+        }
+
+        // ==================== SelectSkin ====================
+
+        [Test]
+        public void SelectSkin_UnlockedSkin_UpdatesSavesAndFiresSkinChanged()
+        {
+            var gs = CreateGlobalState();
+            gs.AddCoins(200);
+            gs.PurchaseSkin("banana");
+            string fired = null;
+            gs.SkinChanged += id => fired = id;
+
+            bool result = gs.SelectSkin("banana");
+
+            Assert.IsTrue(result);
+            Assert.AreEqual("banana", gs.State.SelectedSkinId);
+            Assert.AreEqual("banana", fired);
+            Assert.AreEqual("banana", SaveService.Load().SelectedSkinId);
+        }
+
+        [Test]
+        public void SelectSkin_LockedSkin_ReturnsFalseNoMutation()
+        {
+            var gs = CreateGlobalState();
+
+            bool result = gs.SelectSkin("banana");
+
+            Assert.IsFalse(result);
+            Assert.AreEqual("default", gs.State.SelectedSkinId);
+        }
+
+        [Test]
+        public void SelectSkin_UnknownId_ReturnsFalse()
+        {
+            var gs = CreateGlobalState();
+
+            bool result = gs.SelectSkin("not-a-real-skin");
+
+            Assert.IsFalse(result);
+        }
+
+        // ==================== Settings ====================
+
+        [Test]
+        public void SetMusicEnabled_UpdatesSavesAndFiresSettingsChanged()
+        {
+            var gs = CreateGlobalState();
+            bool fired = false;
+            gs.SettingsChanged += () => fired = true;
+
+            gs.SetMusicEnabled(false);
+
+            Assert.IsFalse(gs.State.MusicEnabled);
+            Assert.IsTrue(fired);
+            Assert.IsFalse(SaveService.Load().MusicEnabled);
+        }
+
+        [Test]
+        public void SetSoundEnabled_UpdatesSavesAndFiresSettingsChanged()
+        {
+            var gs = CreateGlobalState();
+            bool fired = false;
+            gs.SettingsChanged += () => fired = true;
+
+            gs.SetSoundEnabled(false);
+
+            Assert.IsFalse(gs.State.SoundEnabled);
+            Assert.IsTrue(fired);
+            Assert.IsFalse(SaveService.Load().SoundEnabled);
+        }
+
+        [Test]
+        public void SetHapticsEnabled_UpdatesSavesAndFiresSettingsChanged()
+        {
+            var gs = CreateGlobalState();
+            bool fired = false;
+            gs.SettingsChanged += () => fired = true;
+
+            gs.SetHapticsEnabled(false);
+
+            Assert.IsFalse(gs.State.HapticsEnabled);
+            Assert.IsTrue(fired);
+            Assert.IsFalse(SaveService.Load().HapticsEnabled);
+        }
+
+        [Test]
+        public void SetHighContrastMode_UpdatesSavesAndFiresSettingsChanged()
+        {
+            var gs = CreateGlobalState();
+            bool fired = false;
+            gs.SettingsChanged += () => fired = true;
+
+            gs.SetHighContrastMode(true);
+
+            Assert.IsTrue(gs.State.HighContrastMode);
+            Assert.IsTrue(fired);
+            Assert.IsTrue(SaveService.Load().HighContrastMode);
+        }
+
+        [Test]
+        public void SetReducedMotionMode_UpdatesSavesAndFiresSettingsChanged()
+        {
+            var gs = CreateGlobalState();
+            bool fired = false;
+            gs.SettingsChanged += () => fired = true;
+
+            gs.SetReducedMotionMode(true);
+
+            Assert.IsTrue(gs.State.ReducedMotionMode);
+            Assert.IsTrue(fired);
+            Assert.IsTrue(SaveService.Load().ReducedMotionMode);
+        }
+
+        [Test]
+        public void MarkInGameOnboardingSeen_SetsFlagAndSaves_IdempotentOnSecondCall()
+        {
+            var gs = CreateGlobalState();
+
+            gs.MarkInGameOnboardingSeen();
+            Assert.IsTrue(gs.State.HasSeenInGameOnboarding);
+            Assert.IsTrue(SaveService.Load().HasSeenInGameOnboarding);
+
+            Assert.DoesNotThrow(() => gs.MarkInGameOnboardingSeen());
+            Assert.IsTrue(gs.State.HasSeenInGameOnboarding);
+        }
+
+        // ==================== Joystick ====================
+
+        [Test]
+        public void SetJoystickSize_ClampsBelowMin()
+        {
+            var gs = CreateGlobalState();
+
+            gs.SetJoystickSize(0.1f);
+
+            Assert.AreEqual(0.5f, gs.State.JoystickSize);
+        }
+
+        [Test]
+        public void SetJoystickSize_ClampsAboveMax()
+        {
+            var gs = CreateGlobalState();
+
+            gs.SetJoystickSize(5.0f);
+
+            Assert.AreEqual(1.5f, gs.State.JoystickSize);
+        }
+
+        [Test]
+        public void SetJoystickSize_WithinRange_SetsExactValueAndFiresSettingsChanged()
+        {
+            var gs = CreateGlobalState();
+            bool fired = false;
+            gs.SettingsChanged += () => fired = true;
+
+            gs.SetJoystickSize(1.1f);
+
+            Assert.AreEqual(1.1f, gs.State.JoystickSize, 0.0001f);
+            Assert.IsTrue(fired);
+        }
+
+        [Test]
+        public void SetJoystickMode_SetsIntValueAndSaves()
+        {
+            var gs = CreateGlobalState();
+
+            gs.SetJoystickMode(VirtualJoystickMode.Following);
+
+            Assert.AreEqual((int)VirtualJoystickMode.Following, gs.State.JoystickMode);
+            Assert.AreEqual((int)VirtualJoystickMode.Following, SaveService.Load().JoystickMode);
+        }
+
+        // ==================== ApplyRoundResults ====================
+
+        [Test]
+        public void ApplyRoundResults_NullRound_Throws()
+        {
+            var gs = CreateGlobalState();
+
+            Assert.Throws<ArgumentNullException>(() => gs.ApplyRoundResults(null));
+        }
+
+        [Test]
+        public void ApplyRoundResults_RecordsIntoEndlessTable_ForBattleMode()
+        {
+            var gs = CreateGlobalState();
+            var round = BuildRound(ArenaId.Mall, GameMode.Endless, finalScore: 150);
+
+            gs.ApplyRoundResults(round);
+
+            Assert.IsTrue(gs.State.EndlessBestScores.ContainsKey(ArenaId.Mall));
+            Assert.Contains(150, gs.State.EndlessBestScores[ArenaId.Mall]);
+            Assert.IsFalse(gs.State.ArcadeBestScores.ContainsKey(ArenaId.Mall));
+        }
+
+        [Test]
+        public void ApplyRoundResults_RecordsIntoArcadeTable_ForArcadeMode()
+        {
+            var gs = CreateGlobalState();
+            var round = BuildRound(ArenaId.Mall, GameMode.Arcade, finalScore: 150);
+
+            gs.ApplyRoundResults(round);
+
+            Assert.IsTrue(gs.State.ArcadeBestScores.ContainsKey(ArenaId.Mall));
+            Assert.Contains(150, gs.State.ArcadeBestScores[ArenaId.Mall]);
+        }
+
+        [Test]
+        public void ApplyRoundResults_AwardsCoins()
+        {
+            var gs = CreateGlobalState();
+            var round = BuildRound(ArenaId.Mall, GameMode.Endless, finalScore: 100);
+            round.CoinsCollected = 30;
+
+            gs.ApplyRoundResults(round);
+
+            Assert.AreEqual(30, gs.State.Coins);
+            Assert.AreEqual(30, SaveService.Load().Coins);
+        }
+
+        [Test]
+        public void ApplyRoundResults_FirstScoreInArena_IsNewArenaBestAndTop3()
+        {
+            var gs = CreateGlobalState();
+            var round = BuildRound(ArenaId.Mall, GameMode.Endless, finalScore: 100);
+
+            var summary = gs.ApplyRoundResults(round);
+
+            Assert.IsTrue(summary.IsNewArenaBest);
+            Assert.IsTrue(summary.IsTop3);
+            Assert.AreEqual(100, summary.FinalScore);
+            CollectionAssert.AreEqual(new[] { 100 }, summary.UpdatedTopScores);
+        }
+
+        [Test]
+        public void ApplyRoundResults_LowerScoreNotInTop3_FlagsFalse()
+        {
+            var gs = CreateGlobalState();
+            gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 500));
+            gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 400));
+            gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 300));
+
+            var summary = gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 50));
+
+            Assert.IsFalse(summary.IsNewArenaBest);
+            Assert.IsFalse(summary.IsTop3);
+        }
+
+        [Test]
+        public void ApplyRoundResults_NewGlobalBest_FiresBestScoreChanged()
+        {
+            var gs = CreateGlobalState();
+            int? fired = null;
+            gs.BestScoreChanged += s => fired = s;
+
+            var summary = gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 200));
+
+            Assert.IsTrue(summary.IsNewGlobalBest);
+            Assert.AreEqual(200, fired);
+        }
+
+        [Test]
+        public void ApplyRoundResults_NoGlobalBestChange_DoesNotFireBestScoreChanged()
+        {
+            var gs = CreateGlobalState();
+            gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 500));
+            bool fired = false;
+            gs.BestScoreChanged += _ => fired = true;
+
+            var summary = gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 100));
+
+            Assert.IsFalse(summary.IsNewGlobalBest);
+            Assert.IsFalse(fired);
+        }
+
+        [Test]
+        public void ApplyRoundResults_ZeroCoinsCollected_DoesNotFireCoinsChanged()
+        {
+            var gs = CreateGlobalState();
+            bool fired = false;
+            gs.CoinsChanged += _ => fired = true;
+
+            var round = BuildRound(ArenaId.Mall, GameMode.Endless, 100);
+            round.CoinsCollected = 0;
+            gs.ApplyRoundResults(round);
+
+            Assert.IsFalse(fired);
+        }
+
+        [Test]
+        public void ApplyRoundResults_NonZeroCoinsCollected_FiresCoinsChanged()
+        {
+            var gs = CreateGlobalState();
+            bool fired = false;
+            gs.CoinsChanged += _ => fired = true;
+
+            var round = BuildRound(ArenaId.Mall, GameMode.Endless, 100);
+            round.CoinsCollected = 5;
+            gs.ApplyRoundResults(round);
+
+            Assert.IsTrue(fired);
+        }
+
+        [Test]
+        public void ApplyRoundResults_ArenaUnlockBoundary_199DoesNotUnlockOhio_200Unlocks()
+        {
+            var gs = CreateGlobalState();
+            var unlocked = new List<ArenaId>();
+            gs.ArenaUnlocked += a => unlocked.Add(a);
+
+            var below = gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 199));
+            Assert.IsFalse(below.NewlyUnlockedEndlessArenas.Contains(ArenaId.Ohio));
+            Assert.IsFalse(unlocked.Contains(ArenaId.Ohio));
+
+            var atThreshold = gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 200));
+            Assert.IsTrue(atThreshold.NewlyUnlockedEndlessArenas.Contains(ArenaId.Ohio));
+            Assert.IsTrue(unlocked.Contains(ArenaId.Ohio));
+        }
+
+        [Test]
+        public void ApplyRoundResults_SavesStateThroughTempDirSeam()
+        {
+            var gs = CreateGlobalState();
+            var round = BuildRound(ArenaId.Mall, GameMode.Endless, 250);
+            round.CoinsCollected = 12;
+
+            gs.ApplyRoundResults(round);
+
+            var reloaded = SaveService.Load();
+            Assert.AreEqual(12, reloaded.Coins);
+            Assert.Contains(250, reloaded.EndlessBestScores[ArenaId.Mall]);
+        }
+
+        // player who collected coins but never scored) - ProgressionHelper.RecordScore rejects
+        // scores <= 0 (no table entry), but coins must still be awarded unconditionally.
+        [Test]
+        public void ApplyRoundResults_FinalScoreZeroOrNegative_StillAwardsCoinsButCreatesNoTableEntry()
+        {
+            var gs = CreateGlobalState();
+            var round = BuildRound(ArenaId.Mall, GameMode.Endless, finalScore: 0);
+            round.CoinsCollected = 15;
+
+            var summary = gs.ApplyRoundResults(round);
+
+            Assert.AreEqual(15, gs.State.Coins);
+            Assert.IsFalse(gs.State.EndlessBestScores.ContainsKey(ArenaId.Mall));
+            Assert.IsFalse(summary.IsNewArenaBest);
+            Assert.IsFalse(summary.IsTop3);
+        }
+
+        [Test]
+        public void ApplyRoundResults_NegativeFinalScore_StillAwardsCoinsButCreatesNoTableEntry()
+        {
+            var gs = CreateGlobalState();
+            var round = BuildRound(ArenaId.Mall, GameMode.Endless, finalScore: -50);
+            round.CoinsCollected = 8;
+
+            gs.ApplyRoundResults(round);
+
+            Assert.AreEqual(8, gs.State.Coins);
+            Assert.IsFalse(gs.State.EndlessBestScores.ContainsKey(ArenaId.Mall));
+        }
+
+        // legacy explicit UnlockedArenaIds list (that's UnlockArena's job, a separate producer -
+        // see ArenaUnlocked's doc comment).
+        [Test]
+        public void ApplyRoundResults_DoesNotTouchUnlockedArenaIdsList()
+        {
+            var gs = CreateGlobalState();
+            var before = new List<ArenaId>(gs.State.UnlockedArenaIds);
+
+            gs.ApplyRoundResults(BuildRound(ArenaId.Mall, GameMode.Endless, 200));
+
+            CollectionAssert.AreEqual(before, gs.State.UnlockedArenaIds);
+        }
+
+
+        [Test]
+        public void DuplicateInstance_StateDelegatesToRealInstance_NoDataWipe()
+        {
+            var first = CreateGlobalState();
+            first.AddCoins(500);
+
+            var secondGO = new GameObject("GlobalState-duplicate");
+            GlobalState second = null;
+            try
+            {
+                second = secondGO.AddComponent<GlobalState>();
+
+                // Touching the duplicate's State must NOT return blank field-initializer defaults -
+                // it must delegate to the real (first) instance's already-loaded data.
+                Assert.AreEqual(500, second.State.Coins,
+                    "a duplicate instance's State must delegate to the real instance's data, not blank defaults");
+
+                // Mutating through the duplicate must flow through to the real instance's data
+                // rather than silently operating on (and persisting) a throwaway blank state.
+                second.AddCoins(10);
+
+                Assert.AreEqual(510, first.State.Coins,
+                    "mutating via a duplicate must flow through to the real instance's state");
+                Assert.AreEqual(510, SaveService.Load().Coins,
+                    "mutation via a duplicate must persist the REAL data, not overwrite the save file with defaults");
+            }
+            finally
+            {
+                if (secondGO != null) UnityEngine.Object.DestroyImmediate(secondGO);
+            }
+        }
+
+        private static RoundState BuildRound(ArenaId arenaId, GameMode mode, int finalScore)
+        {
+            return new RoundState
+            {
+                ArenaId = arenaId,
+                Mode = mode,
+                FinalScore = finalScore,
+                MaxHerdSize = 0,
+                BotsDefeated = 0,
+                CoinsCollected = 0,
+            };
+        }
+    }
+}

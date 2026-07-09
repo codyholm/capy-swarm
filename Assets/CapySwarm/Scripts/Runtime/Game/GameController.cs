@@ -6,6 +6,7 @@ using CapySwarm.Types;
 using CapySwarm.Rendering;
 using CapySwarm.Game.Abilities;
 using CapySwarm.Game.Orchestrators;
+using CapySwarm.Services;
 using CapySwarm.UI;
 
 namespace CapySwarm.Game
@@ -39,6 +40,9 @@ namespace CapySwarm.Game
         [Header("UI (earlier scenario)")]
         [SerializeField] private DemoLabPanelController _demoLabPanel;
 
+        [Header("UI (earlier scenario)")]
+        [SerializeField] private InGameOnboardingOverlay _onboardingOverlay;
+
         // --- orchestrators (pinned order) ---
         private readonly InputOrchestrator _input = new InputOrchestrator();
         private readonly HudOrchestrator _hud = new HudOrchestrator();
@@ -68,8 +72,10 @@ namespace CapySwarm.Game
 
         public AbilityChoiceOverlayController AbilityOverlay => _abilityOverlay;
 
+        public InGameOnboardingOverlay OnboardingOverlay => _onboardingOverlay;
+
         /// <summary>Raised once when the round ends (game over) — delegates to RoundFlowOrchestrator's
-        public event System.Action<RoundState> RoundEnded
+        public event System.Action<RoundState, RoundResultSummary> RoundEnded
         {
             add => _roundFlow.RoundEnded += value;
             remove => _roundFlow.RoundEnded -= value;
@@ -92,6 +98,7 @@ namespace CapySwarm.Game
             if (_pauseMenu == null) { error = "PauseMenu not assigned."; return false; }
             if (_abilityOverlay == null) { error = "AbilityChoiceOverlayController not assigned."; return false; }
             if (_demoLabPanel == null) { error = "DemoLabPanelController not assigned."; return false; }
+            if (_onboardingOverlay == null) { error = "InGameOnboardingOverlay not assigned."; return false; }
             error = null;
             return true;
         }
@@ -118,6 +125,8 @@ namespace CapySwarm.Game
         {
             if (_playerHerd != null)
                 _playerHerd.ObstacleBumped -= OnPlayerObstacleBumped;
+
+            AudioManager.Instance?.StopBackgroundMusic();
         }
 
         // ==================== the pinned frame loop ====================
@@ -261,6 +270,22 @@ namespace CapySwarm.Game
             // --- camera ---
             if (_camera != null)
                 _camera.SetTarget(_playerHerd.HeroTransform);
+
+            AudioManager.Instance?.PlayBackgroundMusic();
+
+            ShowInGameOnboardingIfNeeded();
+        }
+
+        private void ShowInGameOnboardingIfNeeded()
+        {
+            if (_onboardingOverlay == null) return;
+
+            bool hasSeen = GlobalState.Instance == null || GlobalState.Instance.State.HasSeenInGameOnboarding;
+            if (!OnboardingFlow.ShouldShow(_ctx.DemoModeEnabled, _ctx.DemoHideUi, hasSeen))
+                return;
+
+            _onboardingOverlay.Show();
+            GlobalState.Instance?.MarkInGameOnboardingSeen();
         }
 
         private void BootstrapDemoAbilityAutomation()

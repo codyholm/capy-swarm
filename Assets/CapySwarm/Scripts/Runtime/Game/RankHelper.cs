@@ -94,5 +94,30 @@ namespace CapySwarm.Game
                 return RankTiers[PlayerRank.Silver];
             return RankTiers[PlayerRank.Bronze];
         }
+
+        /// <summary>
+        /// <paramref name="current"/> is the terminal tier (Mythic). Relies on <see cref="PlayerRank"/>'s
+        /// declaration order matching tier order (Bronze..Mythic), which the enum already guarantees.
+        /// </summary>
+        public static PlayerRank? GetNextRank(PlayerRank current)
+        {
+            int next = (int)current + 1;
+            return next <= (int)PlayerRank.Mythic ? (PlayerRank?)next : null;
+        }
+
+        /// <summary>
+        /// <see cref="RankInfo.MinScore"/>, or null if already at the terminal tier (Mythic — no next
+        /// tier to dangle). Never negative (clamped to 0 if <paramref name="bestScore"/> somehow
+        /// already meets/exceeds the next tier's threshold).
+        /// </summary>
+        public static int? GetPointsToNextRank(int bestScore)
+        {
+            var currentRank = GetRankFromScore(bestScore).Rank;
+            var nextRank = GetNextRank(currentRank);
+            if (nextRank == null) return null;
+
+            int remaining = RankTiers[nextRank.Value].MinScore - bestScore;
+            return remaining > 0 ? remaining : 0;
+        }
     }
 }

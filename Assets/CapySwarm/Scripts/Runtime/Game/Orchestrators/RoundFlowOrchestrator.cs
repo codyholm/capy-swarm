@@ -1,13 +1,19 @@
 using System;
 using UnityEngine;
 using CapySwarm.Config;
+using CapySwarm.Game;
+using CapySwarm.Services;
 using CapySwarm.Types;
 
 namespace CapySwarm.Game.Orchestrators
 {
     public sealed class RoundFlowOrchestrator
     {
-        public event Action<RoundState> RoundEnded;
+        /// <summary>
+        /// consumes the <see cref="RoundResultSummary"/> argument (null if no live
+        /// <see cref="GlobalState"/> applied the round).
+        /// </summary>
+        public event Action<RoundState, RoundResultSummary> RoundEnded;
 
         private GameObject _currentArenaInstance;
 
@@ -74,9 +80,24 @@ namespace CapySwarm.Game.Orchestrators
             int score = GameConstants.CalculateScore(state.MaxHerdSize, state.BotsDefeated);
             state.FinalScore = score;
 
-            // (ResultsOverlay wiring is done: it subscribes to RoundEnded below.)
+            // and the demo current design construct a RoundFlowOrchestrator without a live GlobalState in the
+            // the explicit failure path surfaces the no-GlobalState case instead of silently skipping persistence -
+            // the ?. contract for harness scenes is intentional and stays, but a real gameplay scene
+            // missing GlobalState was previously indistinguishable from a harness.
+            RoundResultSummary summary = null;
+            if (GlobalState.Instance != null)
+            {
+                summary = GlobalState.Instance.ApplyRoundResults(state);
+            }
+            else
+            {
+                Debug.LogWarning("[RoundFlow] No GlobalState — round results not persisted");
+            }
+
+            AudioManager.Instance?.StopBackgroundMusic();
+
             Debug.Log($"[RoundFlow] Game Over — score {score}, maxHerd {state.MaxHerdSize}, botsDefeated {state.BotsDefeated}");
-            RoundEnded?.Invoke(state);
+            RoundEnded?.Invoke(state, summary);
         }
 
         /// <summary>Zero the player + bot movement directions so herds stop drifting once the round

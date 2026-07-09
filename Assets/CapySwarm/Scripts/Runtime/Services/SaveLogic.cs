@@ -85,5 +85,42 @@ namespace CapySwarm.Services
 
             return skins;
         }
+
+        /// <summary>
+        /// Pure state mutation for a skin purchase (no file IO — the caller, <c>GlobalState</c> in
+        /// (<c>Scripts/Services/SaveService.cs:281-293</c>): fails silently (returns false, no
+        /// mutation) for an unknown id, an already-unlocked skin, or insufficient coins.
+        /// </summary>
+        public static bool TryPurchaseSkin(GamePersistentState state, string skinId)
+        {
+            if (state?.Skins == null) return false;
+
+            var skin = state.Skins.Find(s => s.Id == skinId);
+            if (skin == null || skin.Unlocked) return false;
+            if (state.Coins < skin.Price) return false;
+
+            state.Coins -= skin.Price;
+            skin.Unlocked = true;
+            return true;
+        }
+
+        public static bool TrySelectSkin(GamePersistentState state, string skinId)
+        {
+            if (state?.Skins == null) return false;
+
+            var skin = state.Skins.Find(s => s.Id == skinId);
+            if (skin == null || !skin.Unlocked) return false;
+
+            state.SelectedSkinId = skinId;
+            return true;
+        }
+
+        public static string ReconcileSelectedSkin(string selectedSkinId, List<CapySkin> skins)
+        {
+            if (skins != null && skins.Any(s => s.Id == selectedSkinId && s.Unlocked))
+                return selectedSkinId;
+
+            return "default";
+        }
     }
 }

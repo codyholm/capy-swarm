@@ -142,6 +142,11 @@ namespace CapySwarm.Editor.Build
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 100f;
             var followCamera = cameraGo.AddComponent<FollowCamera>();
+            // camera+listener, so without this the whole AudioManager pipeline is silent in every
+            // build — grep confirmed zero AudioListener anywhere in the project. AudioManager's
+            // sources are all spatialBlend=0 (non-positional, DontDestroyOnLoad), so a listener here
+            // on the FollowCamera GameObject is correct and its exact position doesn't matter.
+            cameraGo.AddComponent<AudioListener>();
 
             var canvasGo = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             var canvas = canvasGo.GetComponent<Canvas>();
@@ -161,20 +166,23 @@ namespace CapySwarm.Editor.Build
             var controller = gameGo.AddComponent<GameController>();
 
             var font = LoadRequired<TMP_FontAsset>(TmpFontPath);
-            (VirtualJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay, DemoLabPanelController demoLabPanel) =
+            (VirtualJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay,
+                DemoLabPanelController demoLabPanel, InGameOnboardingOverlay onboardingOverlay) =
                 BuildHud(hudGo.transform, controller, font);
             BuildEventSystem();
 
             // WireGameController is called ONCE, LAST, wiring `_arenaRegistry` from a FRESH
             // LoadAssetAtPath call taken right here (see the staleness note above).
             WireGameController(controller, LoadRequired<ArenaRegistry>(RegistryPath), world.transform,
-                playerHerd, botsGo.transform, botPrefab, pickupPool, followCamera, joystick, pauseMenu, abilityOverlay, demoLabPanel);
+                playerHerd, botsGo.transform, botPrefab, pickupPool, followCamera, joystick, pauseMenu,
+                abilityOverlay, demoLabPanel, onboardingOverlay);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
         }
 
 
-        private static (VirtualJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay, DemoLabPanelController demoLabPanel) BuildHud(
+        private static (VirtualJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay,
+            DemoLabPanelController demoLabPanel, InGameOnboardingOverlay onboardingOverlay) BuildHud(
             Transform hudParent, GameController controller, TMP_FontAsset font)
         {
             VirtualJoystick joystick = BuildJoystick(hudParent);
@@ -183,7 +191,8 @@ namespace CapySwarm.Editor.Build
             BuildResultsOverlay(hudParent, controller, font);
             AbilityChoiceOverlayController abilityOverlay = BuildAbilityChoiceOverlay(hudParent, controller, font);
             DemoLabPanelController demoLabPanel = BuildDemoLabPanel(hudParent, controller, font);
-            return (joystick, pauseMenu, abilityOverlay, demoLabPanel);
+            InGameOnboardingOverlay onboardingOverlay = BuildInGameOnboardingOverlay(hudParent, font);
+            return (joystick, pauseMenu, abilityOverlay, demoLabPanel, onboardingOverlay);
         }
 
         private static void BuildTopBar(Transform hudParent, GameController controller, PauseMenu pauseMenu, TMP_FontAsset font)
@@ -309,31 +318,131 @@ namespace CapySwarm.Editor.Build
             return pauseMenu;
         }
 
+        /// <summary>
+        /// bots defeated, top-3 line, unlocks announcement, missions/achievements strips, next-goal
+        /// dangle, four nav buttons). Generously sized (460x1500) rather than measured to content —
+        /// this scene-builder-generated UI is explicitly placeholder/"minimal" per the class doc
+        /// </summary>
         private static void BuildResultsOverlay(Transform hudParent, GameController controller, TMP_FontAsset font)
         {
+            const float textWidth = 420f;
+
             var rootGo = new GameObject("Results", typeof(RectTransform));
             rootGo.transform.SetParent(hudParent, false);
             StretchFull((RectTransform)rootGo.transform);
 
             RectTransform panel = CreatePanel(rootGo.transform, "Panel", PanelDim);
-            RectTransform box = CreateCenteredBox(panel, "Box", 420f, 360f);
+            RectTransform box = CreateCenteredBox(panel, "Box", 460f, 1500f);
 
-            CreateText(box, "Title", "Game Over", 360f, 60f, 40, font, TextAlignmentOptions.Center);
-            var score = CreateText(box, "ScoreText", "Score: 0", 360f, 60f, 32, font, TextAlignmentOptions.Center);
-            Button playAgain = CreateButton(box, "PlayAgainButton", "Play Again", 300f, 70f, font);
-            Button quit = CreateButton(box, "QuitButton", "Quit to Menu", 300f, 70f, font);
-            var status = CreateText(box, "QuitStatusText", string.Empty, 360f, 50f, 20, font, TextAlignmentOptions.Center);
+            CreateText(box, "Title", "Game Over", textWidth, 60f, 40, font, TextAlignmentOptions.Center);
+            var score = CreateText(box, "ScoreText", "Score: 0", textWidth, 60f, 32, font, TextAlignmentOptions.Center);
+            var rank = CreateWrappingText(box, "RankText", textWidth, 44f, 22, font);
+            var badge = CreateWrappingText(box, "BadgeCalloutText", textWidth, 40f, 22, font);
+            var coins = CreateText(box, "CoinsText", "+0 coins", textWidth, 32f, 20, font, TextAlignmentOptions.Center);
+            var maxHerd = CreateText(box, "MaxHerdText", "Max Herd: 0", textWidth, 28f, 18, font, TextAlignmentOptions.Center);
+            var botsDefeated = CreateText(box, "BotsDefeatedText", "Bots Defeated: 0", textWidth, 28f, 18, font, TextAlignmentOptions.Center);
+            var topScores = CreateWrappingText(box, "TopScoresText", textWidth, 40f, 16, font);
+            var unlocks = CreateWrappingText(box, "UnlocksText", textWidth, 40f, 16, font);
+            var nextGoal = CreateWrappingText(box, "NextGoalText", textWidth, 40f, 16, font);
+
+            Transform missionsContainer = BuildStripContainer(box, "MissionsContainer", textWidth, 140f);
+            Transform achievementsContainer = BuildStripContainer(box, "AchievementsContainer", textWidth, 140f);
+
+            Button playAgain = CreateButton(box, "PlayAgainButton", "Play Again", 300f, 64f, font);
+            Button changeArena = CreateButton(box, "ChangeArenaButton", "Change Arena", 300f, 64f, font);
+            Button home = CreateButton(box, "HomeButton", "Home", 300f, 64f, font);
+            Button shop = CreateButton(box, "ShopButton", "Shop", 300f, 64f, font);
+            var navStatus = CreateText(box, "NavStatusText", string.Empty, textWidth, 44f, 18, font, TextAlignmentOptions.Center);
 
             var results = rootGo.AddComponent<ResultsOverlay>();
             var so = new SerializedObject(results);
             so.FindProperty("_controller").objectReferenceValue = controller;
             so.FindProperty("_panelRoot").objectReferenceValue = panel.gameObject;
             so.FindProperty("_scoreText").objectReferenceValue = score;
+            so.FindProperty("_rankText").objectReferenceValue = rank;
+            so.FindProperty("_maxHerdText").objectReferenceValue = maxHerd;
+            so.FindProperty("_botsDefeatedText").objectReferenceValue = botsDefeated;
+            so.FindProperty("_coinsText").objectReferenceValue = coins;
+            so.FindProperty("_badgeCalloutText").objectReferenceValue = badge;
+            so.FindProperty("_topScoresText").objectReferenceValue = topScores;
+            so.FindProperty("_unlocksText").objectReferenceValue = unlocks;
+            so.FindProperty("_nextGoalText").objectReferenceValue = nextGoal;
+            so.FindProperty("_missionsContainer").objectReferenceValue = missionsContainer;
+            so.FindProperty("_achievementsContainer").objectReferenceValue = achievementsContainer;
             so.FindProperty("_playAgainButton").objectReferenceValue = playAgain;
-            so.FindProperty("_quitButton").objectReferenceValue = quit;
-            so.FindProperty("_quitStatusText").objectReferenceValue = status;
+            so.FindProperty("_changeArenaButton").objectReferenceValue = changeArena;
+            so.FindProperty("_homeButton").objectReferenceValue = home;
+            so.FindProperty("_shopButton").objectReferenceValue = shop;
+            so.FindProperty("_navStatusText").objectReferenceValue = navStatus;
+            so.FindProperty("_dynamicLabelFont").objectReferenceValue = font;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(results);
+        }
+
+        /// <summary>A word-wrapping, initially-empty text label (used for lines that vary in length
+        /// at runtime: badge callout, top-3, unlocks, next-goal dangle).</summary>
+        private static TextMeshProUGUI CreateWrappingText(Transform parent, string name, float width, float height, int fontSize, TMP_FontAsset font)
+        {
+            var label = CreateText(parent, name, string.Empty, width, height, fontSize, font, TextAlignmentOptions.Center);
+            label.enableWordWrapping = true;
+            return label;
+        }
+
+        private static Transform BuildStripContainer(Transform parent, string name, float width, float height)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.sizeDelta = new Vector2(width, height);
+
+            var layout = go.AddComponent<VerticalLayoutGroup>();
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.spacing = 4f;
+            layout.childControlWidth = false;
+            layout.childControlHeight = false;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            return rt;
+        }
+
+        /// once on first Battle round — see <see cref="InGameOnboardingOverlay"/>'s class doc.</summary>
+        private static InGameOnboardingOverlay BuildInGameOnboardingOverlay(Transform hudParent, TMP_FontAsset font)
+        {
+            var rootGo = new GameObject("InGameOnboarding", typeof(RectTransform));
+            rootGo.transform.SetParent(hudParent, false);
+            StretchFull((RectTransform)rootGo.transform);
+
+            RectTransform panel = CreatePanel(rootGo.transform, "Panel", PanelDim);
+
+            // shows WHILE the round keeps running live - CreatePanel's Image defaults to
+            // raycastTarget=true (a full-screen scrim), which silently ate all joystick input.
+            // InGameOnboardingOverlay.Awake() also defensively re-forces this at runtime.
+            var panelImage = panel.GetComponent<Image>();
+            if (panelImage != null) panelImage.raycastTarget = false;
+
+            RectTransform box = CreateCenteredBox(panel, "Box", 420f, 380f);
+
+            CreateText(box, "Title", "Tips", 360f, 50f, 32, font, TextAlignmentOptions.Center);
+            var tip1 = CreateText(box, "Tip1Label", string.Empty, 360f, 40f, 20, font, TextAlignmentOptions.Center);
+            var tip2 = CreateText(box, "Tip2Label", string.Empty, 360f, 40f, 20, font, TextAlignmentOptions.Center);
+            var tip3 = CreateText(box, "Tip3Label", string.Empty, 360f, 40f, 20, font, TextAlignmentOptions.Center);
+            Button gotIt = CreateButton(box, "GotItButton", "Got It", 260f, 64f, font);
+
+            var overlayGo = new GameObject("InGameOnboardingOverlay");
+            overlayGo.transform.SetParent(hudParent, false);
+            var overlay = overlayGo.AddComponent<InGameOnboardingOverlay>();
+
+            var so = new SerializedObject(overlay);
+            so.FindProperty("_panelRoot").objectReferenceValue = panel.gameObject;
+            so.FindProperty("_tip1Label").objectReferenceValue = tip1;
+            so.FindProperty("_tip2Label").objectReferenceValue = tip2;
+            so.FindProperty("_tip3Label").objectReferenceValue = tip3;
+            so.FindProperty("_gotItButton").objectReferenceValue = gotIt;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(overlay);
+
+            return overlay;
         }
 
         private static AbilityChoiceOverlayController BuildAbilityChoiceOverlay(Transform hudParent, GameController controller, TMP_FontAsset font)
@@ -629,7 +738,8 @@ namespace CapySwarm.Editor.Build
         private static void WireGameController(GameController controller, ArenaRegistry registry,
             Transform worldMount, HerdView playerHerd, Transform botsContainer, GameObject botPrefab,
             PickupPool pickups, FollowCamera camera, VirtualJoystick joystick, PauseMenu pauseMenu,
-            AbilityChoiceOverlayController abilityOverlay, DemoLabPanelController demoLabPanel)
+            AbilityChoiceOverlayController abilityOverlay, DemoLabPanelController demoLabPanel,
+            InGameOnboardingOverlay onboardingOverlay)
         {
             var so = new SerializedObject(controller);
             so.FindProperty("_arenaRegistry").objectReferenceValue = registry;
@@ -647,6 +757,7 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_pauseMenu").objectReferenceValue = pauseMenu;
             so.FindProperty("_abilityOverlay").objectReferenceValue = abilityOverlay;
             so.FindProperty("_demoLabPanel").objectReferenceValue = demoLabPanel;
+            so.FindProperty("_onboardingOverlay").objectReferenceValue = onboardingOverlay;
             so.ApplyModifiedPropertiesWithoutUndo();
 
             // SetDirty is REQUIRED here: without it the ScriptableObject-asset reference

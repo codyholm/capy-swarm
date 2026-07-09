@@ -3,6 +3,7 @@ using CapySwarm.Services;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Audio;
 
 namespace CapySwarm.Editor.Build
 {
@@ -10,9 +11,9 @@ namespace CapySwarm.Editor.Build
     /// full-scene-rebuild pattern as <see cref="GameSceneBuilder"/> (idempotent by construction — the
     /// scene is rebuilt from empty every call).
     ///
-    /// Hierarchy (plan "Bootstrap scene: GlobalState + stub save + AudioManager placeholder"):
+    /// Hierarchy (plan "Bootstrap scene: GlobalState + stub save + AudioManager"):
     ///   GlobalState      — DontDestroyOnLoad singleton (round-start selection + IDevFlags)
-    ///   AudioManager     — DontDestroyOnLoad singleton (API-surface-only placeholder)
+    ///   AudioManager     — DontDestroyOnLoad singleton, wired to CapyMixer.mixer + all 10 audio
     ///   BootstrapLoader  — hands off to Game.unity on Start
     ///
     /// Headless entry:
@@ -21,6 +22,22 @@ namespace CapySwarm.Editor.Build
     public static class BootstrapSceneBuilder
     {
         private const string ScenePath = "Assets/CapySwarm/Content/Scenes/Bootstrap.unity";
+
+        private const string SfxRoot = "Assets/CapySwarm/Content/Audio/SFX/";
+        private const string MusicClipPath = "Assets/CapySwarm/Content/Audio/Music/game_music.wav";
+
+        private static readonly (SFX Sfx, string Path)[] SfxAssetPaths =
+        {
+            (SFX.ButtonClick, SfxRoot + "click1.ogg"),
+            (SFX.ButtonHover, SfxRoot + "rollover6.ogg"),
+            (SFX.Toggle, SfxRoot + "switch1.ogg"),
+            (SFX.FoodPickup, SfxRoot + "pepSound1.ogg"),
+            (SFX.CoinPickup, SfxRoot + "powerUp2.ogg"),
+            (SFX.ShieldPickup, SfxRoot + "impactGeneric_light_000.ogg"),
+            (SFX.Grow, SfxRoot + "powerUp1.ogg"),
+            (SFX.HitObstacle, SfxRoot + "impactPunch_medium_001.ogg"),
+            (SFX.Damage, SfxRoot + "impactSoft_heavy_000.ogg"),
+        };
 
         [MenuItem("CapySwarm/Rebuild Bootstrap Scene")]
         public static void BuildAllMenu()
@@ -37,7 +54,8 @@ namespace CapySwarm.Editor.Build
             globalStateGo.AddComponent<GlobalState>();
 
             var audioGo = new GameObject("AudioManager");
-            audioGo.AddComponent<AudioManager>();
+            var audioManager = audioGo.AddComponent<AudioManager>();
+            WireAudioManager(audioManager);
 
             var loaderGo = new GameObject("BootstrapLoader");
             loaderGo.AddComponent<BootstrapLoader>();
@@ -46,6 +64,59 @@ namespace CapySwarm.Editor.Build
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("BootstrapSceneBuilder: BuildAll complete (Bootstrap.unity).");
+        }
+
+        /// references via <c>SerializedObject</c> (same pattern GameSceneBuilder uses for every
+        /// other private-field cross-reference) rather than public setters, so the fields stay
+        /// private/Inspector-only on the runtime component.</summary>
+        private static void WireAudioManager(AudioManager audioManager)
+        {
+            AudioMixer mixer = AudioMixerBuilder.Build();
+            AudioMixerGroup musicGroup = null;
+            AudioMixerGroup sfxGroup = null;
+            if (mixer != null)
+            {
+                var musicMatches = mixer.FindMatchingGroups(AudioMixerBuilder.MusicGroupName);
+                var sfxMatches = mixer.FindMatchingGroups(AudioMixerBuilder.SfxGroupName);
+                musicGroup = musicMatches.Length > 0 ? musicMatches[0] : null;
+                sfxGroup = sfxMatches.Length > 0 ? sfxMatches[0] : null;
+                if (musicGroup == null || sfxGroup == null)
+                    Debug.LogError("BootstrapSceneBuilder: CapyMixer.mixer is missing its Music/SFX group — rerun AudioMixerBuilder.");
+            }
+            else
+            {
+                Debug.LogError("BootstrapSceneBuilder: AudioMixerBuilder.Build() returned null — AudioManager will have no mixer routing.");
+            }
+
+            AudioClip musicClip = AssetDatabase.LoadAssetAtPath<AudioClip>(MusicClipPath);
+            if (musicClip == null)
+                Debug.LogError($"BootstrapSceneBuilder: missing music clip at {MusicClipPath}.");
+
+            var sfxEntries = new SfxClipEntry[SfxAssetPaths.Length];
+            for (int i = 0; i < SfxAssetPaths.Length; i++)
+            {
+                var (sfx, path) = SfxAssetPaths[i];
+                AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+                if (clip == null)
+                    Debug.LogError($"BootstrapSceneBuilder: missing SFX clip for {sfx} at {path}.");
+                sfxEntries[i] = new SfxClipEntry { Sfx = sfx, Clip = clip };
+            }
+
+            var so = new SerializedObject(audioManager);
+            so.FindProperty("_musicGroup").objectReferenceValue = musicGroup;
+            so.FindProperty("_sfxGroup").objectReferenceValue = sfxGroup;
+            so.FindProperty("_musicClip").objectReferenceValue = musicClip;
+
+            SerializedProperty sfxClipsProp = so.FindProperty("_sfxClips");
+            sfxClipsProp.arraySize = sfxEntries.Length;
+            for (int i = 0; i < sfxEntries.Length; i++)
+            {
+                SerializedProperty entryProp = sfxClipsProp.GetArrayElementAtIndex(i);
+                entryProp.FindPropertyRelative("Sfx").enumValueIndex = (int)sfxEntries[i].Sfx;
+                entryProp.FindPropertyRelative("Clip").objectReferenceValue = sfxEntries[i].Clip;
+            }
+
+            so.ApplyModifiedPropertiesWithoutUndo();
         }
     }
 }
