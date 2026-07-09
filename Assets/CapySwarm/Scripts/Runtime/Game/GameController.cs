@@ -1,7 +1,10 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using CapySwarm.Config;
 using CapySwarm.Types;
 using CapySwarm.Rendering;
+using CapySwarm.Game.Abilities;
 using CapySwarm.Game.Orchestrators;
 using CapySwarm.UI;
 
@@ -28,6 +31,13 @@ namespace CapySwarm.Game
 
         [Header("UI (requirement)")]
         [SerializeField] private VirtualJoystick _joystick;
+        [SerializeField] private PauseMenu _pauseMenu;
+
+        [Header("UI (earlier scenario)")]
+        [SerializeField] private AbilityChoiceOverlayController _abilityOverlay;
+
+        [Header("UI (earlier scenario)")]
+        [SerializeField] private DemoLabPanelController _demoLabPanel;
 
         // --- orchestrators (pinned order) ---
         private readonly InputOrchestrator _input = new InputOrchestrator();
@@ -38,6 +48,10 @@ namespace CapySwarm.Game
         private readonly CollisionsOrchestrator _collisions = new CollisionsOrchestrator();
         private readonly AbilitiesOrchestrator _abilities = new AbilitiesOrchestrator();
         private readonly DemoOrchestrator _demo = new DemoOrchestrator();
+        private readonly DemoAbilityAutomationOrchestrator _demoAbilities = new DemoAbilityAutomationOrchestrator();
+
+        // GameController.Demo.cs:473-481 `_demoCaptureController = new DemoCaptureController(); ...`).
+        private DemoCaptureController _demoCapture;
 
         private GameContext _ctx;
         private bool _paused;
@@ -46,6 +60,13 @@ namespace CapySwarm.Game
         public HudState Hud => _hud.Latest;
         public InputOrchestrator Input => _input;
         public HerdView PlayerHerd => _playerHerd;
+
+        /// <summary>The battle-ability choice orchestrator (roll/apply/reroll/telemetry) — exposed for
+        /// <see cref="RequestAbilityReroll"/> below rather than reading this directly) and PlayMode
+        /// tests.</summary>
+        public AbilitiesOrchestrator Abilities => _abilities;
+
+        public AbilityChoiceOverlayController AbilityOverlay => _abilityOverlay;
 
         /// <summary>Raised once when the round ends (game over) — delegates to RoundFlowOrchestrator's
         public event System.Action<RoundState> RoundEnded
@@ -68,6 +89,9 @@ namespace CapySwarm.Game
             if (_pickups == null) { error = "PickupPool not assigned."; return false; }
             if (_camera == null) { error = "FollowCamera not assigned."; return false; }
             if (_joystick == null) { error = "VirtualJoystick not assigned."; return false; }
+            if (_pauseMenu == null) { error = "PauseMenu not assigned."; return false; }
+            if (_abilityOverlay == null) { error = "AbilityChoiceOverlayController not assigned."; return false; }
+            if (_demoLabPanel == null) { error = "DemoLabPanelController not assigned."; return false; }
             error = null;
             return true;
         }
@@ -133,7 +157,33 @@ namespace CapySwarm.Game
             _collisions.CheckPlayerCollisions(_ctx);    // 10 player collisions (food→…→battle)
             _collisions.CheckBotFoodCollisions(_ctx);   // 10b bots eat food
             _abilities.Tick(_ctx, dt);                  // 11 abilities
+            // 11b ability choice threshold reached: pause + show the overlay. Guarded on
+            // !_ctx.State.IsGameOver because steps 6 (CheckGameConditions) and 10 (CheckPlayerCollisions,
+            // battle defeats) can set IsGameOver THIS SAME frame — the top-of-frame guard above only
+            // catches the PREVIOUS frame's game-over, so without this check a threshold crossed on the
+            // exact frame the round ends could open the ability overlay on top of the results screen
+            // (review finding #2). UNIFIED for interactive and demo/harness runs (see
+            // AbilitiesOrchestrator.TryOpenChoiceIfThresholdReached's doc comment) — the overlay's own
+            // plan Plan-of-Work: "20s unscaled deadline → deterministic auto-pick").
+            if (!_ctx.State.IsGameOver && _abilities.TryOpenChoiceIfThresholdReached(_ctx))
+                OpenAbilityOverlay();
             _demo.Tick(_ctx, dt);                       // 12 demo / autotest
+            if (!_ctx.State.IsGameOver && !_abilities.IsChoosingAbility)
+                _demoAbilities.Tick(_ctx, _abilities);
+            _demoCapture?.TickCapture(_camera != null ? _camera.Camera : null, _ctx.State.ElapsedTime); // 12c demo screenshot capture
+        }
+
+        /// <summary>Opens the ability choice overlay: pauses, hides the pause menu (review fix,
+        /// adversarial-review SHOULD-FIX 3 — see <see cref="PauseMenu.HideForOverlay"/>'s doc comment),
+        /// and shows the current choices. Shared by the threshold path (FixedUpdate step 11b) and
+        /// DemoLab's "Offer Ability" button (<see cref="RequestDemoAbilityOffer"/>) — both call
+        /// <c>AbilitiesOrchestrator</c> methods that roll into <c>_abilities.CurrentChoices</c>/
+        /// <c>CurrentOptions</c> first, then call this to actually show it.</summary>
+        private void OpenAbilityOverlay()
+        {
+            SetPaused(true);
+            _pauseMenu?.HideForOverlay();
+            _abilityOverlay?.ShowChoices(_abilities.CurrentChoices, _ctx.State, _abilities.CurrentOptions);
         }
 
         // ==================== round bootstrap ====================
@@ -166,6 +216,7 @@ namespace CapySwarm.Game
             _ctx.SpawnController.ResetForNewRound();
             _ctx.PendingBotRespawns.Clear();
             InitializeDemoAutotest(_ctx);
+            _demoAbilities.Initialize(_ctx);
 
             // --- player herd ---
             _ctx.PlayerHerd = _playerHerd;
@@ -198,15 +249,68 @@ namespace CapySwarm.Game
                 () => _ctx.BotManager.ApplySpeedMultiplier(GameConstants.BotSpeed, _ctx.State.CurrentSpeedMultiplier, _ctx.ArenaBotSpeedMultiplier));
 
             // --- abilities (visual-less) + end-round seam ---
-            _abilities.BuildFor(_ctx);
+            _abilities.BuildFor(_ctx, _collisions);
             _collisions.EndRound = _roundFlow.EndRound;
 
             // --- initial food burst ---
             _spawning.SpawnInitialFood(_ctx);
 
+            BootstrapDemoAbilityAutomation();
+            InitializeDemoCapture();
+
             // --- camera ---
             if (_camera != null)
                 _camera.SetTarget(_playerHerd.HeroTransform);
+        }
+
+        private void BootstrapDemoAbilityAutomation()
+        {
+            if (!_ctx.DemoModeEnabled)
+                return;
+
+            if (_demoAbilities.HasAutomation)
+                _ctx.BotManager?.SpawnCombatTargetHerds(_ctx.State, _playerHerd.LeaderPosition, _ctx.ArenaBotSpeedMultiplier);
+
+            _demoAbilities.ApplyForcedAbility(_ctx, _abilities);
+        }
+
+        private void InitializeDemoCapture()
+        {
+            _demoCapture = null;
+            if (!_ctx.DemoModeEnabled)
+                return;
+
+            string captureDir = DemoMode.GetCaptureDir();
+            if (string.IsNullOrWhiteSpace(captureDir))
+                return;
+
+            _demoCapture = new DemoCaptureController();
+            _demoCapture.Initialize(captureDir, DemoMode.GetCaptureEveryFrames(), DemoMode.GetCaptureCount());
+            _demoCapture.AttachContext(gameObject, GetCaptureMetadata);
+        }
+
+        private DemoCaptureController.CaptureMetadata GetCaptureMetadata()
+        {
+            string[] enemyTypeNames = Array.Empty<string>();
+            EnemyType[] arenaEnemyTypes = _ctx?.State?.ArenaConfig?.EnemyTypes;
+            if (arenaEnemyTypes != null && arenaEnemyTypes.Length > 0)
+            {
+                enemyTypeNames = new string[arenaEnemyTypes.Length];
+                for (int i = 0; i < arenaEnemyTypes.Length; i++)
+                    enemyTypeNames[i] = arenaEnemyTypes[i].ToString();
+            }
+
+            return new DemoCaptureController.CaptureMetadata
+            {
+                ArenaName = (_ctx?.State?.ArenaId.ToString() ?? "unknown").ToLowerInvariant(),
+                ModeName = (_ctx?.State?.Mode.ToString() ?? "unknown").ToLowerInvariant(),
+                ElapsedTime = _ctx?.State?.ElapsedTime ?? 0f,
+                PlayerSize = _playerHerd != null ? _playerHerd.TotalSize : 0,
+                BotCount = _ctx?.BotManager?.Count ?? 0,
+                PlayerPosition = _playerHerd != null ? _playerHerd.LeaderPosition : Vector2.zero,
+                EnemyTypesPresent = enemyTypeNames,
+                FrameNumber = _ctx?.DemoFrameCount ?? 0,
+            };
         }
 
         private static void InitializeDemoAutotest(GameContext ctx)
@@ -227,16 +331,17 @@ namespace CapySwarm.Game
             string modeName = (ctx.State?.Mode.ToString() ?? "unknown").ToLowerInvariant();
             DemoReport.Begin(arenaName, modeName, ctx.DemoSeed, ctx.DemoRunSeconds, 60);
 
-            // regardless of --demo_capture_dir/--demo_no_screenshots so the harness is never promised
-            // flag computation: !DemoMode.NoScreenshots() && captureDir non-empty.
+            // `bool captureEnabled = !noScreenshots && !string.IsNullOrWhiteSpace(_demoCaptureRequestedDir);`,
+            // GameController.Demo.cs:62).
+            bool captureEnabled = !DemoMode.NoScreenshots() && !string.IsNullOrWhiteSpace(DemoMode.GetCaptureDir());
             CapyTestLog.RunStart(
                 arenaName,
                 modeName,
                 ctx.DemoSeed,
                 ctx.DemoRunSeconds,
-                false,
-                null,
-                null,
+                captureEnabled,
+                captureEnabled ? DemoMode.GetCaptureStartSeconds() : (float?)null,
+                captureEnabled ? DemoMode.GetCaptureEverySeconds() : (float?)null,
                 ctx.DemoSnapshotEverySeconds,
                 ctx.DemoReportPath);
 
@@ -255,10 +360,153 @@ namespace CapySwarm.Game
             StartRound(arena, mode);
         }
 
+        /// <summary>Whether the round is currently frozen (Time.timeScale=0). The reusable pause
+        /// <see cref="SetPaused"/> — the AbilitySystem ticks from this class's FixedUpdate, which
+        /// already halts entirely while paused (both because Unity stops advancing the fixed timestep
+        /// accumulator at timeScale=0, and because FixedUpdate's own top-of-frame guard below
+        /// early-returns on <c>_paused</c>), so ability cooldowns freeze for free.</summary>
+        public bool IsPaused => _paused;
+
         public void SetPaused(bool paused)
         {
             _paused = paused;
             Time.timeScale = paused ? 0f : 1f;
+        }
+
+
+        /// <summary>Apply a picked ability (a button click OR the overlay's own deterministic
+        /// auto-pick) and resume the round. Thin glue only — <see cref="AbilitiesOrchestrator.PickAbility"/>
+        /// does the actual state mutation + telemetry (decision D9: MonoBehaviour shell, plain-C#
+        /// orchestrator does the work) — mirrors how <see cref="PauseMenu.Close"/> is a thin call into
+        /// <see cref="SetPaused"/>.</summary>
+        public void PickAbility(AbilityId id)
+        {
+            if (_ctx == null)
+                return;
+            if (!_abilities.PickAbility(_ctx, id))
+                return;
+
+            _abilityOverlay?.HideOverlay();
+            SetPaused(false);
+        }
+
+        public AbilityRerollResult RequestAbilityReroll(AbilityChoiceOverlayOptions options = null)
+        {
+            if (_ctx == null)
+                return new AbilityRerollResult { Success = false, FailureReason = "Round is not active." };
+
+            AbilityRerollResult result = _abilities.TryReroll(_ctx, options);
+            if (result.Success)
+                _abilityOverlay?.ShowChoices(_abilities.CurrentChoices, _ctx.State, _abilities.CurrentOptions);
+
+            return result;
+        }
+
+
+        public bool RequestDemoAbilityOffer()
+        {
+            if (_ctx == null || !CanUseDemoLab())
+                return false;
+
+            if (_abilities.IsChoosingAbility)
+                return RequestAbilityReroll(AbilityChoiceOverlayOptions.DevWithReroll)?.Success ?? false;
+
+            bool opened = _abilities.TryOpenChoice(_ctx, AbilityChoiceOverlayOptions.DevWithReroll);
+            if (opened)
+                OpenAbilityOverlay();
+            return opened;
+        }
+
+        public AbilityRerollResult RequestDemoAbilityReroll()
+        {
+            if (_ctx == null || !CanUseDemoLab() || !_abilities.IsChoosingAbility)
+                return new AbilityRerollResult { Success = false, FailureReason = "Open an ability offer before rerolling." };
+
+            return RequestAbilityReroll(AbilityChoiceOverlayOptions.DevWithReroll);
+        }
+
+        public bool RequestDemoAbilityGrant(AbilityId id, int tier)
+        {
+            if (!CanUseDemoLab())
+                return false;
+
+            return _abilities.SetAbilityTier(_ctx, id, tier);
+        }
+
+        public bool RequestDemoAbilityUpgrade(AbilityId id)
+        {
+            if (!CanUseDemoLab())
+                return false;
+
+            int currentTier = AbilityChoiceSystem.GetTier(_ctx.State, id);
+            return _abilities.SetAbilityTier(_ctx, id, currentTier + 1);
+        }
+
+        public bool RequestDemoAbilityMaxTier(AbilityId id)
+        {
+            if (!CanUseDemoLab())
+                return false;
+            if (!AbilityCatalog.Definitions.TryGetValue(id, out AbilityDefinition def))
+                return false;
+
+            return _abilities.SetAbilityTier(_ctx, id, def.MaxTier);
+        }
+
+        public bool RequestDemoResetCooldowns()
+        {
+            if (!CanUseDemoLab())
+                return false;
+
+            _abilities.ResetCooldowns(_ctx, "demo_lab");
+            return true;
+        }
+
+        public bool RequestDemoSpawnAllEnemies()
+        {
+            if (!CanUseDemoLab())
+                return false;
+
+            _ctx.BotManager?.SpawnEnemyRoster(_ctx.State, _playerHerd.LeaderPosition, _ctx.ArenaBotSpeedMultiplier);
+            return true;
+        }
+
+        public bool RequestDemoSpawnEnemy(EnemyType type, int count)
+        {
+            if (!CanUseDemoLab())
+                return false;
+            if (!EnemyTypes.Configs.ContainsKey(type))
+                return false;
+
+            _ctx.BotManager?.SpawnEnemyType(_ctx.State, _playerHerd.LeaderPosition, _ctx.ArenaBotSpeedMultiplier, type, count);
+            return true;
+        }
+
+        public bool RequestDemoClearEnemies()
+        {
+            if (!CanUseDemoLab())
+                return false;
+
+            _ctx.PendingBotRespawns.Clear();
+            _ctx.BotManager?.ClearBots();
+            return true;
+        }
+
+        public bool RequestDemoSpawnCombatTargets()
+        {
+            if (!CanUseDemoLab())
+                return false;
+
+            _ctx.BotManager?.SpawnCombatTargetHerds(_ctx.State, _playerHerd.LeaderPosition, _ctx.ArenaBotSpeedMultiplier);
+            return true;
+        }
+
+        public IReadOnlyList<AbilityDebugSnapshot> GetAbilityDebugSnapshot() => _ctx?.Abilities?.GetDebugSnapshot();
+
+        public int GetBotCount() => _ctx?.BotManager?.Count ?? 0;
+
+        private bool CanUseDemoLab()
+        {
+            return _ctx?.State != null && _ctx.State.Mode == GameMode.Endless && _ctx.Abilities != null;
         }
 
 

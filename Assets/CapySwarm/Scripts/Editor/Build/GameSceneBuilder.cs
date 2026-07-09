@@ -161,25 +161,29 @@ namespace CapySwarm.Editor.Build
             var controller = gameGo.AddComponent<GameController>();
 
             var font = LoadRequired<TMP_FontAsset>(TmpFontPath);
-            VirtualJoystick joystick = BuildHud(hudGo.transform, controller, font);
+            (VirtualJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay, DemoLabPanelController demoLabPanel) =
+                BuildHud(hudGo.transform, controller, font);
             BuildEventSystem();
 
             // WireGameController is called ONCE, LAST, wiring `_arenaRegistry` from a FRESH
             // LoadAssetAtPath call taken right here (see the staleness note above).
             WireGameController(controller, LoadRequired<ArenaRegistry>(RegistryPath), world.transform,
-                playerHerd, botsGo.transform, botPrefab, pickupPool, followCamera, joystick);
+                playerHerd, botsGo.transform, botPrefab, pickupPool, followCamera, joystick, pauseMenu, abilityOverlay, demoLabPanel);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
         }
 
 
-        private static VirtualJoystick BuildHud(Transform hudParent, GameController controller, TMP_FontAsset font)
+        private static (VirtualJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay, DemoLabPanelController demoLabPanel) BuildHud(
+            Transform hudParent, GameController controller, TMP_FontAsset font)
         {
             VirtualJoystick joystick = BuildJoystick(hudParent);
             PauseMenu pauseMenu = BuildPauseMenu(hudParent, controller, font);
             BuildTopBar(hudParent, controller, pauseMenu, font);
             BuildResultsOverlay(hudParent, controller, font);
-            return joystick;
+            AbilityChoiceOverlayController abilityOverlay = BuildAbilityChoiceOverlay(hudParent, controller, font);
+            DemoLabPanelController demoLabPanel = BuildDemoLabPanel(hudParent, controller, font);
+            return (joystick, pauseMenu, abilityOverlay, demoLabPanel);
         }
 
         private static void BuildTopBar(Transform hudParent, GameController controller, PauseMenu pauseMenu, TMP_FontAsset font)
@@ -332,6 +336,175 @@ namespace CapySwarm.Editor.Build
             EditorUtility.SetDirty(results);
         }
 
+        private static AbilityChoiceOverlayController BuildAbilityChoiceOverlay(Transform hudParent, GameController controller, TMP_FontAsset font)
+        {
+            var rootGo = new GameObject("AbilityChoiceOverlay", typeof(RectTransform));
+            rootGo.transform.SetParent(hudParent, false);
+            StretchFull((RectTransform)rootGo.transform);
+
+            RectTransform panel = CreatePanel(rootGo.transform, "Panel", PanelDim);
+            RectTransform box = CreateCenteredBox(panel, "Box", 620f, 620f);
+
+            CreateText(box, "Title", "Choose an Ability", 560f, 60f, 36, font, TextAlignmentOptions.Center);
+
+            AbilityCardView card1 = BuildAbilityCard(box, "Option1Button", 560f, 130f, font);
+            AbilityCardView card2 = BuildAbilityCard(box, "Option2Button", 560f, 130f, font);
+            AbilityCardView card3 = BuildAbilityCard(box, "Option3Button", 560f, 130f, font);
+            Button reroll = CreateButton(box, "RerollButton", "Reroll Choices", 300f, 60f, font);
+            var rerollStatus = CreateText(box, "RerollStatusText", string.Empty, 560f, 40f, 18, font, TextAlignmentOptions.Center);
+
+            var overlayGo = new GameObject("AbilityChoiceOverlayController");
+            overlayGo.transform.SetParent(hudParent, false);
+            var overlay = overlayGo.AddComponent<AbilityChoiceOverlayController>();
+
+            var so = new SerializedObject(overlay);
+            so.FindProperty("_controller").objectReferenceValue = controller;
+            so.FindProperty("_panelRoot").objectReferenceValue = panel.gameObject;
+            SerializedProperty cards = so.FindProperty("_cards");
+            cards.arraySize = 3;
+            SetCardElement(cards.GetArrayElementAtIndex(0), card1);
+            SetCardElement(cards.GetArrayElementAtIndex(1), card2);
+            SetCardElement(cards.GetArrayElementAtIndex(2), card3);
+            so.FindProperty("_rerollButton").objectReferenceValue = reroll;
+            so.FindProperty("_rerollStatusText").objectReferenceValue = rerollStatus;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(overlay);
+
+            return overlay;
+        }
+
+        private static AbilityCardView BuildAbilityCard(Transform parent, string name, float width, float height, TMP_FontAsset font)
+        {
+            Button button = CreateButton(parent, name, string.Empty, width, height, font);
+            var label = button.GetComponentInChildren<TextMeshProUGUI>();
+            if (label != null)
+            {
+                label.fontSize = 20;
+                label.enableWordWrapping = true;
+                label.alignment = TextAlignmentOptions.Center;
+            }
+
+            // The Unity-only entrance stagger (AbilityChoiceFlow.IsCardRevealed) fades this in per
+            // card; start at full alpha so a scene opened directly in the Editor (no ShowChoices call
+            // yet) never shows an invisible card.
+            var group = button.gameObject.AddComponent<CanvasGroup>();
+            group.alpha = 1f;
+
+            return new AbilityCardView { Button = button, Label = label, Group = group };
+        }
+
+        private static void SetCardElement(SerializedProperty element, AbilityCardView card)
+        {
+            element.FindPropertyRelative("Button").objectReferenceValue = card.Button;
+            element.FindPropertyRelative("Label").objectReferenceValue = card.Label;
+            element.FindPropertyRelative("Group").objectReferenceValue = card.Group;
+        }
+
+        private static DemoLabPanelController BuildDemoLabPanel(Transform hudParent, GameController controller, TMP_FontAsset font)
+        {
+            const float rowWidth = 320f;
+            const float buttonHeight = 44f;
+
+            var rootGo = new GameObject("DemoLabPanel", typeof(RectTransform));
+            rootGo.transform.SetParent(hudParent, false);
+            var rootRt = (RectTransform)rootGo.transform;
+            rootRt.anchorMin = new Vector2(1f, 0f);
+            rootRt.anchorMax = new Vector2(1f, 1f);
+            rootRt.pivot = new Vector2(1f, 0.5f);
+            rootRt.sizeDelta = new Vector2(360f, 0f);
+            rootRt.anchoredPosition = Vector2.zero;
+
+            var panelImage = rootGo.AddComponent<Image>();
+            panelImage.color = new Color(0f, 0f, 0f, 0.55f);
+
+            var layout = rootGo.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(16, 16, 16, 16);
+            layout.spacing = 8f;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = false;
+            layout.childControlHeight = false;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            CreateText(rootRt, "Title", "Demo Lab", rowWidth, 32f, 24, font, TextAlignmentOptions.Center);
+
+            (TextMeshProUGUI abilityLabel, Button abilityPrev, Button abilityNext) = BuildCycleRow(rootRt, "AbilityRow", rowWidth, font);
+            (TextMeshProUGUI tierLabel, Button tierMinus, Button tierPlus) = BuildCycleRow(rootRt, "TierRow", rowWidth, font);
+            Button offer = CreateButton(rootRt, "OfferButton", "Offer Ability", rowWidth, buttonHeight, font);
+            Button reroll = CreateButton(rootRt, "RerollButton", "Reroll", rowWidth, buttonHeight, font);
+            Button grant = CreateButton(rootRt, "GrantButton", "Grant", rowWidth, buttonHeight, font);
+            Button upgrade = CreateButton(rootRt, "UpgradeButton", "Upgrade", rowWidth, buttonHeight, font);
+            Button maxTier = CreateButton(rootRt, "MaxTierButton", "Max Tier", rowWidth, buttonHeight, font);
+            Button resetCooldowns = CreateButton(rootRt, "ResetCooldownsButton", "Reset Cooldowns", rowWidth, buttonHeight, font);
+
+            (TextMeshProUGUI enemyLabel, Button enemyPrev, Button enemyNext) = BuildCycleRow(rootRt, "EnemyRow", rowWidth, font);
+            (TextMeshProUGUI countLabel, Button countMinus, Button countPlus) = BuildCycleRow(rootRt, "CountRow", rowWidth, font);
+            Button spawnSelected = CreateButton(rootRt, "SpawnSelectedEnemyButton", "Spawn Selected", rowWidth, buttonHeight, font);
+            Button spawnAll = CreateButton(rootRt, "SpawnAllEnemiesButton", "Spawn All", rowWidth, buttonHeight, font);
+            Button clearEnemies = CreateButton(rootRt, "ClearEnemiesButton", "Clear Enemies", rowWidth, buttonHeight, font);
+            Button spawnCombatTargets = CreateButton(rootRt, "SpawnCombatTargetsButton", "Spawn Combat Targets", rowWidth, buttonHeight, font);
+
+            TextMeshProUGUI status = CreateText(rootRt, "StatusText", string.Empty, rowWidth, 220f, 16, font, TextAlignmentOptions.TopLeft);
+            status.enableWordWrapping = true;
+
+            var panelGo = new GameObject("DemoLabPanelController");
+            panelGo.transform.SetParent(hudParent, false);
+            var panel = panelGo.AddComponent<DemoLabPanelController>();
+
+            var so = new SerializedObject(panel);
+            so.FindProperty("_controller").objectReferenceValue = controller;
+            so.FindProperty("_panelRoot").objectReferenceValue = rootGo;
+            so.FindProperty("_abilityLabel").objectReferenceValue = abilityLabel;
+            so.FindProperty("_tierLabel").objectReferenceValue = tierLabel;
+            so.FindProperty("_enemyLabel").objectReferenceValue = enemyLabel;
+            so.FindProperty("_countLabel").objectReferenceValue = countLabel;
+            so.FindProperty("_statusLabel").objectReferenceValue = status;
+            so.FindProperty("_abilityPrevButton").objectReferenceValue = abilityPrev;
+            so.FindProperty("_abilityNextButton").objectReferenceValue = abilityNext;
+            so.FindProperty("_tierMinusButton").objectReferenceValue = tierMinus;
+            so.FindProperty("_tierPlusButton").objectReferenceValue = tierPlus;
+            so.FindProperty("_enemyPrevButton").objectReferenceValue = enemyPrev;
+            so.FindProperty("_enemyNextButton").objectReferenceValue = enemyNext;
+            so.FindProperty("_countMinusButton").objectReferenceValue = countMinus;
+            so.FindProperty("_countPlusButton").objectReferenceValue = countPlus;
+            so.FindProperty("_offerButton").objectReferenceValue = offer;
+            so.FindProperty("_rerollButton").objectReferenceValue = reroll;
+            so.FindProperty("_grantButton").objectReferenceValue = grant;
+            so.FindProperty("_upgradeButton").objectReferenceValue = upgrade;
+            so.FindProperty("_maxTierButton").objectReferenceValue = maxTier;
+            so.FindProperty("_resetCooldownsButton").objectReferenceValue = resetCooldowns;
+            so.FindProperty("_spawnSelectedEnemyButton").objectReferenceValue = spawnSelected;
+            so.FindProperty("_spawnAllEnemiesButton").objectReferenceValue = spawnAll;
+            so.FindProperty("_clearEnemiesButton").objectReferenceValue = clearEnemies;
+            so.FindProperty("_spawnCombatTargetsButton").objectReferenceValue = spawnCombatTargets;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(panel);
+
+            return panel;
+        }
+
+        private static (TextMeshProUGUI label, Button prev, Button next) BuildCycleRow(Transform parent, string name, float width, TMP_FontAsset font)
+        {
+            var rowGo = new GameObject(name, typeof(RectTransform));
+            rowGo.transform.SetParent(parent, false);
+            var rowRt = (RectTransform)rowGo.transform;
+            rowRt.sizeDelta = new Vector2(width, 44f);
+
+            var rowLayout = rowGo.AddComponent<HorizontalLayoutGroup>();
+            rowLayout.spacing = 4f;
+            rowLayout.childAlignment = TextAnchor.MiddleCenter;
+            rowLayout.childControlWidth = false;
+            rowLayout.childControlHeight = false;
+            rowLayout.childForceExpandWidth = false;
+            rowLayout.childForceExpandHeight = false;
+
+            Button prev = CreateButton(rowRt, "PrevButton", "<", 40f, 40f, font);
+            TextMeshProUGUI label = CreateText(rowRt, "Label", string.Empty, width - 96f, 40f, 18, font, TextAlignmentOptions.Center);
+            Button next = CreateButton(rowRt, "NextButton", ">", 40f, 40f, font);
+
+            return (label, prev, next);
+        }
+
         private static void BuildEventSystem()
         {
             var go = new GameObject("EventSystem");
@@ -455,7 +628,8 @@ namespace CapySwarm.Editor.Build
 
         private static void WireGameController(GameController controller, ArenaRegistry registry,
             Transform worldMount, HerdView playerHerd, Transform botsContainer, GameObject botPrefab,
-            PickupPool pickups, FollowCamera camera, VirtualJoystick joystick)
+            PickupPool pickups, FollowCamera camera, VirtualJoystick joystick, PauseMenu pauseMenu,
+            AbilityChoiceOverlayController abilityOverlay, DemoLabPanelController demoLabPanel)
         {
             var so = new SerializedObject(controller);
             so.FindProperty("_arenaRegistry").objectReferenceValue = registry;
@@ -468,6 +642,11 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_pickups").objectReferenceValue = pickups;
             so.FindProperty("_camera").objectReferenceValue = camera;
             so.FindProperty("_joystick").objectReferenceValue = joystick;
+            // PauseMenu reference to hide it when the ability overlay opens over it (see
+            // GameController.OpenAbilityOverlay / PauseMenu.HideForOverlay).
+            so.FindProperty("_pauseMenu").objectReferenceValue = pauseMenu;
+            so.FindProperty("_abilityOverlay").objectReferenceValue = abilityOverlay;
+            so.FindProperty("_demoLabPanel").objectReferenceValue = demoLabPanel;
             so.ApplyModifiedPropertiesWithoutUndo();
 
             // SetDirty is REQUIRED here: without it the ScriptableObject-asset reference

@@ -10,15 +10,14 @@ namespace CapySwarm.Tests
     [TestFixture]
     public sealed class RngAuditTests
     {
-        private static readonly HashSet<string> AllowedSystemRandomFallbackSites = new HashSet<string>
-        {
-            "CapySwarm.Game.Abilities.AbilityEffectContext::.ctor",
-            "CapySwarm.Game.Abilities.AbilityRerollService::Reroll",
-            // DemoRng-preferred routing discipline as GameRng (DemoRng.Shared when seeded,
-            // fallback only for ordinary unseeded play). Target-typed new() hid it from greps;
-            // the IL audit found it on first run.
-            "CapySwarm.Game.AbilityChoiceSystem::.cctor",
-        };
+        // `new Random()` fallback when the caller passed no explicit rng — AbilityEffectContext.cs:60,
+        // shared-plumbing wave routed all three through GameRng.Shared instead (the one
+        // DemoRng-aware source GameRng itself already used), so none of them construct System.Random
+        // directly anymore — clearing these exemptions in one stroke, as the plan's Decision Log
+        // anticipated. Left as an empty allow-list (rather than deleted) so a future regression that
+        // reintroduces an ad-hoc `new Random()` at any of these sites fails this audit immediately
+        // instead of silently needing a new exemption.
+        private static readonly HashSet<string> AllowedSystemRandomFallbackSites = new HashSet<string>();
 
         [Test]
         public void RuntimeAssembly_DoesNotReferenceUnityEngineRandom()

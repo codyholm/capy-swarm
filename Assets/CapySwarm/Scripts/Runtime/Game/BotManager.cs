@@ -132,9 +132,21 @@ namespace CapySwarm.Game
 
         public void ClearBots()
         {
+            // reaches this from an EditMode test (StartRound driven directly, no Play Mode) — Destroy()
+            // logs an error and no-ops outside Play Mode ("Destroy may not be called from edit mode!").
+            // DestroyImmediate is legal in both Edit and Play mode and is the same idiom
+            // AbilitiesOrchestrator.BuildFor already uses for its own per-round teardown, for the same
+            // "this can run from EditMode tests too" reason.
+            bool useImmediate = !Application.isPlaying;
+
             foreach (var bot in _bots)
             {
-                if (bot != null)
+                if (bot == null)
+                    continue;
+
+                if (useImmediate)
+                    UnityEngine.Object.DestroyImmediate(bot.gameObject);
+                else
                     UnityEngine.Object.Destroy(bot.gameObject);
             }
 

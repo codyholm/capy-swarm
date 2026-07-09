@@ -69,6 +69,11 @@ namespace CapySwarm.Game
         /// convention as <see cref="HerdView.SetBounds"/> / <see cref="ArenaLoader"/>.</summary>
         public void SetBounds(Rect boundsUnits) => _boundsUnits = boundsUnits;
 
+        /// projectile visual reuses this SAME food icon rather than authoring new bespoke projectile
+        /// art). Returns the prefab's DEFAULT icon (e.g. Food's tomato.png), not whichever food-variant
+        /// a particular ACTIVE instance rolled — null if the type's prefab isn't wired.</summary>
+        public Sprite GetIconSprite(PickupType type) => PrefabFor(type)?.Icon?.sprite;
+
         /// <summary>Count of active pickups of a given type (for spawn-cap checks, e.g. MaxFoodCount).</summary>
         public int ActiveCount(PickupType type)
         {

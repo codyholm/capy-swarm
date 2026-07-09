@@ -15,6 +15,8 @@ namespace CapySwarm.Rendering
 
         private Camera _camera;
 
+        public Camera Camera => _camera;
+
         private void Awake()
         {
             _camera = GetComponent<Camera>();

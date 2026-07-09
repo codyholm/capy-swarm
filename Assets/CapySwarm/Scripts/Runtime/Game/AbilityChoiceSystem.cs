@@ -52,8 +52,9 @@ namespace CapySwarm.Game
     /// </summary>
     public static class AbilityChoiceSystem
     {
-        private static readonly Random _fallbackRng = new();
-        private static Random Rng => DemoRng.IsInitialized ? DemoRng.Shared : _fallbackRng;
+        // keeping a second, independent unseeded fallback Random here — consolidates this site with
+        // AbilityEffectContext's and AbilityRerollService's fallbacks onto the same instance.
+        private static Random Rng => GameRng.Shared;
 
         public static void ResetForNewRound(RoundState state)
         {

@@ -85,6 +85,11 @@ namespace CapySwarm.Game
         public float GetEffectiveFoodRadius() => _state?.GetEffectiveFoodRadius() ?? 0f;
         public float GetEffectiveCoinRadius() => _state?.GetEffectiveCoinRadius() ?? 0f;
 
+        /// <summary>Current commanded move speed (gameplay px/s), reflecting the last
+        /// <see cref="SetMoveSpeedPx"/>/<see cref="SetSpeedMultiplier"/> calls. Read-only pass-through
+        /// SetAllBotSpeedMultipliers otherwise have no publicly observable effect).</summary>
+        public float EffectiveMoveSpeedPx => _state?.EffectiveMoveSpeedPx ?? 0f;
+
         public float LeaderRenderedFootprintPx => _state?.LeaderRenderedFootprintPx ?? 0f;
         public float FollowerRenderedFootprintPx => _state?.FollowerRenderedFootprintPx ?? 0f;
 
@@ -428,8 +433,65 @@ namespace CapySwarm.Game
             t.localScale = to;
         }
 
-        public void SetShieldActive(bool active)
+        /// <summary>Last value <see cref="SetShieldActive"/> was called with — kept for tests/
+        /// observability independent of the actual bubble artwork below.</summary>
+        public bool ShieldVisualActive { get; private set; }
+
+        // Work) — small ring sprites orbiting the hero, reusing CapySwarm.Rendering.AbilityVisualFactory
+        // (the same procedural ring AbilitySystem's HerdRoar/BubbleGuard-break visuals use, so this is
+        // one shared asset, not new bespoke art). Capped at BubbleGuard's own catalog max (3 charges,
+        // AbilityCatalog.cs tier 4/5) — a plain pickup shield (no BubbleGuard tier) shows ONE bubble as
+        // a generic "shielded" indicator.
+        private const int MaxShieldBubbles = 3;
+        private const float ShieldBubbleOrbitRadiusUnits = 0.42f;
+        private const float ShieldBubbleRadiusUnits = 0.15f;
+        private readonly List<SpriteRenderer> _shieldBubbles = new List<SpriteRenderer>(MaxShieldBubbles);
+
+        public void SetShieldActive(bool active, int chargeCount = 0)
         {
+            ShieldVisualActive = active;
+            EnsureShieldBubblesBuilt();
+
+            int visibleCount = active ? Mathf.Clamp(chargeCount > 0 ? chargeCount : 1, 0, MaxShieldBubbles) : 0;
+            for (int i = 0; i < _shieldBubbles.Count; i++)
+            {
+                var bubble = _shieldBubbles[i];
+                if (bubble == null)
+                    continue;
+
+                bool show = i < visibleCount;
+                bubble.enabled = show;
+                if (!show)
+                    continue;
+
+                float angle = ((Mathf.PI * 2f) / visibleCount * i) + (Mathf.PI / 2f);
+                bubble.transform.localPosition = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * ShieldBubbleOrbitRadiusUnits;
+            }
+        }
+
+        private void EnsureShieldBubblesBuilt()
+        {
+            if (_shieldBubbles.Count > 0)
+                return;
+
+            Transform parent = HeroTransform;
+            if (parent == null)
+                return;
+
+            for (int i = 0; i < MaxShieldBubbles; i++)
+            {
+                var go = new GameObject($"ShieldBubble{i}");
+                go.transform.SetParent(parent, false);
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = CapySwarm.Rendering.AbilityVisualFactory.RingSprite;
+                sr.color = new Color(0.55f, 0.95f, 1f, 0.75f); // matches the pickup shield's cyan tint
+                sr.sortingOrder = HeroBodySortingOrder + 1;
+                sr.enabled = false;
+                CapySwarm.Rendering.AbilityVisualFactory.ScaleSpriteToRadius(sr, ShieldBubbleRadiusUnits);
+
+                _shieldBubbles.Add(sr);
+            }
         }
 
         /// <summary>Quick red damage flash on the hero sprite (0.05s in → 0.1s out), on scaled time.</summary>

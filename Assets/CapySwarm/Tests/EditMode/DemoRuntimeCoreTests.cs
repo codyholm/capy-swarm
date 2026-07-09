@@ -18,6 +18,7 @@ namespace CapySwarm.Tests
 
         private readonly List<string> _lines = new List<string>();
         private readonly List<string> _tempFiles = new List<string>();
+        private readonly List<string> _tempDirs = new List<string>();
         private Scene _scene;
 
         [SetUp]
@@ -45,6 +46,13 @@ namespace CapySwarm.Tests
                     File.Delete(_tempFiles[i]);
             }
             _tempFiles.Clear();
+
+            for (int i = 0; i < _tempDirs.Count; i++)
+            {
+                if (Directory.Exists(_tempDirs[i]))
+                    Directory.Delete(_tempDirs[i], recursive: true);
+            }
+            _tempDirs.Clear();
 
             DemoMode.ArgsProvider = null;
             DemoRng.Reset();
@@ -93,9 +101,11 @@ namespace CapySwarm.Tests
         }
 
         [Test]
-        public void RunStart_CaptureDirFlag_StillReportsCaptureDisabled_UntilM4()
+        public void RunStart_CaptureDirFlag_ReportsCaptureEnabled()
         {
-            string captureDir = Path.Combine(Path.GetTempPath(), $"capy-demo-report-capture-{Guid.NewGuid():N}");
+            // TODO's real flag computation. A valid --demo_capture_dir with no --demo_no_screenshots
+            string captureDir = Path.Combine(Path.GetTempPath(), $"capy-demo-capture-{Guid.NewGuid():N}");
+            _tempDirs.Add(captureDir);
             DemoMode.ArgsProvider = new CapyDemoArgsProvider(
                 () => $"--demo --demo_seed=42 --demo_run_seconds=12 --demo_capture_dir={captureDir}");
 
@@ -104,20 +114,55 @@ namespace CapySwarm.Tests
 
             controller.StartRound(ArenaId.Mall, GameMode.Endless);
 
-            string runStartLine = null;
-            for (int i = 0; i < _lines.Count; i++)
-            {
-                if (_lines[i].Contains(" event=run_start "))
-                {
-                    runStartLine = _lines[i];
-                    break;
-                }
-            }
+            string runStartLine = FindLine(" event=run_start ");
+            Assert.IsNotNull(runStartLine, "StartRound should emit a run_start log line.");
+            StringAssert.Contains("capture_enabled=true", runStartLine,
+                "a valid --demo_capture_dir with no --demo_no_screenshots must report capture_enabled=true.");
+        }
 
+        [Test]
+        public void RunStart_CaptureDirFlagWithNoScreenshots_ReportsCaptureDisabled()
+        {
+            string captureDir = Path.Combine(Path.GetTempPath(), $"capy-demo-capture-{Guid.NewGuid():N}");
+            _tempDirs.Add(captureDir);
+            DemoMode.ArgsProvider = new CapyDemoArgsProvider(
+                () => $"--demo --demo_seed=42 --demo_run_seconds=12 --demo_capture_dir={captureDir} --demo_no_screenshots");
+
+            var controller = FindInScene<GameController>();
+            Assert.IsNotNull(controller, "scene root 'Game' must carry a GameController.");
+
+            controller.StartRound(ArenaId.Mall, GameMode.Endless);
+
+            string runStartLine = FindLine(" event=run_start ");
             Assert.IsNotNull(runStartLine, "StartRound should emit a run_start log line.");
             StringAssert.Contains("capture_enabled=false", runStartLine,
-                "DemoCaptureController is not wired in Unity yet (earlier); run_start must never promise " +
-                "screenshots that cannot happen, even when --demo_capture_dir is supplied.");
+                "--demo_no_screenshots must disable capture_enabled even with a capture dir supplied.");
+        }
+
+        [Test]
+        public void RunStart_NoCaptureDir_ReportsCaptureDisabled()
+        {
+            // Default gameplay_suite.sh flow: no --demo_capture_dir is ever supplied — capture_enabled
+            // must stay false (this is the ONLY path the default gate exercises).
+            var controller = FindInScene<GameController>();
+            Assert.IsNotNull(controller, "scene root 'Game' must carry a GameController.");
+
+            controller.StartRound(ArenaId.Mall, GameMode.Endless);
+
+            string runStartLine = FindLine(" event=run_start ");
+            Assert.IsNotNull(runStartLine, "StartRound should emit a run_start log line.");
+            StringAssert.Contains("capture_enabled=false", runStartLine,
+                "no --demo_capture_dir means capture_enabled must stay false.");
+        }
+
+        private string FindLine(string marker)
+        {
+            for (int i = 0; i < _lines.Count; i++)
+            {
+                if (_lines[i].Contains(marker))
+                    return _lines[i];
+            }
+            return null;
         }
 
         private static DemoRoundSpawnSnapshot StartRoundAndCaptureFirstSpawns(GameController controller)

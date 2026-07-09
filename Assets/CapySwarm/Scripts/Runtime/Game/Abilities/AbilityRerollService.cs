@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CapySwarm.Game;
 using CapySwarm.Types;
 
 namespace CapySwarm.Game.Abilities
@@ -51,7 +52,8 @@ namespace CapySwarm.Game.Abilities
             if (policy == null)
                 return Failed("Reroll policy is not available.");
 
-            rng ??= new Random();
+            // unseeded new Random() fallback (this call site is a live gap for any caller that
+            rng ??= GameRng.Shared;
             var candidates = GetEligibleCandidates(state);
             if (candidates.Count == 0)
                 return Failed("No eligible abilities remain.");

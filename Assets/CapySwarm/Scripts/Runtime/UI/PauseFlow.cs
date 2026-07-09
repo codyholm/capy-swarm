@@ -18,23 +18,27 @@ namespace CapySwarm.UI
     public static class PauseFlow
     {
         /// <summary>
-        /// Whether the pause menu may transition to open, given its current open state and whether the
-        /// round is over. Pause is suppressed over the results screen (round over — results owns the
-        /// screen) and is idempotent (already-open is not "openable" again).
+        /// Whether the pause menu may transition to open, given its current open state, whether the
+        /// round is over, and whether a battle ability choice overlay is currently open. Pause is
+        /// suppressed over the results screen (round over — results owns the screen), suppressed while
+        /// <c>OnPauseRequested</c> guards identically, see class doc), and is idempotent (already-open
+        /// is not "openable" again).
         /// </summary>
-        public static bool CanOpen(bool isOpen, bool isGameOver)
-            => !isOpen && !isGameOver;
+        public static bool CanOpen(bool isOpen, bool isGameOver, bool isChoosingAbility = false)
+            => !isOpen && !isGameOver && !isChoosingAbility;
 
         public static bool CanClose(bool isOpen)
             => isOpen;
 
-        public static PauseToggleAction DecideEscapeToggle(bool isOpen, bool isGameOver, bool escapePressed)
+        public static PauseToggleAction DecideEscapeToggle(bool isOpen, bool isGameOver, bool escapePressed, bool isChoosingAbility = false)
         {
             if (!escapePressed)
                 return PauseToggleAction.None;
             if (isOpen)
                 return PauseToggleAction.Close;
             if (isGameOver)
+                return PauseToggleAction.None;
+            if (isChoosingAbility)
                 return PauseToggleAction.None;
             return PauseToggleAction.Open;
         }

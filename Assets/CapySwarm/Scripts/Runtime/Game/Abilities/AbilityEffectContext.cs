@@ -1,6 +1,7 @@
 using UnityEngine;
 using System;
 using System.Collections.Generic;
+using CapySwarm.Game;
 using CapySwarm.Types;
 
 namespace CapySwarm.Game.Abilities
@@ -55,9 +56,16 @@ namespace CapySwarm.Game.Abilities
             Func<Vector2, float, Vector2> clampArenaPosition = null,
             Action<AbilityId, int, int> recordAbilityCast = null,
             Action<AbilityId, int, bool> recordAbilityHit = null,
-            Action<AbilityId, int> recordAbilityChargeAbsorbed = null)
+            Action<AbilityId, int> recordAbilityChargeAbsorbed = null,
+            Func<GameObject, Vector2, float, GameObject> acquireEffectVisual = null,
+            Action<GameObject, Vector2> repositionEffectVisual = null,
+            Func<Sprite> getFoodIconSprite = null)
         {
-            Rng = rng ?? new System.Random();
+            // wave) used to mint a FRESH, unseeded System.Random per context instance here — breaking
+            // --seed determinism the moment an ability actually consumed context.Rng. Route through the
+            // one shared DemoRng-aware source instead (GameRng.Shared: DemoRng.Shared when initialized,
+            // else the same lazily-created fallback GameRng itself uses).
+            Rng = rng ?? GameRng.Shared;
             GetPlayerLeaderPosition = getPlayerLeaderPosition ?? (() => Vector2.zero);
             GetPlayerDirection = getPlayerDirection ?? (() => Vector2.zero);
             GetPlayerHerdSize = getPlayerHerdSize ?? (() => 0);
@@ -78,6 +86,16 @@ namespace CapySwarm.Game.Abilities
             RecordAbilityCast = recordAbilityCast ?? ((_, _, _) => { });
             RecordAbilityHit = recordAbilityHit ?? ((_, _, _) => { });
             RecordAbilityChargeAbsorbed = recordAbilityChargeAbsorbed ?? ((_, _) => { });
+
+            // every other callback above) — AbilitySystem's Create*/Add*Effect bodies rent pooled
+            // visuals through these rather than reaching for AssetDatabase/Resources (neither is
+            // available to a plain C# class with no scene presence). Defaulting acquireEffectVisual to
+            // "always returns null" and getFoodIconSprite to "always returns null" keeps every existing
+            // caller that doesn't wire these (all 29 AbilitySystem rules tests construct a context with
+            // CreateVisualEffectNodes:false, so these are never invoked there) unaffected.
+            AcquireEffectVisual = acquireEffectVisual ?? ((_, _, _) => null);
+            RepositionEffectVisual = repositionEffectVisual ?? ((_, _) => { });
+            GetFoodIconSprite = getFoodIconSprite ?? (() => null);
         }
 
         public System.Random Rng { get; }
@@ -101,5 +119,19 @@ namespace CapySwarm.Game.Abilities
         public Action<AbilityId, int, int> RecordAbilityCast { get; }
         public Action<AbilityId, int, bool> RecordAbilityHit { get; }
         public Action<AbilityId, int> RecordAbilityChargeAbsorbed { get; }
+
+        /// positioned (px→view-units, the ONE conversion AbilitySystem itself can't perform without
+        /// GameContext.BoundsUnits) and lifetime-configured instance, or null when visuals are off /
+        /// unwired. The returned instance already carries a configured <c>AbilityEffectLifetime</c>
+        /// instead of falling back to <c>Destroy</c>.</summary>
+        public Func<GameObject, Vector2, float, GameObject> AcquireEffectVisual { get; }
+
+        /// <see cref="AcquireEffectVisual"/> converts its initial position) — SnackToss's projectile
+        /// needs this every tick; effects that never move (zones, one-shot rings) never call it.</summary>
+        public Action<GameObject, Vector2> RepositionEffectVisual { get; }
+
+        /// Food pickup prefab already carries (Decision Log: no new bespoke VFX authoring) rather than
+        /// a procedurally-baked stand-in; null when unwired/unavailable (procedural fallback).</summary>
+        public Func<Sprite> GetFoodIconSprite { get; }
     }
 }

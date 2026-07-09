@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CapySwarm.Game;
+using CapySwarm.Rendering;
 using CapySwarm.Types;
 using UnityEngine;
 
@@ -25,9 +26,42 @@ namespace CapySwarm.Game.Abilities
         private readonly List<MudPuddleEffect> _mudPuddles = new();
         private PicnicPatchEffect _picnicPatch;
 
+        // STATIC (not per-AbilitySystem-instance): AbilitySystem itself is rebuilt fresh every round
+        // (AbilitiesOrchestrator.BuildFor), but AbilityEffectPool's `_inactive` stacks are keyed by the
+        // exact template GameObject reference — keeping ONE stable reference across rounds lets a NEW
+        // round's pool reuse a PREVIOUS round's now-inactive instances instead of orphaning last
+        // round's templates and rebuilding from scratch every restart. Unity's overridden
+        // `UnityEngine.Object == null` check makes the lazy-build guards below self-healing across
+        // scene/domain reloads (a destroyed-but-not-explicitly-nulled reference correctly re-triggers
+        // a rebuild). Built ONLY when CreateVisualEffectNodes is true — the 29 headless rules tests
+        // never touch any of this.
+        private static GameObject _snackProjectileTemplate;
+        private static GameObject _thunderLashTemplate;
+        private static GameObject _circleZoneTemplate;
+        private static GameObject _circleEffectTemplate;
+
+        private const int EffectFillSortingOrder = 1;
+        private const int EffectOutlineSortingOrder = 2;
+        private const float SnackProjectileVisualRadiusUnits = 10f / ViewScale.PixelsPerUnit;
+        private const float SnackProjectileSafetyMarginSeconds = 1f; // AbilitySystem explicitly releases these; this is just a leak guard
+        private const float ThunderLashLifetimeSeconds = 0.16f;
+        private const float CircleZoneSafetyNetLifetimeSeconds = 90f; // explicit-release effect (relocated/expired by pure rules); generous leak guard only
+        private const float CircleEffectPulseStartScale = 0.55f;
+        private const float CircleEffectPulseEndScale = 1.05f;
+
         public bool HasBubbleGuardCharges
             => _runtimeStates.TryGetValue(AbilityId.BubbleGuard, out var runtimeState)
                 && runtimeState.ChargeCount > 0;
+
+        /// <summary>Current BubbleGuard shield-charge count (0 if BubbleGuard isn't active) — feeds
+        /// <see cref="CapySwarm.Game.Orchestrators.CollisionsOrchestrator.RefreshShieldVisual"/>'s
+        public int BubbleGuardChargeCount
+            => _runtimeStates.TryGetValue(AbilityId.BubbleGuard, out var runtimeState) ? runtimeState.ChargeCount : 0;
+
+        /// <summary>The wired callback contract this instance runs against — exposed (read-only) so
+        /// tests can invoke one <see cref="AbilityEffectContext"/> delegate directly and assert its
+        /// full ability cast through the pure rules to exercise the wiring underneath it.</summary>
+        public AbilityEffectContext EffectContext => _context;
 
         public void ResetFromState(RoundState state)
         {
@@ -673,7 +707,53 @@ namespace CapySwarm.Game.Abilities
                 return null;
             }
 
-            return null;
+            var template = GetOrBuildSnackProjectileTemplate();
+            var instance = _context.AcquireEffectVisual(template, origin, lifetimeSeconds + SnackProjectileSafetyMarginSeconds);
+            if (instance == null)
+                return null;
+
+            var sr = instance.GetComponentInChildren<SpriteRenderer>();
+            if (sr != null)
+            {
+                // Reuse the SAME food icon Sprite the Food pickup prefab already carries (Decision
+                // Log: no new bespoke VFX authoring) — fall back to the procedural soft-circle dot if
+                // unwired (e.g. a degraded test context with no PickupPool).
+                var foodSprite = _context.GetFoodIconSprite();
+                if (foodSprite != null)
+                {
+                    sr.sprite = foodSprite;
+                    sr.color = new Color(1f, 0.95f, 0.62f, 1f);
+                }
+                else
+                {
+                    sr.sprite = AbilityVisualFactory.SoftCircleSprite;
+                    sr.color = new Color(1f, 0.85f, 0.35f, 1f);
+                }
+                AbilityVisualFactory.ScaleSpriteToRadius(sr, SnackProjectileVisualRadiusUnits);
+            }
+
+            instance.name = "SnackTossProjectile";
+            _context.AddEffectNode(instance);
+            return instance;
+        }
+
+        private static GameObject GetOrBuildSnackProjectileTemplate()
+        {
+            if (_snackProjectileTemplate != null)
+                return _snackProjectileTemplate;
+
+            var root = new GameObject("SnackTossProjectileTemplate");
+            root.SetActive(false);
+
+            var visual = new GameObject("Visual");
+            visual.transform.SetParent(root.transform, false);
+            var sr = visual.AddComponent<SpriteRenderer>();
+            sr.sortingOrder = EffectFillSortingOrder;
+
+            root.AddComponent<AbilityEffectLifetime>();
+
+            _snackProjectileTemplate = root;
+            return _snackProjectileTemplate;
         }
 
         private void TickSnackProjectiles(AbilityRuntimeState runtimeState, float dt)
@@ -683,6 +763,8 @@ namespace CapySwarm.Game.Abilities
                 var projectile = _snackProjectiles[i];
                 projectile.LifetimeRemaining -= dt;
                 projectile.Position += projectile.Direction * projectile.Speed * dt;
+                if (projectile.Visual != null)
+                    _context.RepositionEffectVisual(projectile.Visual, projectile.Position);
 
                 if (TryDamageBotWithSnackProjectile(projectile) || projectile.LifetimeRemaining <= 0f)
                 {
@@ -749,12 +831,30 @@ namespace CapySwarm.Game.Abilities
 
         private static void FreeProjectileVisual(SnackProjectile projectile)
         {
-            // never builds visuals, so projectile.Visual is always null and there is nothing to free.
+            ReleaseVisual(projectile?.Visual);
         }
 
         private static void FreeEffectVisual(GameObject visual)
         {
-            // builds visuals, so `visual` is always null and there is nothing to free.
+            ReleaseVisual(visual);
+        }
+
+        // PicnicPatchEffect) decide the EXACT tick a visual must disappear (hit detection, tracked
+        // LifetimeRemaining expiry, patch relocation, round reset) — so release happens immediately via
+        // the visual's own AbilityEffectLifetime component (ReleaseNow), rather than waiting on that
+        // component's independent real-time countdown, which exists for "fire and forget" one-shots
+        // attaching an AbilityEffectLifetime to rented instances. Falls back to a plain Destroy for any
+        // visual that (unexpectedly) has no lifetime component, so nothing pooled ever leaks.
+        private static void ReleaseVisual(GameObject visual)
+        {
+            if (visual == null)
+                return;
+
+            var lifetime = visual.GetComponent<AbilityEffectLifetime>();
+            if (lifetime != null)
+                lifetime.ReleaseNow();
+            else
+                UnityEngine.Object.Destroy(visual);
         }
 
         private void EmitThunderLash(AbilityTierDefinition tierDefinition, Vector2 direction)
@@ -801,6 +901,57 @@ namespace CapySwarm.Game.Abilities
                 return;
             }
 
+            var template = GetOrBuildThunderLashTemplate();
+            var instance = _context.AcquireEffectVisual(template, origin, ThunderLashLifetimeSeconds);
+            if (instance == null)
+                return;
+
+            var line = instance.GetComponentInChildren<LineRenderer>();
+            if (line != null)
+            {
+                // Gameplay-pixel direction (+Y down) -> Unity view direction (+Y up): negate Y, the
+                // same convention HerdView.ViewDirToGameplay/its inverse already establishes. Position
+                // (origin) already went through the full px->units affine map via AcquireEffectVisual;
+                // a raw DIRECTION only needs the axis flip, no bounds-relative translation.
+                Vector3 endLocal = new Vector3(direction.x, -direction.y, 0f) * ViewScale.PxToUnits(range);
+                float widthUnits = ViewScale.PxToUnits(Math.Max(4f, radius * 0.34f));
+                line.SetPosition(0, Vector3.zero);
+                line.SetPosition(1, endLocal);
+                line.startWidth = widthUnits;
+                line.endWidth = widthUnits;
+
+                var color = new Color(0.92f, 0.97f, 1f, 0.88f);
+                line.startColor = color;
+                line.endColor = color;
+            }
+
+            instance.name = "ThunderLash";
+            _context.AddEffectNode(instance);
+        }
+
+        private static GameObject GetOrBuildThunderLashTemplate()
+        {
+            if (_thunderLashTemplate != null)
+                return _thunderLashTemplate;
+
+            var root = new GameObject("ThunderLashTemplate");
+            root.SetActive(false);
+
+            var visual = new GameObject("Visual");
+            visual.transform.SetParent(root.transform, false);
+            var line = visual.AddComponent<LineRenderer>();
+            line.useWorldSpace = false;
+            line.positionCount = 2;
+            line.numCapVertices = 4;
+            line.sortingOrder = EffectFillSortingOrder;
+            var shader = Shader.Find("Sprites/Default");
+            if (shader != null)
+                line.material = new Material(shader);
+
+            root.AddComponent<AbilityEffectLifetime>();
+
+            _thunderLashTemplate = root;
+            return _thunderLashTemplate;
         }
 
         private void KnockVisibleBotsInRadius(Vector2 center, float radius, float knockbackDistance, int damage, AbilityId source)
@@ -911,6 +1062,9 @@ namespace CapySwarm.Game.Abilities
             public GameObject Visual { get; set; }
         }
 
+        // NOTE (both AddCircleEffect and CreateCircleZoneVisual below): outlineWidth is intentionally
+        // unused. RingSprite (AbilityVisualFactory) bakes a fixed ~28%-of-radius band ratio rather than
+        // (review nit, non-blocking).
         private void AddCircleEffect(string name, Vector2 position, float radius, Color fillColor, Color outlineColor, float outlineWidth, float lifetimeSeconds)
         {
             if (!_context.CreateVisualEffectNodes)
@@ -919,6 +1073,20 @@ namespace CapySwarm.Game.Abilities
                 return;
             }
 
+            var template = GetOrBuildCircleEffectTemplate();
+            float safeLifetime = Math.Max(0.05f, lifetimeSeconds);
+            var instance = _context.AcquireEffectVisual(template, position, safeLifetime);
+            if (instance == null)
+                return;
+
+            float radiusUnits = ViewScale.PxToUnits(radius);
+            ConfigureCircleInstance(instance, radiusUnits, fillColor, outlineColor, out var outlineBaseScale);
+
+            var pulse = instance.GetComponentInChildren<AbilityPulseAnimator>();
+            pulse?.Begin(safeLifetime, CircleEffectPulseStartScale, CircleEffectPulseEndScale, outlineBaseScale);
+
+            instance.name = name;
+            _context.AddEffectNode(instance);
         }
 
         private GameObject CreateCircleZoneVisual(string name, Vector2 position, float radius, Color fillColor, Color outlineColor, float outlineWidth)
@@ -929,7 +1097,84 @@ namespace CapySwarm.Game.Abilities
                 return null;
             }
 
-            return null;
+            var template = GetOrBuildCircleZoneTemplate();
+            var instance = _context.AcquireEffectVisual(template, position, CircleZoneSafetyNetLifetimeSeconds);
+            if (instance == null)
+                return null;
+
+            float radiusUnits = ViewScale.PxToUnits(radius);
+            ConfigureCircleInstance(instance, radiusUnits, fillColor, outlineColor, out _);
+
+            instance.name = name;
+            _context.AddEffectNode(instance);
+            return instance;
+        }
+
+        /// <summary>Shared configuration for both circle-shaped templates (Fill + optional Outline
+        /// children, see <see cref="BuildCircleTemplate"/>): tints each to the caller's color and
+        /// scales each to the ability's gameplay-pixel radius (converted once, here, to view units).</summary>
+        private static void ConfigureCircleInstance(GameObject instance, float radiusUnits, Color fillColor, Color outlineColor, out Vector3 outlineBaseScale)
+        {
+            outlineBaseScale = Vector3.one;
+
+            var fillTransform = instance.transform.Find("Fill");
+            var fillSr = fillTransform != null ? fillTransform.GetComponent<SpriteRenderer>() : null;
+            if (fillSr != null)
+            {
+                fillSr.color = fillColor;
+                AbilityVisualFactory.ScaleSpriteToRadius(fillSr, radiusUnits);
+            }
+
+            var outlineTransform = instance.transform.Find("Outline");
+            var outlineSr = outlineTransform != null ? outlineTransform.GetComponent<SpriteRenderer>() : null;
+            if (outlineSr != null)
+            {
+                outlineSr.color = outlineColor;
+                AbilityVisualFactory.ScaleSpriteToRadius(outlineSr, radiusUnits);
+                outlineBaseScale = outlineTransform.localScale;
+            }
+        }
+
+        private static GameObject GetOrBuildCircleZoneTemplate()
+        {
+            if (_circleZoneTemplate != null)
+                return _circleZoneTemplate;
+
+            _circleZoneTemplate = BuildCircleTemplate("CircleZoneTemplate", withPulse: false);
+            return _circleZoneTemplate;
+        }
+
+        private static GameObject GetOrBuildCircleEffectTemplate()
+        {
+            if (_circleEffectTemplate != null)
+                return _circleEffectTemplate;
+
+            _circleEffectTemplate = BuildCircleTemplate("CircleEffectTemplate", withPulse: true);
+            return _circleEffectTemplate;
+        }
+
+        private static GameObject BuildCircleTemplate(string name, bool withPulse)
+        {
+            var root = new GameObject(name);
+            root.SetActive(false);
+
+            var fillGo = new GameObject("Fill");
+            fillGo.transform.SetParent(root.transform, false);
+            var fillSr = fillGo.AddComponent<SpriteRenderer>();
+            fillSr.sprite = AbilityVisualFactory.SoftCircleSprite;
+            fillSr.sortingOrder = EffectFillSortingOrder;
+
+            var outlineGo = new GameObject("Outline");
+            outlineGo.transform.SetParent(root.transform, false);
+            var outlineSr = outlineGo.AddComponent<SpriteRenderer>();
+            outlineSr.sprite = AbilityVisualFactory.RingSprite;
+            outlineSr.sortingOrder = EffectOutlineSortingOrder;
+
+            if (withPulse)
+                outlineGo.AddComponent<AbilityPulseAnimator>();
+
+            root.AddComponent<AbilityEffectLifetime>();
+            return root;
         }
     }
 

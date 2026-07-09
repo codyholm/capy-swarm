@@ -1,10 +1,19 @@
 using System;
 using System.IO;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace CapySwarm.Game
 {
+    /// <summary>
+    /// Handles demo mode frame capture for QA/screenshot automation.
+    /// GameController owns an instance, attaches context once via <see cref="AttachContext"/>,
+    /// then calls <see cref="TickCapture(Camera, float)"/> each physics frame.
+    ///
+    /// camera-targeted RenderTexture render + readback, see its doc comment for why this is
+    /// deliberately NOT async). The capture-budget bookkeeping (Initialize/TickCapture/CaptureNow/
+    /// CaptureIndex/PeriodicCaptureCount/PeriodicCaptureLimit) was already load-bearing for
+    /// to be a no-op behind it.
+    /// </summary>
     public sealed class DemoCaptureController
     {
         private string _captureDir;
@@ -118,7 +127,7 @@ namespace CapySwarm.Game
             string capturePath = BuildCapturePath(metadata.ArenaName, metadata.ModeName, currentIndex, metadata.FrameNumber);
             _captureIndex++;
 
-            _ = CaptureFrameAsync(viewport, capturePath, currentIndex, metadata, _nodeContext);
+            CaptureFrame(viewport, capturePath, currentIndex, metadata, _nodeContext);
         }
 
         /// <summary>
@@ -144,8 +153,7 @@ namespace CapySwarm.Game
             return Path.Combine(_captureDir, filename);
         }
 
-        // readback timed with Awaitable.NextFrameAsync / WaitForEndOfFrame). The guard below
-        private async Task CaptureFrameAsync(Camera viewport, string capturePath, int captureIndex, CaptureMetadata metadata, GameObject nodeContext)
+        private void CaptureFrame(Camera viewport, string capturePath, int captureIndex, CaptureMetadata metadata, GameObject nodeContext)
         {
             if (_busy || nodeContext == null)
                 return;
@@ -153,17 +161,89 @@ namespace CapySwarm.Game
             _busy = true;
             try
             {
-                await Task.CompletedTask;
-                _ = viewport;
-                _ = capturePath;
-                _ = captureIndex;
-                _ = metadata;
-                _ = _warnedUnsupported;
+                if (viewport == null)
+                {
+                    WarnUnsupportedOnce("camera unavailable");
+                    return;
+                }
+
+                byte[] png = TryRenderToPng(viewport);
+                if (png == null || png.Length == 0)
+                {
+                    WarnUnsupportedOnce("no pixel data (renderer may not support captures, e.g. -nographics)");
+                    return;
+                }
+
+                try
+                {
+                    string directory = Path.GetDirectoryName(capturePath);
+                    if (!string.IsNullOrEmpty(directory))
+                        Directory.CreateDirectory(directory);
+                    File.WriteAllBytes(capturePath, png);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"Demo capture: failed to save PNG to '{capturePath}': {ex.Message}");
+                    return;
+                }
+
+                string enemyTypes = metadata.EnemyTypesPresent != null && metadata.EnemyTypesPresent.Length > 0
+                    ? string.Join(",", metadata.EnemyTypesPresent)
+                    : "none";
+                Debug.Log($"Demo capture [{captureIndex:000}] frame={metadata.FrameNumber} @ {metadata.ElapsedTime:F2}s | arena={metadata.ArenaName} mode={metadata.ModeName} | enemies=[{enemyTypes}] | player_size={metadata.PlayerSize} bots={metadata.BotCount} pos=({metadata.PlayerPosition.x:F0},{metadata.PlayerPosition.y:F0})");
             }
             finally
             {
                 _busy = false;
             }
+        }
+
+        private static byte[] TryRenderToPng(Camera camera)
+        {
+            int width = Mathf.Max(1, Screen.width);
+            int height = Mathf.Max(1, Screen.height);
+
+            RenderTexture renderTexture = null;
+            RenderTexture previousActive = RenderTexture.active;
+            RenderTexture previousTarget = camera.targetTexture;
+            Texture2D frame = null;
+
+            try
+            {
+                renderTexture = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
+                camera.targetTexture = renderTexture;
+                camera.Render();
+                RenderTexture.active = renderTexture;
+
+                frame = new Texture2D(width, height, TextureFormat.RGB24, false);
+                frame.ReadPixels(new Rect(0f, 0f, width, height), 0, 0);
+                frame.Apply();
+
+                return frame.EncodeToPNG();
+            }
+            catch (Exception ex)
+            {
+                Debug.Log($"Demo capture: render/readback failed ({ex.GetType().Name}: {ex.Message}) — treating as unsupported.");
+                return null;
+            }
+            finally
+            {
+                camera.targetTexture = previousTarget;
+                RenderTexture.active = previousActive;
+                if (renderTexture != null)
+                    RenderTexture.ReleaseTemporary(renderTexture);
+                if (frame != null)
+                    UnityEngine.Object.Destroy(frame);
+            }
+        }
+
+        private void WarnUnsupportedOnce(string reason)
+        {
+            if (_warnedUnsupported)
+                return;
+
+            _warnedUnsupported = true;
+            Debug.Log($"Demo capture: {reason}.");
         }
 
         /// <summary>

@@ -55,7 +55,14 @@ namespace CapySwarm.Game.Orchestrators
             }
         }
 
-        private void ApplyPlayerFoodTick(GameContext ctx, Vector2 worldPositionPx)
+        /// <summary>
+        /// Grow the player herd exactly like a real food pickup (segment-growth cadence, MaxHerdSize
+        /// tracking, the same-frame segment-cache refresh). <c>internal</c> (was private) so
+        /// AbilitiesOrchestrator's <c>ApplyPlayerFoodTick</c> callback (PicnicPatch feed ticks) reuses
+        /// ability-driven feeds are distinguishable from real pickups without changing the existing
+        /// pickup call site's logged output (default "player" reproduces it byte-for-byte).
+        /// </summary>
+        internal void ApplyPlayerFoodTick(GameContext ctx, Vector2 worldPositionPx, string source = "player")
         {
             var state = ctx.State;
             ctx.PlayerHerd.PulseLeader();
@@ -73,7 +80,7 @@ namespace CapySwarm.Game.Orchestrators
                 ctx.PlayerHerd.GetSegmentPositions(ctx.PlayerSegments);
             }
 
-            CapyTestLog.Pickup("food", "player", ctx.PlayerHerd.TotalSize);
+            CapyTestLog.Pickup("food", source, ctx.PlayerHerd.TotalSize);
         }
 
         private void CheckCoinCollisions(GameContext ctx, float pickupRadius)
@@ -326,6 +333,26 @@ namespace CapySwarm.Game.Orchestrators
             }
         }
 
+        /// <summary>
+        /// <c>DamageBotHerd</c> callback funnels an ability-caused defeat through — applies the EXACT
+        /// SAME defeat handling a battle-resolved defeat gets (<see cref="HandleBotDefeated"/>: coins,
+        /// <see cref="BattleHelper.GetDefeatCoins"/>, respawn scheduling), given an already-resolved
+        /// <see cref="HerdView"/> (AbilitiesOrchestrator resolves the <c>AbilityBotHandle</c> via
+        /// <c>ctx.BotManager</c> before calling this), plus the <c>ability_defeat</c> telemetry event
+        /// that's specific to ABILITY-caused defeats (a battle-vs-battle defeat never emits it). No
+        /// duplicated defeat logic — this calls the one private <see cref="HandleBotDefeated"/> and
+        /// adds telemetry on top.
+        /// </summary>
+        internal void HandleAbilityDefeat(GameContext ctx, HerdView bot, int botSizeBeforeDefeat, AbilityId source, int damage)
+        {
+            HandleBotDefeated(ctx, bot, botSizeBeforeDefeat);
+
+            float tSeconds = ctx.State?.ElapsedTime ?? 0f;
+            CapyTestLog.AbilityDefeat(ctx.DemoFrameCount, tSeconds, source.ToString(), damage);
+            DemoReport.AddAbilityEvent(ctx.DemoFrameCount, tSeconds, "ability_defeat", source.ToString(),
+                new Dictionary<string, object> { ["damage"] = damage });
+        }
+
         // ==================== FRAME STEP 10b: bots eat food ====================
         public void CheckBotFoodCollisions(GameContext ctx)
         {
@@ -397,7 +424,9 @@ namespace CapySwarm.Game.Orchestrators
             return closest;
         }
 
-        private void GrantShield(GameContext ctx, float durationSeconds)
+        /// <summary><c>internal</c> (was private) so AbilitiesOrchestrator's <c>GrantTimedShield</c>
+        /// duplicating the RoundState field writes.</summary>
+        internal void GrantShield(GameContext ctx, float durationSeconds)
         {
             var state = ctx.State;
             state.HasActiveShield = true;
@@ -433,10 +462,15 @@ namespace CapySwarm.Game.Orchestrators
             return true;
         }
 
-        private static void RefreshShieldVisual(GameContext ctx)
+        /// <summary><c>internal static</c> (was private static) so AbilitiesOrchestrator's
+        /// the existing visible/hidden bool; a plain pickup shield (no BubbleGuard) still shows as a
+        /// single generic bubble.</summary>
+        internal static void RefreshShieldVisual(GameContext ctx)
         {
-            bool visible = ctx.State.HasActiveShield || (ctx.Abilities?.HasBubbleGuardCharges ?? false);
-            ctx.PlayerHerd?.SetShieldActive(visible);
+            bool bubbleGuardActive = ctx.Abilities?.HasBubbleGuardCharges ?? false;
+            bool visible = ctx.State.HasActiveShield || bubbleGuardActive;
+            int chargeCount = bubbleGuardActive ? (ctx.Abilities?.BubbleGuardChargeCount ?? 0) : 0;
+            ctx.PlayerHerd?.SetShieldActive(visible, chargeCount);
         }
 
         private void ApplyPlayerObstacleKnockback(GameContext ctx, Vector2 obstaclePositionPx)

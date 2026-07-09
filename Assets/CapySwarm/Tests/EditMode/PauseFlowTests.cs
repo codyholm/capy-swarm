@@ -33,6 +33,18 @@ namespace CapySwarm.Tests
             Assert.IsFalse(PauseFlow.CanOpen(isOpen: true, isGameOver: true));
         }
 
+        [Test]
+        public void CanOpen_ChoosingAbility_ReturnsFalse()
+        {
+            Assert.IsFalse(PauseFlow.CanOpen(isOpen: false, isGameOver: false, isChoosingAbility: true));
+        }
+
+        [Test]
+        public void CanOpen_NotChoosingAbility_ReturnsTrue()
+        {
+            Assert.IsTrue(PauseFlow.CanOpen(isOpen: false, isGameOver: false, isChoosingAbility: false));
+        }
+
         // ==================== CanClose (Resume is unconditional while open) ====================
 
         [Test]
@@ -85,6 +97,20 @@ namespace CapySwarm.Tests
             // round cannot end (FixedUpdate early-returns while paused), but the contract is defined.
             Assert.AreEqual(PauseToggleAction.Close,
                 PauseFlow.DecideEscapeToggle(isOpen: true, isGameOver: true, escapePressed: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_ChoosingAbility_ReturnsNone()
+        {
+            Assert.AreEqual(PauseToggleAction.None,
+                PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true, isChoosingAbility: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_NotChoosingAbility_ReturnsOpen()
+        {
+            Assert.AreEqual(PauseToggleAction.Open,
+                PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true, isChoosingAbility: false));
         }
     }
 }

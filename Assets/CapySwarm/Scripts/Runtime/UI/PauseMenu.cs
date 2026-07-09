@@ -38,7 +38,7 @@ namespace CapySwarm.UI
             // The Escape decision is pure (PauseFlow.DecideEscapeToggle) so it is EditMode-testable
             // without a Keyboard.current — see PauseFlowTests. The shell only translates the decision
             // into the Open/Close side effects (panel + Time.timeScale).
-            switch (PauseFlow.DecideEscapeToggle(IsOpen, IsRoundOver(), EscapePressedThisFrame()))
+            switch (PauseFlow.DecideEscapeToggle(IsOpen, IsRoundOver(), EscapePressedThisFrame(), IsChoosingAbility()))
             {
                 case PauseToggleAction.Open: Open(); break;
                 case PauseToggleAction.Close: Close(); break;
@@ -53,7 +53,7 @@ namespace CapySwarm.UI
 
         public void Open()
         {
-            if (!PauseFlow.CanOpen(IsOpen, IsRoundOver()))
+            if (!PauseFlow.CanOpen(IsOpen, IsRoundOver(), IsChoosingAbility()))
                 return;
 
             IsOpen = true;
@@ -71,6 +71,15 @@ namespace CapySwarm.UI
             _controller?.SetPaused(false);
         }
 
+        public void HideForOverlay()
+        {
+            if (!IsOpen)
+                return;
+
+            IsOpen = false;
+            if (_panelRoot != null) _panelRoot.SetActive(false);
+        }
+
         private void OnQuitPressed()
         {
             Debug.Log("[PauseMenu] Quit → Main Menu is not wired until the earlier menu screens land (stub).");
@@ -79,6 +88,8 @@ namespace CapySwarm.UI
         }
 
         private bool IsRoundOver() => _controller?.Context?.State?.IsGameOver ?? false;
+
+        private bool IsChoosingAbility() => _controller?.Abilities?.IsChoosingAbility ?? false;
 
         private static bool EscapePressedThisFrame()
         {
