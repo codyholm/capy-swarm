@@ -103,8 +103,15 @@ namespace CapySwarm.Game
             if (_ctx?.State == null || _paused)
                 return;
 
-            if (_ctx.State.IsGameOver)
+            if (_ctx.DemoModeEnabled && _ctx.DemoRunEnded)
                 return;
+
+            if (_ctx.State.IsGameOver)
+            {
+                if (_ctx.DemoModeEnabled)
+                    DemoOrchestrator.EndRun(_ctx);
+                return;
+            }
 
             float dt = Time.fixedDeltaTime;
 
@@ -114,7 +121,7 @@ namespace CapySwarm.Game
                 _input.ExternalDirection = _joystick.Direction;
             }
 
-            _input.Tick(_ctx);                          // 1  input
+            _input.Tick(_ctx, dt);                      // 1  input
             _ctx.State.ElapsedTime += dt;               // 2  elapsed time
             _hud.Tick(_ctx);                            // 3  HUD projection
             _botAI.UpdateBotAI(_ctx);                   // 4  bot AI
@@ -158,6 +165,7 @@ namespace CapySwarm.Game
             _ctx.FoodEatenThisRound = 0;
             _ctx.SpawnController.ResetForNewRound();
             _ctx.PendingBotRespawns.Clear();
+            InitializeDemoAutotest(_ctx);
 
             // --- player herd ---
             _ctx.PlayerHerd = _playerHerd;
@@ -199,6 +207,43 @@ namespace CapySwarm.Game
             // --- camera ---
             if (_camera != null)
                 _camera.SetTarget(_playerHerd.HeroTransform);
+        }
+
+        private static void InitializeDemoAutotest(GameContext ctx)
+        {
+            if (ctx == null || !ctx.DemoModeEnabled)
+                return;
+
+            ctx.DemoSeed = DemoMode.GetSeed();
+            ctx.DemoRunSeconds = DemoMode.GetRunSeconds(12);
+            ctx.DemoSnapshotEverySeconds = DemoMode.GetSnapshotEverySeconds(2f);
+            ctx.DemoReportPath = DemoMode.GetReportPath();
+
+            DemoRng.Initialize(ctx.DemoSeed);
+            CapyTestLog.Enable();
+            DemoReport.Enable(ctx.DemoReportPath);
+
+            string arenaName = (ctx.State?.ArenaId.ToString() ?? "unknown").ToLowerInvariant();
+            string modeName = (ctx.State?.Mode.ToString() ?? "unknown").ToLowerInvariant();
+            DemoReport.Begin(arenaName, modeName, ctx.DemoSeed, ctx.DemoRunSeconds, 60);
+
+            // regardless of --demo_capture_dir/--demo_no_screenshots so the harness is never promised
+            // flag computation: !DemoMode.NoScreenshots() && captureDir non-empty.
+            CapyTestLog.RunStart(
+                arenaName,
+                modeName,
+                ctx.DemoSeed,
+                ctx.DemoRunSeconds,
+                false,
+                null,
+                null,
+                ctx.DemoSnapshotEverySeconds,
+                ctx.DemoReportPath);
+
+            ctx.DemoSnapshotTimer = 0f;
+            ctx.DemoFrameCount = 0;
+            ctx.DemoRunEnded = false;
+            ctx.DemoElapsed = 0f;
         }
 
         public void RestartRound()

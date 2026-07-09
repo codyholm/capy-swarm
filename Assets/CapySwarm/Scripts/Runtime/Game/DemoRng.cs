@@ -4,7 +4,7 @@ namespace CapySwarm.Game
 {
     /// <summary>
     /// Centralized RNG for demo mode. Call Initialize() once at demo startup
-    /// to seed both Unity's RNG and the shared System.Random instance.
+    /// to seed the shared System.Random instance that GameRng routes through.
     /// </summary>
     public static class DemoRng
     {
@@ -18,12 +18,12 @@ namespace CapySwarm.Game
         private static Action<string> _warnAction = null;
 
         /// <summary>
-        /// Delegate for seeding Unity's RNG. Defaults to UnityEngine.Random.InitState.
-        /// Tests can set this to a no-op before calling Initialize.
+        /// Optional seed hook. Defaults to a no-op because gameplay randomness must route through
+        /// GameRng/System.Random, not UnityEngine.Random.
         /// </summary>
         public static Action<ulong> SeedAction
         {
-            get => _seedAction ??= CreateUnitySeedAction();
+            get => _seedAction ??= CreateDefaultSeedAction();
             set => _seedAction = value;
         }
 
@@ -48,13 +48,13 @@ namespace CapySwarm.Game
         }
 
         // Separate methods to isolate Unity references - only JIT compiled when called
-        private static Action<ulong> CreateUnitySeedAction() => s => UnityEngine.Random.InitState((int)s);
+        private static Action<ulong> CreateDefaultSeedAction() => _ => { };
         private static Action<string> CreateUnityPrintAction() => s => UnityEngine.Debug.Log(s);
         private static Action<string> CreateUnityWarnAction() => s => UnityEngine.Debug.LogWarning(s);
 
         /// <summary>
         /// Initialize RNG with optional seed. If seed is null, uses system time.
-        /// Seeds both Unity's RNG (UnityEngine.Random.InitState) and the shared System.Random.
+        /// Seeds the shared System.Random used by GameRng.
         /// Logs a warning if called twice without Reset().
         /// </summary>
         public static void Initialize(int? seed)

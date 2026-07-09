@@ -1,0 +1,156 @@
+namespace CapySwarm.Tests
+{
+    using System;
+    using System.Collections.Generic;
+    using System.IO;
+    using System.Reflection;
+    using NUnit.Framework;
+    using UnityEngine;
+    using CapySwarm.Config;
+    using CapySwarm.Game;
+    using CapySwarm.Game.Orchestrators;
+    using CapySwarm.Types;
+
+    [TestFixture]
+    public sealed class DemoOrchestratorTests
+    {
+        private readonly List<string> _lines = new List<string>();
+        private readonly List<UnityEngine.Object> _spawned = new List<UnityEngine.Object>();
+        private readonly List<string> _tempFiles = new List<string>();
+
+        [SetUp]
+        public void SetUp()
+        {
+            _lines.Clear();
+            CapyTestLog.PrintAction = line => _lines.Add(line);
+            CapyTestLog.Enable();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            for (int i = _spawned.Count - 1; i >= 0; i--)
+            {
+                if (_spawned[i] != null)
+                    UnityEngine.Object.DestroyImmediate(_spawned[i]);
+            }
+            _spawned.Clear();
+
+            for (int i = 0; i < _tempFiles.Count; i++)
+            {
+                if (File.Exists(_tempFiles[i]))
+                    File.Delete(_tempFiles[i]);
+            }
+            _tempFiles.Clear();
+
+            DemoReport.Enable(null);
+            CapyTestLog.Disable();
+            CapyTestLog.PrintAction = null;
+        }
+
+        [Test]
+        public void Tick_WhenSnapshotCadenceElapses_EmitsSnapshotWithRoundStateFields()
+        {
+            var ctx = BuildContext(reportPath: "memory://snapshot.json", elapsedTime: 0.5f, runSeconds: 10);
+            ctx.DemoSnapshotEverySeconds = 0.5f;
+            DemoReport.Enable(ctx.DemoReportPath);
+            DemoReport.Begin("mall", "endless", seed: 42, runSeconds: ctx.DemoRunSeconds);
+
+            new DemoOrchestrator().Tick(ctx, 0.5f);
+
+            Assert.AreEqual(1, CountLines(" event=snapshot "));
+            var snapshots = GetSnapshots();
+            Assert.AreEqual(1, snapshots.Count);
+            Assert.AreEqual(1, snapshots[0]["frame"]);
+            Assert.AreEqual(0.5f, (float)snapshots[0]["t_seconds"], 1e-6f);
+            Assert.AreEqual(120f, (float)snapshots[0]["player_x"], 1e-6f);
+            Assert.AreEqual(240f, (float)snapshots[0]["player_y"], 1e-6f);
+            Assert.AreEqual(GameConstants.CalculateScore(7, 3), snapshots[0]["battle_score"]);
+            Assert.AreEqual(2, snapshots[0]["abilities_chosen"]);
+            Assert.AreEqual(130, snapshots[0]["next_ability_score_threshold"]);
+            Assert.AreEqual(4, snapshots[0]["pressure_level"]);
+            Assert.AreEqual(1, snapshots[0]["energy_spawn_rate_level"]);
+            Assert.AreEqual(1.25f, (float)snapshots[0]["speed_multiplier"], 1e-6f);
+            Assert.IsFalse(snapshots[0].ContainsKey("bot_metrics"),
+                "D-behavior-3: bot_metrics stays absent until a ComputeOverlapMetrics equivalent is implemented.");
+        }
+
+        [Test]
+        public void Tick_WhenRunSecondsReached_EndsRunOnceAndWritesReport()
+        {
+            string reportPath = TempReportPath("timed");
+            var ctx = BuildContext(reportPath, elapsedTime: 1f, runSeconds: 1);
+            ctx.DemoSnapshotEverySeconds = 99f;
+            DemoReport.Enable(ctx.DemoReportPath);
+            DemoReport.Begin("mall", "endless", seed: 42, runSeconds: ctx.DemoRunSeconds);
+
+            var orchestrator = new DemoOrchestrator();
+            orchestrator.Tick(ctx, 1f);
+            orchestrator.Tick(ctx, 1f);
+
+            Assert.IsTrue(ctx.DemoRunEnded);
+            Assert.IsTrue(File.Exists(reportPath), "DemoReport.Write should create the timed-run report file.");
+            Assert.AreEqual(1, CountLines(" event=report "));
+            Assert.AreEqual(1, CountLines(" event=summary "));
+        }
+
+        private GameContext BuildContext(string reportPath, float elapsedTime, int runSeconds)
+        {
+            var herdGo = new GameObject("PlayerHerd");
+            _spawned.Add(herdGo);
+            var herd = herdGo.AddComponent<HerdView>();
+            herd.SetLeaderPosition(new Vector2(120f, 240f));
+
+            return new GameContext
+            {
+                DemoModeEnabled = true,
+                DemoRunSeconds = runSeconds,
+                DemoReportPath = reportPath,
+                PlayerHerd = herd,
+                State = new RoundState
+                {
+                    ArenaId = ArenaId.Mall,
+                    Mode = GameMode.Endless,
+                    ArenaConfig = new ArenaConfig
+                    {
+                        Id = ArenaId.Mall,
+                        Width = 1000f,
+                        Height = 1000f,
+                    },
+                    ElapsedTime = elapsedTime,
+                    MaxHerdSize = 7,
+                    BotsDefeated = 3,
+                    AbilitiesChosen = 2,
+                    NextAbilityScoreThreshold = 130,
+                    PressureLevel = 4,
+                    EnergySpawnRateLevel = 1,
+                    CurrentSpeedMultiplier = 1.25f,
+                },
+            };
+        }
+
+        private string TempReportPath(string label)
+        {
+            string path = Path.Combine(Path.GetTempPath(), $"capy-demo-report-{label}-{Guid.NewGuid():N}.json");
+            _tempFiles.Add(path);
+            return path;
+        }
+
+        private int CountLines(string marker)
+        {
+            int count = 0;
+            for (int i = 0; i < _lines.Count; i++)
+            {
+                if (_lines[i].Contains(marker))
+                    count++;
+            }
+            return count;
+        }
+
+        private static List<Dictionary<string, object>> GetSnapshots()
+        {
+            var field = typeof(DemoReport).GetField("_snapshots", BindingFlags.NonPublic | BindingFlags.Static);
+            return (List<Dictionary<string, object>>)field.GetValue(null);
+        }
+    }
+}

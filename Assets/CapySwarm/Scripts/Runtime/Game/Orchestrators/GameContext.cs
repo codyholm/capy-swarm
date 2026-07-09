@@ -36,6 +36,14 @@ namespace CapySwarm.Game.Orchestrators
         public bool UsePhysicsObstacles;
         public bool DemoModeEnabled;
         public bool DemoHideUi;
+        public int? DemoSeed;
+        public int DemoRunSeconds;
+        public float DemoSnapshotEverySeconds;
+        public float DemoSnapshotTimer;
+        public int DemoFrameCount;
+        public bool DemoRunEnded;
+        public float DemoElapsed;
+        public string DemoReportPath;
 
         /// <summary>Arena bounds in VIEW UNITS (centered, +Y up) — same value ArenaDefinition,
         /// HerdView, and PickupPool use. The only non-pixel field.</summary>

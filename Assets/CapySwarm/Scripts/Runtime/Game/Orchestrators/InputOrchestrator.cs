@@ -12,14 +12,31 @@ namespace CapySwarm.Game.Orchestrators
         public Vector2 ExternalDirection { get; set; }
         public bool ExternalActive { get; set; }
 
-        public void Tick(GameContext ctx)
+        public void Tick(GameContext ctx, float dt)
         {
             if (ctx?.PlayerHerd == null || ctx.State == null || ctx.State.IsGameOver)
                 return;
 
             if (ctx.DemoModeEnabled)
             {
-                ctx.PlayerHerd.SetDirection(Vector2.zero);
+                ctx.DemoElapsed += dt;
+                ctx.FoodPositions.Clear();
+
+                var food = ctx.SnapshotActive(PickupType.Food);
+                for (int i = 0; i < food.Count; i++)
+                    ctx.FoodPositions.Add(food[i].PositionPx);
+
+                var arena = ctx.State.ArenaConfig;
+                Vector2 direction = arena != null
+                    ? DemoAutopilot.GetDirection(
+                        ctx.PlayerHerd.LeaderPosition,
+                        ctx.FoodPositions,
+                        ctx.DemoElapsed,
+                        arena.Width,
+                        arena.Height)
+                    : Vector2.zero;
+
+                ctx.PlayerHerd.SetDirectionGameplay(direction);
                 return;
             }
 
