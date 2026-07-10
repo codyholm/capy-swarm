@@ -81,16 +81,11 @@ namespace CapySwarm.Game.Orchestrators
             ? new Rect(0f, 0f, State.ArenaConfig.Width, State.ArenaConfig.Height)
             : new Rect(0f, 0f, 0f, 0f);
 
-        // ==================== coordinate seam (identical affine map to ArenaLoader / HerdView) ====================
+        // ==================== coordinate seam (CoordinateMap; WORLD space) ====================
+        // that makes this WORLD-space conversion agree with ArenaLoader's root-LOCAL-space one).
 
         /// <summary>View units (centered, +Y up) → gameplay pixels (corner-origin, +Y down).</summary>
-        public Vector2 UnitsToPx(Vector2 units)
-        {
-            float ppu = ViewScale.PixelsPerUnit;
-            return new Vector2(
-                (units.x - BoundsUnits.xMin) * ppu,
-                (BoundsUnits.yMax - units.y) * ppu);
-        }
+        public Vector2 UnitsToPx(Vector2 units) => CoordinateMap.UnitsToPx(units, BoundsUnits, ViewScale.PixelsPerUnit);
 
         // ==================== helpers ====================
 

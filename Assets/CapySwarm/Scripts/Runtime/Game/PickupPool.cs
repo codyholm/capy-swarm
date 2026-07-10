@@ -171,14 +171,8 @@ namespace CapySwarm.Game
             }
         }
 
-        // ==================== COORDINATE SEAM (identical to ArenaLoader / HerdView) ====================
+        // ==================== COORDINATE SEAM (CoordinateMap; WORLD space) ====================
         private Vector3 PxToUnits(Vector2 px)
-        {
-            float ppu = ViewScale.PixelsPerUnit;
-            return new Vector3(
-                px.x / ppu + _boundsUnits.xMin,
-                _boundsUnits.yMax - px.y / ppu,
-                0f);
-        }
+            => (Vector3)CoordinateMap.PxToUnits(px, _boundsUnits, ViewScale.PixelsPerUnit);
     }
 }

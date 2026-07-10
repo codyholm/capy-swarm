@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CapySwarm.Game;
+using CapySwarm.Types;
 using UnityEditor;
 using UnityEngine;
 
@@ -11,20 +12,67 @@ namespace CapySwarm.Editor.Import
     {
         private const string CapyDir = "Assets/CapySwarm/Content/Art/Characters/Player/Base";
         private const string HedgehogDir = "Assets/CapySwarm/Content/Art/Characters/Enemies/Hedgehog";
+        private const string EnemiesRoot = "Assets/CapySwarm/Content/Art/Characters/Enemies";
 
         private const string CapyAssetPath = CapyDir + "/CapybaraAnimationSet.asset";
         private const string HedgehogAssetPath = HedgehogDir + "/HedgehogAnimationSet.asset";
+
+        private const string CatalogPath = "Assets/CapySwarm/Content/Prefabs/Herd/EnemyAnimationCatalog.asset";
+
+        private const string SkinsRoot = "Assets/CapySwarm/Content/Art/Characters/Player/Skins";
+        private const string BananaDir = SkinsRoot + "/Banana";
+        private const string CrownDir = SkinsRoot + "/Crown";
+        private const string FrogDir = SkinsRoot + "/Frog";
+        private const string PartyDir = SkinsRoot + "/Party";
+        private const string SunglassesDir = SkinsRoot + "/Sunglasses";
+
+        private const string BananaAssetPath = BananaDir + "/BananaAnimationSet.asset";
+        private const string CrownAssetPath = CrownDir + "/CrownAnimationSet.asset";
+        private const string FrogAssetPath = FrogDir + "/FrogAnimationSet.asset";
+        private const string PartyAssetPath = PartyDir + "/PartyAnimationSet.asset";
+        private const string SunglassesAssetPath = SunglassesDir + "/SunglassesAnimationSet.asset";
+
+        private sealed class EnemySpec
+        {
+            public EnemyType Type;
+            public string FolderName;   // e.g. "Bear" — Assets/CapySwarm/Content/Art/Characters/Enemies/<FolderName>
+            public string Prefix;       // e.g. "bear" — file-name token: bear_left_0.png etc.
+            public int LastFrameIndexInclusive; // 0-based; frame count = this + 1
+            public float Fps;
+            public string Dir => $"{EnemiesRoot}/{FolderName}";
+            public string AssetPath => $"{Dir}/{FolderName}AnimationSet.asset";
+        }
+
+        private static readonly EnemySpec[] EnemySpecs =
+        {
+            new EnemySpec { Type = EnemyType.Bear,     FolderName = "Bear",     Prefix = "bear",     LastFrameIndexInclusive = 4, Fps = 10f },
+            new EnemySpec { Type = EnemyType.Beaver,   FolderName = "Beaver",   Prefix = "beaver",   LastFrameIndexInclusive = 4, Fps = 10f },
+            new EnemySpec { Type = EnemyType.Koala,    FolderName = "Koala",    Prefix = "koala",    LastFrameIndexInclusive = 4, Fps = 10f },
+            new EnemySpec { Type = EnemyType.Lion,     FolderName = "Lion",     Prefix = "lion",     LastFrameIndexInclusive = 6, Fps = 10f },
+            new EnemySpec { Type = EnemyType.Otter,    FolderName = "Otter",    Prefix = "otter",    LastFrameIndexInclusive = 4, Fps = 10f },
+            new EnemySpec { Type = EnemyType.RedPanda, FolderName = "RedPanda", Prefix = "redpanda", LastFrameIndexInclusive = 6, Fps = 10f },
+            new EnemySpec { Type = EnemyType.Tiger,    FolderName = "Tiger",    Prefix = "tiger",    LastFrameIndexInclusive = 6, Fps = 10f },
+            new EnemySpec { Type = EnemyType.Zebra,    FolderName = "Zebra",    Prefix = "zebra",    LastFrameIndexInclusive = 6, Fps = 10f },
+        };
 
         [MenuItem("CapySwarm/Rebuild Character Animation Sets")]
         public static void RebuildMenu()
         {
             ForceReimport(CapyDir);
             ForceReimport(HedgehogDir);
+            ForceReimportSkins();
             BuildCapybara();
             BuildHedgehog();
+            foreach (var spec in EnemySpecs)
+            {
+                ForceReimport(spec.Dir);
+                BuildSideFacingEnemy(spec);
+            }
+            BuildEnemyAnimationCatalog();
+            BuildSkins();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("CharacterAnimationSetBuilder: rebuilt Capybara + Hedgehog sets.");
+            Debug.Log("CharacterAnimationSetBuilder: rebuilt Capybara + Hedgehog + 8 earlier species + catalog + 5 player skins.");
         }
 
         /// <summary>Headless -executeMethod entry point. Exits the editor with 0 (ok) / 1 (fail).</summary>
@@ -35,15 +83,22 @@ namespace CapySwarm.Editor.Import
             {
                 ForceReimport(CapyDir);
                 ForceReimport(HedgehogDir);
+                foreach (var spec in EnemySpecs)
+                    ForceReimport(spec.Dir);
+                ForceReimportSkins();
                 AssetDatabase.Refresh();
 
                 BuildCapybara();
                 BuildHedgehog();
+                foreach (var spec in EnemySpecs)
+                    BuildSideFacingEnemy(spec);
+                BuildEnemyAnimationCatalog();
+                BuildSkins();
 
                 AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
 
-                Debug.Log("CharacterAnimationSetBuilder: BuildAll complete (Capybara + Hedgehog).");
+                Debug.Log("CharacterAnimationSetBuilder: BuildAll complete (Capybara + Hedgehog + 8 earlier species + catalog + 5 player skins).");
                 Console.WriteLine("character_anim_builder: OK");
                 exit = 0;
             }
@@ -61,17 +116,7 @@ namespace CapySwarm.Editor.Import
 
         private static void BuildCapybara()
         {
-            var set = LoadOrCreate(CapyAssetPath);
-            set.WalkFps = 12f;
-            set.IdleFrame = LoadSprite(CapyDir, "capybara_forward_0"); // idle -> forward_0
-            set.WalkAnimations = new[]
-            {
-                Walk(AnimDirection.Down,  Frames(CapyDir, "capybara_forward", 0, 6)), // walk_down
-                Walk(AnimDirection.Up,    Frames(CapyDir, "capybara_back",    0, 6)), // walk_up
-                Walk(AnimDirection.Left,  Frames(CapyDir, "capybara_left",    0, 6)), // walk_left
-                Walk(AnimDirection.Right, Frames(CapyDir, "capybara_right",   0, 6)), // walk_right
-            };
-            EditorUtility.SetDirty(set);
+            BuildFourDirectionPlayerSet(CapyDir, "capybara", CapyAssetPath);
         }
 
         private static void BuildHedgehog()
@@ -83,6 +128,89 @@ namespace CapySwarm.Editor.Import
             {
                 Walk(AnimDirection.Left,  Frames(HedgehogDir, "hedgehog_left",  0, 5)), // walk_left
                 Walk(AnimDirection.Right, Frames(HedgehogDir, "hedgehog_right", 0, 5)), // walk_right
+            };
+            EditorUtility.SetDirty(set);
+        }
+
+        private static CharacterAnimationSet BuildSideFacingEnemy(EnemySpec spec)
+        {
+            var set = LoadOrCreate(spec.AssetPath);
+            set.WalkFps = spec.Fps;
+            set.IdleFrame = LoadSprite(spec.Dir, $"{spec.Prefix}_forward_0"); // idle -> forward_0
+            set.WalkAnimations = new[]
+            {
+                Walk(AnimDirection.Left,  Frames(spec.Dir, $"{spec.Prefix}_left",  0, spec.LastFrameIndexInclusive)),  // walk_left
+                Walk(AnimDirection.Right, Frames(spec.Dir, $"{spec.Prefix}_right", 0, spec.LastFrameIndexInclusive)),  // walk_right
+            };
+            EditorUtility.SetDirty(set);
+            return set;
+        }
+
+        // --- EnemyAnimationCatalog: EnemyType -> CharacterAnimationSet dispatch consumed by HerdView.
+        // registry-completeness EditMode test (CharacterImportValidatorTests) has a single source of
+        // truth to check against EnemyTypes.Configs.Keys.
+        private static void BuildEnemyAnimationCatalog()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<EnemyAnimationCatalog>(CatalogPath);
+            if (catalog == null)
+            {
+                EnsureFolder("Assets/CapySwarm/Content/Prefabs/Herd");
+                catalog = ScriptableObject.CreateInstance<EnemyAnimationCatalog>();
+                AssetDatabase.CreateAsset(catalog, CatalogPath);
+            }
+
+            var hedgehogSet = AssetDatabase.LoadAssetAtPath<CharacterAnimationSet>(HedgehogAssetPath);
+            if (hedgehogSet == null)
+                throw new InvalidOperationException($"Expected a CharacterAnimationSet at '{HedgehogAssetPath}'.");
+
+            var entries = new List<EnemyAnimationCatalog.Entry>
+            {
+                new EnemyAnimationCatalog.Entry { Type = EnemyType.Hedgehog, AnimationSet = hedgehogSet },
+            };
+            foreach (var spec in EnemySpecs)
+            {
+                var set = AssetDatabase.LoadAssetAtPath<CharacterAnimationSet>(spec.AssetPath);
+                if (set == null)
+                    throw new InvalidOperationException($"Expected a CharacterAnimationSet at '{spec.AssetPath}'.");
+                entries.Add(new EnemyAnimationCatalog.Entry { Type = spec.Type, AnimationSet = set });
+            }
+
+            var so = new SerializedObject(catalog);
+            var entriesProp = so.FindProperty("_entries");
+            entriesProp.ClearArray();
+            entriesProp.arraySize = entries.Count;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var element = entriesProp.GetArrayElementAtIndex(i);
+                element.FindPropertyRelative("Type").enumValueIndex = (int)entries[i].Type;
+                element.FindPropertyRelative("AnimationSet").objectReferenceValue = entries[i].AnimationSet;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(catalog);
+        }
+
+        private static void BuildSkins()
+        {
+            BuildFourDirectionPlayerSet(BananaDir, "banana", BananaAssetPath);
+            BuildFourDirectionPlayerSet(CrownDir, "crown", CrownAssetPath);
+            BuildFourDirectionPlayerSet(FrogDir, "frog", FrogAssetPath);
+            BuildFourDirectionPlayerSet(PartyDir, "party", PartyAssetPath);
+            BuildFourDirectionPlayerSet(SunglassesDir, "sunglasses", SunglassesAssetPath);
+        }
+
+        // Shared 4-direction player-character shape (base capybara + every skin): speed 12,
+        // walk_down/up/left/right = <baseName>_{forward,back,left,right}_0..6, idle = forward_0.
+        private static void BuildFourDirectionPlayerSet(string dir, string baseName, string assetPath)
+        {
+            var set = LoadOrCreate(assetPath);
+            set.WalkFps = 12f;
+            set.IdleFrame = LoadSprite(dir, $"{baseName}_forward_0"); // idle -> forward_0
+            set.WalkAnimations = new[]
+            {
+                Walk(AnimDirection.Down,  Frames(dir, $"{baseName}_forward", 0, 6)), // walk_down
+                Walk(AnimDirection.Up,    Frames(dir, $"{baseName}_back",    0, 6)), // walk_up
+                Walk(AnimDirection.Left,  Frames(dir, $"{baseName}_left",    0, 6)), // walk_left
+                Walk(AnimDirection.Right, Frames(dir, $"{baseName}_right",   0, 6)), // walk_right
             };
             EditorUtility.SetDirty(set);
         }
@@ -131,6 +259,26 @@ namespace CapySwarm.Editor.Import
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
             }
+        }
+
+        private static void ForceReimportSkins()
+        {
+            ForceReimport(BananaDir);
+            ForceReimport(CrownDir);
+            ForceReimport(FrogDir);
+            ForceReimport(PartyDir);
+            ForceReimport(SunglassesDir);
+        }
+
+        private static void EnsureFolder(string folder)
+        {
+            if (AssetDatabase.IsValidFolder(folder))
+                return;
+            string parent = folder.Substring(0, folder.LastIndexOf('/'));
+            string leaf = folder.Substring(folder.LastIndexOf('/') + 1);
+            if (!AssetDatabase.IsValidFolder(parent))
+                EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, leaf);
         }
     }
 }

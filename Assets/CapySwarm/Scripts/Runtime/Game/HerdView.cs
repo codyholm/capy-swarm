@@ -21,6 +21,12 @@ namespace CapySwarm.Game
         [SerializeField] private CharacterAnimationSet _followerAnimationSet;
         [Tooltip("Baked soft-ellipse under-body shadow (requirement's prop_shadow.png).")]
         [SerializeField] private Sprite _segmentShadowSprite;
+        [Tooltip("earlier: optional EnemyType -> CharacterAnimationSet dispatch. Wired on the Bot prefab " +
+                 "only (null for the player HerdView, which never calls SetEnemyType). When present, " +
+                 "SetEnemyType swaps hero+follower to the catalog's set for that species BEFORE " +
+                 "re-measuring footprints, so each species renders (and spaces its formation) with its " +
+                 "OWN art instead of whatever set the prefab happened to be Configure()'d with.")]
+        [SerializeField] private EnemyAnimationCatalog _enemyAnimationCatalog;
 
         [Header("Rendering")]
         [SerializeField] private string _sortingLayer = "Default";
@@ -318,6 +324,20 @@ namespace CapySwarm.Game
         public void SetEnemyType(EnemyType type)
         {
             EnsureInitialized();
+
+            // formation-profile assignment below and the footprint re-measure that follows — mirrors
+            // the existing Hedgehog-only wiring (hero==follower, same set) so multi-species bots don't
+            // silently keep rendering (and spacing) as whatever the prefab shipped with.
+            if (_enemyAnimationCatalog != null)
+            {
+                var set = _enemyAnimationCatalog.GetAnimationSet(type);
+                if (set != null)
+                {
+                    _heroAnimationSet = set;
+                    _followerAnimationSet = set;
+                }
+            }
+
             _state.SetEnemyType(type);
             MeasureAndApplyFootprints();
             SyncColliderRadius();
@@ -374,6 +394,30 @@ namespace CapySwarm.Game
             {
                 MeasureAndApplyFootprints();
                 ApplyVisualScales(); // footprint change can alter the player skin-normalization factor.
+            }
+        }
+
+        /// <summary>
+        /// used by <see cref="GameController"/> to resolve the equipped player skin (via
+        /// <see cref="ArtCatalog"/>) at round start, on top of whatever <see cref="Configure"/> wired
+        /// at scene-build time. A null argument leaves that side's current set untouched (caller
+        /// decides whether "no catalog entry" should fall back to the default rather than clearing a
+        /// with on a PREVIOUS call, which is restart-fragile if a caller ever wants to guarantee a side
+        /// resets to a known value every round (e.g. followers must always be the default capybara
+        /// regardless of what skin the previous round equipped) — such callers must resolve and pass
+        /// an explicit non-null value, never rely on null-as-reset. Re-measures footprints the same way
+        /// <see cref="Configure"/> does, since a skin swap can change sprite dimensions.
+        /// </summary>
+        public void ApplyAnimationSets(CharacterAnimationSet heroSet, CharacterAnimationSet followerSet)
+        {
+            if (heroSet != null)
+                _heroAnimationSet = heroSet;
+            if (followerSet != null)
+                _followerAnimationSet = followerSet;
+            if (_state != null)
+            {
+                MeasureAndApplyFootprints();
+                ApplyVisualScales();
             }
         }
 
@@ -735,23 +779,13 @@ namespace CapySwarm.Game
                 ObstacleBumped?.Invoke(collision.collider);
         }
 
-        // ==================== COORDINATE SEAM (identical to ArenaLoader) ====================
+        // ==================== COORDINATE SEAM (CoordinateMap; WORLD space) ====================
+        // root-LOCAL space, and GameContext uses over WORLD space) — see that class's doc comment
+        // for the identity-invariant that makes the two spaces interchangeable.
 
-        private Vector2 UnitsToPx(Vector2 units)
-        {
-            float ppu = ViewScale.PixelsPerUnit;
-            return new Vector2(
-                (units.x - _boundsUnits.xMin) * ppu,
-                (_boundsUnits.yMax - units.y) * ppu);
-        }
+        private Vector2 UnitsToPx(Vector2 units) => CoordinateMap.UnitsToPx(units, _boundsUnits, ViewScale.PixelsPerUnit);
 
-        private Vector2 PxToUnits(Vector2 px)
-        {
-            float ppu = ViewScale.PixelsPerUnit;
-            return new Vector2(
-                px.x / ppu + _boundsUnits.xMin,
-                _boundsUnits.yMax - px.y / ppu);
-        }
+        private Vector2 PxToUnits(Vector2 px) => CoordinateMap.PxToUnits(px, _boundsUnits, ViewScale.PixelsPerUnit);
 
         // View direction (+Y up) → gameplay direction (+Y down): negate Y only (magnitude preserved).
         private static Vector2 ViewDirToGameplay(Vector2 viewDir) => new Vector2(viewDir.x, -viewDir.y);

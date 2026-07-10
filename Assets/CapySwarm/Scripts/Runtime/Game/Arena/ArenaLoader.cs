@@ -100,13 +100,13 @@ namespace CapySwarm.Game
             // gameplay-pixel conversions diverge and obstacles/spawns land in the wrong place.
             foreach (var obstacle in instance.GetComponentsInChildren<ArenaObstacle>())
             {
-                Vector3 localUnits = root.InverseTransformPoint(obstacle.transform.position);
+                Vector2 configPx = ToConfigPoint(root.InverseTransformPoint(obstacle.transform.position), bounds, ppu);
                 result.Obstacles.Add(new ObstacleConfig
                 {
                     Id = obstacle.gameObject.name,
                     Type = obstacle.Type,
-                    X = ToConfigX(localUnits.x, bounds, ppu),
-                    Y = ToConfigY(localUnits.y, bounds, ppu),
+                    X = configPx.x,
+                    Y = configPx.y,
                     Radius = obstacle.EffectiveRadius * ppu,
                 });
             }
@@ -121,17 +121,10 @@ namespace CapySwarm.Game
         }
 
         // --- unit(+Y up, centered) → gameplay-pixel(corner-origin, +Y down) conversion --------------
-
-        private static float ToConfigX(float localXUnits, Rect boundsUnits, float ppu)
-            => (localXUnits - boundsUnits.xMin) * ppu;
-
-        // Flip Y: the top edge of the bounds (largest +Y-up value) maps to config Y = 0.
-        private static float ToConfigY(float localYUnits, Rect boundsUnits, float ppu)
-            => (boundsUnits.yMax - localYUnits) * ppu;
+        // space) — this call site is root-LOCAL space; see CoordinateMap's doc comment for the
+        // identity invariant that makes the two agree.
 
         private static Vector2 ToConfigPoint(Vector3 localUnits, Rect boundsUnits, float ppu)
-            => new Vector2(
-                ToConfigX(localUnits.x, boundsUnits, ppu),
-                ToConfigY(localUnits.y, boundsUnits, ppu));
+            => CoordinateMap.UnitsToPx(new Vector2(localUnits.x, localUnits.y), boundsUnits, ppu);
     }
 }

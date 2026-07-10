@@ -40,8 +40,10 @@ namespace CapySwarm.Editor.Build
         private const string BotPrefabPath = "Assets/CapySwarm/Content/Prefabs/Herd/Bot.prefab";
 
         private const string RegistryPath = "Assets/CapySwarm/Content/Prefabs/Arenas/ArenaRegistry.asset";
+        private const string ArtCatalogPath = "Assets/CapySwarm/Content/Prefabs/ArtCatalog.asset";
         private const string CapySetPath = "Assets/CapySwarm/Content/Art/Characters/Player/Base/CapybaraAnimationSet.asset";
         private const string HedgehogSetPath = "Assets/CapySwarm/Content/Art/Characters/Enemies/Hedgehog/HedgehogAnimationSet.asset";
+        private const string EnemyAnimationCatalogPath = "Assets/CapySwarm/Content/Prefabs/Herd/EnemyAnimationCatalog.asset";
         private const string ShadowSpritePath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
 
         private const string FoodPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Food.prefab";
@@ -82,12 +84,19 @@ namespace CapySwarm.Editor.Build
         {
             var hedgehogSet = LoadRequired<CharacterAnimationSet>(HedgehogSetPath);
             var shadow = LoadRequired<Sprite>(ShadowSpritePath);
+            // hero/follower to the matching set when this is wired; the Bot prefab defaults to the
+            // Hedgehog set above ONLY as the pre-SetEnemyType fallback (matches prior behavior for any
+            // spawn path that skips SetEnemyType entirely).
+            // this same line — a plain LoadAssetAtPath silently returns null if the catalog asset is
+            // missing/misnamed, which would (re)build Bot.prefab with a null catalog field and report
+            // BUILD SUCCESS: every bot would silently render as Hedgehog again with no error anywhere.
+            var enemyAnimationCatalog = LoadRequired<EnemyAnimationCatalog>(EnemyAnimationCatalogPath);
 
             var root = new GameObject("Bot");
             try
             {
                 var view = root.AddComponent<HerdView>();
-                ConfigureHerdView(view, isPlayer: false, hedgehogSet, hedgehogSet, shadow);
+                ConfigureHerdView(view, isPlayer: false, hedgehogSet, hedgehogSet, shadow, enemyAnimationCatalog);
 
                 GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, BotPrefabPath);
                 return prefab;
@@ -119,7 +128,9 @@ namespace CapySwarm.Editor.Build
             var playerHerd = playerHerdGo.AddComponent<HerdView>();
             var capySet = LoadRequired<CharacterAnimationSet>(CapySetPath);
             var shadow = LoadRequired<Sprite>(ShadowSpritePath);
-            ConfigureHerdView(playerHerd, isPlayer: true, capySet, capySet, shadow);
+            // Player HerdView never calls SetEnemyType, so it gets no catalog (null is the correct,
+            // intentional value here — see HerdView's _enemyAnimationCatalog tooltip).
+            ConfigureHerdView(playerHerd, isPlayer: true, capySet, capySet, shadow, enemyAnimationCatalog: null);
 
             var botsGo = new GameObject("Bots");
             botsGo.transform.SetParent(world.transform, false);
@@ -171,9 +182,10 @@ namespace CapySwarm.Editor.Build
                 BuildHud(hudGo.transform, controller, font);
             BuildEventSystem();
 
-            // WireGameController is called ONCE, LAST, wiring `_arenaRegistry` from a FRESH
-            // LoadAssetAtPath call taken right here (see the staleness note above).
-            WireGameController(controller, LoadRequired<ArenaRegistry>(RegistryPath), world.transform,
+            // WireGameController is called ONCE, LAST, wiring `_arenaRegistry`/`_artCatalog` from FRESH
+            // LoadAssetAtPath calls taken right here (see the staleness note above).
+            WireGameController(controller, LoadRequired<ArenaRegistry>(RegistryPath),
+                LoadRequired<ArtCatalog>(ArtCatalogPath), world.transform,
                 playerHerd, botsGo.transform, botPrefab, pickupPool, followCamera, joystick, pauseMenu,
                 abilityOverlay, demoLabPanel, onboardingOverlay);
 
@@ -701,13 +713,15 @@ namespace CapySwarm.Editor.Build
         // ==================== serialized-field wiring ====================
 
         private static void ConfigureHerdView(HerdView view, bool isPlayer,
-            CharacterAnimationSet heroSet, CharacterAnimationSet followerSet, Sprite shadow)
+            CharacterAnimationSet heroSet, CharacterAnimationSet followerSet, Sprite shadow,
+            EnemyAnimationCatalog enemyAnimationCatalog)
         {
             var so = new SerializedObject(view);
             so.FindProperty("_isPlayer").boolValue = isPlayer;
             so.FindProperty("_heroAnimationSet").objectReferenceValue = heroSet;
             so.FindProperty("_followerAnimationSet").objectReferenceValue = followerSet;
             so.FindProperty("_segmentShadowSprite").objectReferenceValue = shadow;
+            so.FindProperty("_enemyAnimationCatalog").objectReferenceValue = enemyAnimationCatalog;
             so.ApplyModifiedPropertiesWithoutUndo();
 
             // SetDirty for the SAME reason WireGameController needs it: the animation-set references
@@ -736,13 +750,14 @@ namespace CapySwarm.Editor.Build
         }
 
         private static void WireGameController(GameController controller, ArenaRegistry registry,
-            Transform worldMount, HerdView playerHerd, Transform botsContainer, GameObject botPrefab,
-            PickupPool pickups, FollowCamera camera, VirtualJoystick joystick, PauseMenu pauseMenu,
-            AbilityChoiceOverlayController abilityOverlay, DemoLabPanelController demoLabPanel,
-            InGameOnboardingOverlay onboardingOverlay)
+            ArtCatalog artCatalog, Transform worldMount, HerdView playerHerd, Transform botsContainer,
+            GameObject botPrefab, PickupPool pickups, FollowCamera camera, VirtualJoystick joystick,
+            PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay,
+            DemoLabPanelController demoLabPanel, InGameOnboardingOverlay onboardingOverlay)
         {
             var so = new SerializedObject(controller);
             so.FindProperty("_arenaRegistry").objectReferenceValue = registry;
+            so.FindProperty("_artCatalog").objectReferenceValue = artCatalog;
             so.FindProperty("_worldMount").objectReferenceValue = worldMount;
             so.FindProperty("_startArena").enumValueIndex = (int)ArenaId.Mall;
             so.FindProperty("_startMode").enumValueIndex = (int)GameMode.Endless;

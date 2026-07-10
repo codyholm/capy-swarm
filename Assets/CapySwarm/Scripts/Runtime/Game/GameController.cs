@@ -26,6 +26,11 @@ namespace CapySwarm.Game
         [SerializeField] private Transform _botsContainer;
         [SerializeField] private GameObject _botPrefab;
 
+        [Header("Content (earlier)")]
+        [Tooltip("String-keyed skin -> CharacterAnimationSet lookup (earlier ArtCatalog). Resolves the " +
+                 "equipped player skin at StartRound; see ApplyPlayerSkin.")]
+        [SerializeField] private ArtCatalog _artCatalog;
+
         [Header("Pickups / Camera")]
         [SerializeField] private PickupPool _pickups;
         [SerializeField] private FollowCamera _camera;
@@ -88,6 +93,7 @@ namespace CapySwarm.Game
         public bool ValidateWiring(out string error)
         {
             if (_arenaRegistry == null) { error = "ArenaRegistry not assigned."; return false; }
+            if (_artCatalog == null) { error = "ArtCatalog not assigned."; return false; }
             if (_worldMount == null) { error = "World mount not assigned."; return false; }
             if (_playerHerd == null) { error = "PlayerHerd not assigned."; return false; }
             if (_botsContainer == null) { error = "Bots container not assigned."; return false; }
@@ -229,6 +235,7 @@ namespace CapySwarm.Game
 
             // --- player herd ---
             _ctx.PlayerHerd = _playerHerd;
+            ApplyEquippedPlayerSkin();
             _playerHerd.SetBounds(boundsUnits, 20f / Rendering.ViewScale.PixelsPerUnit);
             _playerHerd.SetMoveSpeedPx(GameConstants.PlayerSpeed);
             _playerHerd.ObstacleBumped -= OnPlayerObstacleBumped;
@@ -274,6 +281,22 @@ namespace CapySwarm.Game
             AudioManager.Instance?.PlayBackgroundMusic();
 
             ShowInGameOnboardingIfNeeded();
+        }
+
+        private void ApplyEquippedPlayerSkin()
+        {
+            if (_artCatalog == null || _playerHerd == null)
+                return;
+
+            string skinId = GlobalState.Instance != null ? GlobalState.Instance.State.SelectedSkinId : "default";
+            CapySkin skin = Skins.GetSkin(skinId);
+            CharacterAnimationSet heroSet = _artCatalog.GetCharacterAnimationSet(skin.SpriteFramesPath);
+            if (heroSet == null)
+                return; // missing catalog entry: leave whatever the scene/prefab already wired untouched.
+
+            CapySkin defaultSkin = Skins.GetSkin("default");
+            CharacterAnimationSet followerSet = _artCatalog.GetCharacterAnimationSet(defaultSkin.SpriteFramesPath);
+            _playerHerd.ApplyAnimationSets(heroSet, followerSet);
         }
 
         private void ShowInGameOnboardingIfNeeded()

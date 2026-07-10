@@ -580,15 +580,11 @@ namespace CapySwarm.Game.Orchestrators
                 new Dictionary<string, object> { ["charges_remaining"] = chargesRemaining });
         }
 
-        // ==================== coordinate seam (identical affine map to PickupPool / HerdView) ====================
+        // ==================== coordinate seam (CoordinateMap; WORLD space) ====================
         private static Vector3 PxToUnits(GameContext ctx, Vector2 px)
         {
-            float ppu = ViewScale.PixelsPerUnit;
             Rect boundsUnits = ctx?.BoundsUnits ?? ArenaDefinition.DefaultWorldBoundsUnits;
-            return new Vector3(
-                px.x / ppu + boundsUnits.xMin,
-                boundsUnits.yMax - px.y / ppu,
-                0f);
+            return (Vector3)CoordinateMap.PxToUnits(px, boundsUnits, ViewScale.PixelsPerUnit);
         }
     }
 }
