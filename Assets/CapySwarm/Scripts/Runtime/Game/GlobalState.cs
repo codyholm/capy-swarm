@@ -144,13 +144,17 @@ namespace CapySwarm.Game
 
         public void AddCoins(int amount)
         {
+            if (amount < 0) return;
+
             State.Coins += amount;
             SaveService.Save(State);
             CoinsChanged?.Invoke(State.Coins);
         }
 
+        /// amount here would otherwise grant coins instead of spending them.</summary>
         public bool SpendCoins(int amount)
         {
+            if (amount < 0) return false;
             if (State.Coins < amount) return false;
 
             State.Coins -= amount;

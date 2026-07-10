@@ -49,9 +49,16 @@ namespace CapySwarm.Tests
             AssertBool(screenFlash.gameObject.activeSelf).IsFalse();
 
             // CanvasLayer overlay eating input during a scene change); ScreenFlash is decorative
-            // hit-feedback only and must stay click-through.
+            // alone does NOT block anything without a GraphicRaycaster on the canvas — uGUI only
+            // raycasts a canvas that carries one. This flag-only assertion was the exact "vacuous"
+            // check the review called out (asserted the VALUE, never the BEHAVIOR); the real
+            // click-is-actually-blocked proof is SceneTransitionPlayModeTests' EventSystem.RaycastAll
+            // tests, which need a live EventSystem/PointerEventData that only real Play Mode gives a
+            // meaningful result for. This EditMode test still guards the cheap structural half below.
             AssertBool(fadeOverlay.GetComponent<Image>().raycastTarget).IsTrue();
             AssertBool(screenFlash.GetComponent<Image>().raycastTarget).IsFalse();
+
+            AssertBool(instance.GetComponent<GraphicRaycaster>() != null).IsTrue();
         }
 
         [TestCase]

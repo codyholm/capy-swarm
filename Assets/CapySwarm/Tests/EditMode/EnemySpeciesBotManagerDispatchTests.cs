@@ -16,11 +16,13 @@ namespace CapySwarm.Tests
     /// (Hedgehog), so this is the guard against that regression re-appearing (e.g. someone reverting
     /// the GameSceneBuilder wiring or HerdView.SetEnemyType's catalog lookup).
     ///
-    /// runtime harness: it spawns through the SAME <see cref="BotManager"/> constructor/SpawnBotAt
-    /// call GameController wires in a live round (see <see cref="RestartAndEndRoundTests"/>'s
-    /// precedent for this pattern), against the ACTUAL committed Bot.prefab asset (not a synthetic
-    /// HerdView.Configure() call), so a wiring mistake in the prefab or GameSceneBuilder shows up here
-    /// even though the footprint NUMBERS are pinned in CharacterImportValidatorTests.
+    /// <see cref="SpriteShowcaseDemoLabIntegrationTests"/> for the real-arena, real-GameController
+    /// equivalent — but this suite stays as an independent, arena-agnostic harness: it spawns through
+    /// the SAME <see cref="BotManager"/> constructor/SpawnBotAt call GameController wires in a live
+    /// round (see <see cref="RestartAndEndRoundTests"/>'s precedent for this pattern), against the
+    /// ACTUAL committed Bot.prefab asset (not a synthetic HerdView.Configure() call), so a wiring
+    /// mistake in the prefab or GameSceneBuilder shows up here even though the footprint NUMBERS are
+    /// pinned in CharacterImportValidatorTests.
     /// </summary>
     [TestFixture]
     public sealed class EnemySpeciesBotManagerDispatchTests

@@ -31,7 +31,7 @@ namespace CapySwarm.Tests
     public class AudioSettingsPlayModeTests
     {
         private const string ScenePath = "Assets/CapySwarm/Content/Scenes/Bootstrap.unity";
-        private const string GameScenePath = "Assets/CapySwarm/Content/Scenes/Game.unity";
+        private const string MainMenuScenePath = "Assets/CapySwarm/Content/Scenes/MainMenu.unity";
         private string _tempDir;
 
         [UnitySetUp]
@@ -48,12 +48,12 @@ namespace CapySwarm.Tests
         public IEnumerator UnityTearDown()
         {
             // Same scene-cascade trap GlobalStatePlayModeTests documents: BootstrapLoader.Start()
-            // cascades into SceneManager.LoadScene("Game", Single) once Bootstrap.unity's real
-            // Awake/Start pipeline runs — disabling it right after load (below) is best-effort, but
-            // clean up both scenes defensively regardless of whether that cascade fired before we
-            // got to it, so nothing leaks into whatever PlayMode test runs next in this session.
+            // cascades into SceneManager.LoadScene("MainMenu", Single) once Bootstrap.unity's real
+            // disabling it right after load (below) is best-effort, but clean up both scenes
+            // defensively regardless of whether that cascade fired before we got to it, so nothing
+            // leaks into whatever PlayMode test runs next in this session.
             yield return UnloadSceneIfLoaded(ScenePath);
-            yield return UnloadSceneIfLoaded(GameScenePath);
+            yield return UnloadSceneIfLoaded(MainMenuScenePath);
 
             // Under real Play Mode, Awake() successfully calls DontDestroyOnLoad, so unloading the
             // scenes above does NOT remove the GlobalState/AudioManager GameObjects (relocated out
@@ -85,7 +85,7 @@ namespace CapySwarm.Tests
             Assert.IsNotNull(load, $"Bootstrap scene must be in Build Settings to load additively: {ScenePath}");
             yield return load;
 
-            // Best-effort: stop BootstrapLoader before its Start() cascades into loading Game.unity
+            // Best-effort: stop BootstrapLoader before its Start() cascades into loading MainMenu.unity
             // (irrelevant to this test). TearDown cleans up defensively regardless of whether this
             // wins the race.
             var loader = UnityEngine.Object.FindFirstObjectByType<BootstrapLoader>();

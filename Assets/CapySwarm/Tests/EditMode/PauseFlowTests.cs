@@ -112,5 +112,26 @@ namespace CapySwarm.Tests
             Assert.AreEqual(PauseToggleAction.Open,
                 PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true, isChoosingAbility: false));
         }
+
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_NestedModalOpen_ReturnsCloseNestedModal_NotClose()
+        {
+            // The bug this pins: Escape while the Settings modal is open on top of pause must dismiss
+            // the modal first, never fall through to Close (which would resume gameplay behind a
+            // still-open, still-interactive modal).
+            Assert.AreEqual(PauseToggleAction.CloseNestedModal,
+                PauseFlow.DecideEscapeToggle(isOpen: true, isGameOver: false, escapePressed: true, isNestedModalOpen: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_NestedModalOpen_TakesPriorityEvenIfNotOpen()
+        {
+            // Structurally unreachable in practice (a nested modal cannot exist while pause itself is
+            // closed) but the priority ordering is defined for safety, mirroring this class's existing
+            // "unreachable but defined" convention (see the RoundOver case above).
+            Assert.AreEqual(PauseToggleAction.CloseNestedModal,
+                PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true, isNestedModalOpen: true));
+        }
     }
 }

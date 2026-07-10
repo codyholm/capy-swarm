@@ -140,6 +140,35 @@ namespace CapySwarm.Tests
             Assert.IsFalse(fired);
         }
 
+        [Test]
+        public void SpendCoins_NegativeAmount_ReturnsFalse_DoesNotGrantCoins_NoEvent()
+        {
+            var gs = CreateGlobalState();
+            gs.AddCoins(10);
+            bool fired = false;
+            gs.CoinsChanged += _ => fired = true;
+
+            bool result = gs.SpendCoins(-500);
+
+            Assert.IsFalse(result, "SpendCoins with a negative amount must fail, not grant coins.");
+            Assert.AreEqual(10, gs.State.Coins);
+            Assert.IsFalse(fired);
+        }
+
+        [Test]
+        public void AddCoins_NegativeAmount_IsANoOp_NoEventNoMutation()
+        {
+            var gs = CreateGlobalState();
+            gs.AddCoins(10);
+            bool fired = false;
+            gs.CoinsChanged += _ => fired = true;
+
+            gs.AddCoins(-5);
+
+            Assert.AreEqual(10, gs.State.Coins);
+            Assert.IsFalse(fired);
+        }
+
         // ==================== UpdateBestScore ====================
 
         [Test]

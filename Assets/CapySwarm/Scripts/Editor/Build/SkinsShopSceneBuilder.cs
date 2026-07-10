@@ -1,0 +1,348 @@
+using System.IO;
+using System.Linq;
+using TMPro;
+using CapySwarm.UI;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace CapySwarm.Editor.Build
+{
+    public static class SkinsShopSceneBuilder
+    {
+        private const string ScenePath = "Assets/CapySwarm/Content/Scenes/SkinsShop.unity";
+        private const float BottomNavHeight = 140f;
+        private const float GridCellWidth = 480f;
+        private const float GridCellHeight = 220f;
+        private const float GridSpacing = 20f;
+
+        [MenuItem("CapySwarm/Rebuild Skins Shop Scene")]
+        public static void BuildAllMenu()
+        {
+            BuildAll();
+            EditorUtility.DisplayDialog("Skins Shop Scene", "Built SkinsShop.unity.", "OK");
+        }
+
+        public static void BuildAll()
+        {
+            EnsureFolder("Assets/Scenes");
+
+            var palette = ThemePalette.Load();
+            if (palette == null)
+                throw new FileNotFoundException("SkinsShopSceneBuilder: ThemePalette.Load() returned null — run ThemePaletteGenerator.GenerateFoundationAssets first.");
+            TMP_FontAsset font = palette.KenneyFuture;
+            if (font == null)
+                throw new FileNotFoundException("SkinsShopSceneBuilder: ThemePalette.KenneyFuture is unset.");
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            BuildCamera();
+            RectTransform canvasRt = BuildCanvas();
+            BuildBackground(canvasRt, palette);
+
+            var contentGo = new GameObject("Content", typeof(RectTransform));
+            contentGo.transform.SetParent(canvasRt, false);
+            var contentRt = (RectTransform)contentGo.transform;
+            StretchFull(contentRt);
+            contentGo.AddComponent<SafeAreaFitter>();
+
+            TextMeshProUGUI titleText = BuildTitleText(contentRt, font, palette);
+            TextMeshProUGUI coinsLabel = BuildCoinsLabel(contentRt, font, palette);
+            RectTransform skinsGrid = BuildSkinsGrid(contentRt);
+            Button backButton = BuildBackButton(contentRt, font, palette);
+            BottomNavBar bottomNav = BuildBottomNavBar(contentRt, font, palette);
+
+            BuildEventSystem();
+
+            // builder (MainMenuSceneBuilder/ArenaSelectSceneBuilder's identical note).
+            GameObject settingsModalPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                SettingsModalPrefabBuilder.PrefabPath);
+            if (settingsModalPrefab == null)
+                throw new FileNotFoundException(
+                    $"SkinsShopSceneBuilder: SettingsModal prefab missing at {SettingsModalPrefabBuilder.PrefabPath} — run SettingsModalPrefabBuilder.BuildAll first.");
+
+            GameObject confirmModalPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                ConfirmModalPrefabBuilder.PrefabPath);
+            if (confirmModalPrefab == null)
+                throw new FileNotFoundException(
+                    $"SkinsShopSceneBuilder: ConfirmModal prefab missing at {ConfirmModalPrefabBuilder.PrefabPath} — run ConfirmModalPrefabBuilder.BuildAll first.");
+
+            GameObject skinCardPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                SkinCardPrefabBuilder.PrefabPath);
+            if (skinCardPrefab == null)
+                throw new FileNotFoundException(
+                    $"SkinsShopSceneBuilder: SkinCard prefab missing at {SkinCardPrefabBuilder.PrefabPath} — run SkinCardPrefabBuilder.BuildAll first.");
+
+            var controllerGo = new GameObject("SkinsShopController");
+            var controller = controllerGo.AddComponent<SkinsShopController>();
+            var so = new SerializedObject(controller);
+            so.FindProperty("_coinsLabel").objectReferenceValue = coinsLabel;
+            so.FindProperty("_skinsGrid").objectReferenceValue = skinsGrid;
+            so.FindProperty("_skinCardPrefab").objectReferenceValue = skinCardPrefab;
+            so.FindProperty("_backButton").objectReferenceValue = backButton;
+            so.FindProperty("_bottomNav").objectReferenceValue = bottomNav;
+            so.FindProperty("_settingsModalPrefab").objectReferenceValue = settingsModalPrefab;
+            so.FindProperty("_modalRoot").objectReferenceValue = canvasRt;
+            so.FindProperty("_confirmModalPrefab").objectReferenceValue = confirmModalPrefab;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(controller);
+
+            // Title text isn't wired into the controller (no live state drives it — the same "self-
+            // contained decoration" treatment MainMenuSceneBuilder gives its own Title text).
+            _ = titleText;
+
+            RegisterSceneInBuildSettings();
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("SkinsShopSceneBuilder: BuildAll complete (SkinsShop.unity).");
+        }
+
+        // ==================== camera / canvas / background ====================
+
+        private static void BuildCamera()
+        {
+            var cameraGo = new GameObject("Camera");
+            cameraGo.transform.position = new Vector3(0f, 0f, -10f);
+            var camera = cameraGo.AddComponent<Camera>();
+            camera.orthographic = true;
+            camera.orthographicSize = 10f;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.black;
+            camera.nearClipPlane = 0.1f;
+            camera.farClipPlane = 100f;
+            camera.cullingMask = 0; // pure UI scene.
+            cameraGo.AddComponent<AudioListener>(); // standalone Single-loaded scene needs its own (GameSceneBuilder/MainMenuSceneBuilder's identical fix).
+        }
+
+        private static RectTransform BuildCanvas()
+        {
+            var canvasGo = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var canvas = canvasGo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1080f, 1920f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+            return (RectTransform)canvasGo.transform;
+        }
+
+        private static void BuildBackground(Transform canvasRt, ThemePalette palette)
+        {
+            var go = new GameObject("Background", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(BackgroundGradient));
+            go.transform.SetParent(canvasRt, false);
+            StretchFull((RectTransform)go.transform);
+
+            var gradient = go.GetComponent<BackgroundGradient>();
+            gradient.Apply(palette.MenuGradientTop, palette.MenuGradientBottom);
+        }
+
+        // ==================== header ====================
+
+        private static TextMeshProUGUI BuildTitleText(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
+        {
+            var text = CreateText(contentRt, "TitleText", "SKINS SHOP", 800f, 70f, palette.SizeScale.XL, font, TextAlignmentOptions.Center);
+            text.fontStyle = FontStyles.Bold;
+            var rt = text.rectTransform;
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -60f);
+            return text;
+        }
+
+        private static TextMeshProUGUI BuildCoinsLabel(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
+        {
+            var text = CreateText(contentRt, "CoinsLabel", "💰 0", 400f, 50f, palette.SizeScale.LG, font, TextAlignmentOptions.Center);
+            var rt = text.rectTransform;
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -140f);
+            return text;
+        }
+
+        // ==================== skins grid (populated at runtime by SkinsShopController) ====================
+
+        private static RectTransform BuildSkinsGrid(Transform contentRt)
+        {
+            var go = new GameObject("SkinsGrid", typeof(RectTransform));
+            go.transform.SetParent(contentRt, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.sizeDelta = new Vector2(2f * GridCellWidth + GridSpacing, 3f * GridCellHeight + 2f * GridSpacing);
+            rt.anchoredPosition = new Vector2(0f, -220f);
+
+            var grid = go.AddComponent<GridLayoutGroup>();
+            grid.cellSize = new Vector2(GridCellWidth, GridCellHeight);
+            grid.spacing = new Vector2(GridSpacing, GridSpacing);
+            grid.startCorner = GridLayoutGroup.Corner.UpperLeft;
+            grid.startAxis = GridLayoutGroup.Axis.Horizontal;
+            grid.childAlignment = TextAnchor.UpperCenter;
+            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            grid.constraintCount = 2;
+
+            return rt;
+        }
+
+        // ==================== back button ====================
+
+        private static Button BuildBackButton(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
+        {
+            var go = new GameObject("BackButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button));
+            go.transform.SetParent(contentRt, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = new Vector2(0.5f, 0f);
+            rt.anchorMax = new Vector2(0.5f, 0f);
+            rt.pivot = new Vector2(0.5f, 0f);
+            rt.sizeDelta = new Vector2(360f, 72f);
+            rt.anchoredPosition = new Vector2(0f, BottomNavHeight + 40f);
+
+            var panel = go.GetComponent<GlowPanel>();
+            panel.ApplyStyle(StyleFactory.BtnSecondary());
+
+            var image = go.GetComponent<Image>();
+            var button = go.GetComponent<Button>();
+            button.targetGraphic = image;
+            button.transition = Selectable.Transition.None; // GlowPanel owns the visual, matching every other button in this codebase.
+
+            var label = CreateText(panel.ContentRect, "Label", "BACK", 0f, 0f, palette.SizeScale.MD, font, TextAlignmentOptions.Center);
+            StretchFull(label.rectTransform);
+            label.color = Color.black;
+            label.fontStyle = FontStyles.Bold;
+
+            return button;
+        }
+
+        // ==================== bottom nav (mirrors MainMenuSceneBuilder's/ArenaSelectSceneBuilder's own) ====================
+
+        private static BottomNavBar BuildBottomNavBar(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
+        {
+            var rootGo = new GameObject("BottomNavBar", typeof(RectTransform));
+            rootGo.transform.SetParent(contentRt, false);
+            var rootRt = (RectTransform)rootGo.transform;
+            rootRt.anchorMin = new Vector2(0f, 0f);
+            rootRt.anchorMax = new Vector2(1f, 0f);
+            rootRt.pivot = new Vector2(0.5f, 0f);
+            rootRt.sizeDelta = new Vector2(0f, BottomNavHeight);
+            rootRt.anchoredPosition = Vector2.zero;
+
+            var barImage = rootGo.AddComponent<Image>();
+            barImage.color = palette.BottomNavBg;
+            barImage.raycastTarget = false;
+
+            var layout = rootGo.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(12, 12, 12, 12);
+            layout.spacing = 8f;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = true;
+
+            (Button homeButton, GlowPanel homePanel, TextMeshProUGUI homeLabel) = CreateNavTab(rootRt, "HomeTab", "Home", font);
+            (Button skinsButton, GlowPanel skinsPanel, TextMeshProUGUI skinsLabel) = CreateNavTab(rootRt, "SkinsTab", "Skins", font);
+            (Button settingsButton, GlowPanel settingsPanel, TextMeshProUGUI settingsLabel) = CreateNavTab(rootRt, "SettingsTab", "Settings", font);
+
+            var navBar = rootGo.AddComponent<BottomNavBar>();
+            var so = new SerializedObject(navBar);
+            so.FindProperty("_homeButton").objectReferenceValue = homeButton;
+            so.FindProperty("_skinsButton").objectReferenceValue = skinsButton;
+            so.FindProperty("_settingsButton").objectReferenceValue = settingsButton;
+            so.FindProperty("_homePanel").objectReferenceValue = homePanel;
+            so.FindProperty("_skinsPanel").objectReferenceValue = skinsPanel;
+            so.FindProperty("_settingsPanel").objectReferenceValue = settingsPanel;
+            so.FindProperty("_homeLabel").objectReferenceValue = homeLabel;
+            so.FindProperty("_skinsLabel").objectReferenceValue = skinsLabel;
+            so.FindProperty("_settingsLabel").objectReferenceValue = settingsLabel;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(navBar);
+
+            return navBar;
+        }
+
+        private static (Button button, GlowPanel panel, TextMeshProUGUI label) CreateNavTab(Transform parent, string name, string label, TMP_FontAsset font)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button));
+            go.transform.SetParent(parent, false);
+
+            var panel = go.GetComponent<GlowPanel>();
+            panel.ApplyStyle(GlowStyle.None);
+
+            var image = go.GetComponent<Image>();
+            var button = go.GetComponent<Button>();
+            button.targetGraphic = image;
+            button.transition = Selectable.Transition.None;
+
+            var text = CreateText(panel.ContentRect, "Label", label, 0f, 0f, 22f, font, TextAlignmentOptions.Center);
+            StretchFull(text.rectTransform);
+
+            return (button, panel, text);
+        }
+
+        private static void BuildEventSystem()
+        {
+            var go = new GameObject("EventSystem");
+            go.AddComponent<EventSystem>();
+            var module = go.AddComponent<InputSystemUIInputModule>();
+            module.AssignDefaultActions();
+        }
+
+        // ==================== build settings ====================
+
+        private static void RegisterSceneInBuildSettings()
+        {
+            var scenes = EditorBuildSettings.scenes.ToList();
+            if (scenes.Any(s => s.path == ScenePath))
+                return;
+            scenes.Add(new EditorBuildSettingsScene(ScenePath, true));
+            EditorBuildSettings.scenes = scenes.ToArray();
+        }
+
+        // ==================== small uGUI/TMP helpers (mirrors MainMenuSceneBuilder's/ArenaSelectSceneBuilder's) ====================
+
+        private static void StretchFull(RectTransform rt)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
+        private static TextMeshProUGUI CreateText(Transform parent, string name, string text, float width, float height,
+            float fontSize, TMP_FontAsset font, TextAlignmentOptions alignment)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.sizeDelta = new Vector2(width, height);
+
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            tmp.font = font;
+            tmp.fontSize = fontSize;
+            tmp.text = text;
+            tmp.alignment = alignment;
+            tmp.color = Color.white;
+            tmp.raycastTarget = false;
+            return tmp;
+        }
+
+        private static void EnsureFolder(string folder)
+        {
+            if (AssetDatabase.IsValidFolder(folder))
+                return;
+            string parent = Path.GetDirectoryName(folder)?.Replace('\\', '/');
+            string leaf = Path.GetFileName(folder);
+            if (!string.IsNullOrEmpty(parent) && !AssetDatabase.IsValidFolder(parent))
+                EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, leaf);
+        }
+    }
+}

@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
+using CapySwarm.Game;
 
 namespace CapySwarm.UI
 {
@@ -21,6 +22,7 @@ namespace CapySwarm.UI
         private Vector2 _knobDefaultPosition;
         private bool _isPressed;
         private Vector2 _currentDirection;
+        private float _baseMaxDistance;
 
         /// <summary>Current dead-zone-applied direction (Vector2.zero when released or within the dead zone).</summary>
         public Vector2 Direction => _currentDirection;
@@ -40,7 +42,46 @@ namespace CapySwarm.UI
             if (_background != null) _backgroundDefaultPosition = _background.localPosition;
             if (_knob != null) _knobDefaultPosition = _knob.localPosition;
             _center = GetBaseCenter();
+            _baseMaxDistance = _maxDistance;
+
+            ApplySettingsFromGlobalState();
+            if (GlobalState.Instance != null)
+                GlobalState.Instance.SettingsChanged += OnSettingsChanged;
+        }
+
+        private void OnDestroy()
+        {
+            if (GlobalState.Instance != null)
+                GlobalState.Instance.SettingsChanged -= OnSettingsChanged;
+        }
+
+        private void OnSettingsChanged()
+        {
+            ApplySettingsFromGlobalState();
+        }
+
+        private void ApplySettingsFromGlobalState()
+        {
+            float size = 1f;
+            VirtualJoystickMode mode = VirtualJoystickMode.Dynamic;
+            if (GlobalState.Instance != null)
+            {
+                size = GlobalState.Instance.State.JoystickSize;
+                mode = (VirtualJoystickMode)GlobalState.Instance.State.JoystickMode;
+            }
+
+            ApplyJoystickSize(size);
+            _mode = mode;
             ApplyVisibilityForMode();
+        }
+
+        private void ApplyJoystickSize(float size)
+        {
+            // Recomputed from _baseMaxDistance (captured once in Awake), not the current _maxDistance —
+            // otherwise repeated SettingsChanged events would compound the scale instead of resetting it.
+            _maxDistance = _baseMaxDistance * size;
+            if (_background != null) _background.localScale = new Vector3(size, size, 1f);
+            if (_knob != null) _knob.localScale = new Vector3(size, size, 1f);
         }
 
         // ==================== EventSystem callbacks ====================
@@ -126,7 +167,7 @@ namespace CapySwarm.UI
             if (_background == null)
                 return _maxDistance;
             Rect rect = _background.rect;
-            return Mathf.Max(rect.width, rect.height) * 0.5f;
+            return Mathf.Max(rect.width, rect.height) * 0.5f * _background.localScale.x;
         }
 
         /// <summary>Dynamic mode hides Background/Knob until the first touch; Fixed/Following stay visible.</summary>

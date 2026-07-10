@@ -38,18 +38,18 @@ namespace CapySwarm.Tests
             yield return null;
         }
 
-        private const string GameScenePath = "Assets/CapySwarm/Content/Scenes/Game.unity";
+        private const string MainMenuScenePath = "Assets/CapySwarm/Content/Scenes/MainMenu.unity";
 
         [UnityTearDown]
         public IEnumerator UnityTearDown()
         {
             // BootstrapLoader.Start() (Assets/CapySwarm/Scripts/Runtime/Game/BootstrapLoader.cs) cascades into
-            // SceneManager.LoadScene("Game", Single) once Bootstrap.unity's real Awake/Start
-            // pipeline runs — disabling it right after load (below) is best-effort, but clean up
-            // both scenes defensively regardless of whether that cascade fired before we got to it,
-            // so no scene state leaks into whatever PlayMode test runs next in this session.
+            // SceneManager.LoadScene("MainMenu", Single) once Bootstrap.unity's real Awake/Start
+            // right after load (below) is best-effort, but clean up both scenes defensively
+            // regardless of whether that cascade fired before we got to it, so no scene state leaks
+            // into whatever PlayMode test runs next in this session.
             yield return UnloadSceneIfLoaded(ScenePath);
-            yield return UnloadSceneIfLoaded(GameScenePath);
+            yield return UnloadSceneIfLoaded(MainMenuScenePath);
 
             // Under real Play Mode, Awake() successfully calls DontDestroyOnLoad, so unloading the
             // scenes above does NOT remove the GlobalState/AudioManager GameObjects (relocated out
@@ -80,7 +80,7 @@ namespace CapySwarm.Tests
             Assert.IsNotNull(load, $"Bootstrap scene must be in Build Settings to load additively: {ScenePath}");
             yield return load;
 
-            // Best-effort: stop BootstrapLoader before its Start() cascades into loading Game.unity
+            // Best-effort: stop BootstrapLoader before its Start() cascades into loading MainMenu.unity
             // (irrelevant to this test, and Single mode would unload other active scenes). TearDown
             // cleans up defensively regardless of whether this wins the race.
             var loader = UnityEngine.Object.FindFirstObjectByType<BootstrapLoader>();

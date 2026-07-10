@@ -17,6 +17,12 @@ namespace CapySwarm.UI
         private Image _fadeOverlay;
         private Image _screenFlash;
         private Canvas _canvas;
+        private bool _isTransitioning;
+
+        /// <summary>True from the moment <see cref="TransitionTo"/> starts until its fade-in
+        /// stray Escape press mid-quit-fade can't re-open the pause menu (Close→Open) while the
+        /// scene is already on its way out.</summary>
+        public bool IsTransitioning => _isTransitioning;
 
         public static SceneTransition EnsureInstance()
         {
@@ -90,6 +96,13 @@ namespace CapySwarm.UI
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = 100;
 
+            // raycasts against a canvas that carries a GraphicRaycaster. Without one, FadeOverlay's
+            // raycastTarget=true (below) was completely inert: EventSystem.RaycastAll never even
+            // considered this canvas, so clicks landing mid-fade passed straight through to whatever
+            // VALUE, never the actual blocking BEHAVIOR, which is how this went unnoticed.
+            if (gameObject.GetComponent<GraphicRaycaster>() == null)
+                gameObject.AddComponent<GraphicRaycaster>();
+
             _fadeOverlay = CreateFullRectOverlay("FadeOverlay", Color.black, blocksInput: true);
             _screenFlash = CreateFullRectOverlay("ScreenFlash", Color.white, blocksInput: false);
         }
@@ -113,6 +126,10 @@ namespace CapySwarm.UI
 
         public void TransitionTo(Action loadScene)
         {
+            if (_isTransitioning)
+                return;
+
+            _isTransitioning = true;
             StartCoroutine(TransitionRoutine(loadScene));
         }
 
@@ -124,10 +141,22 @@ namespace CapySwarm.UI
 
         private IEnumerator TransitionRoutine(Action loadScene)
         {
-            yield return FadeRoutine(_fadeOverlay, 0f, 1f, FadeOutDuration);
-            loadScene?.Invoke();
-            yield return null;
-            yield return FadeRoutine(_fadeOverlay, 1f, 0f, FadeInDuration);
+            try
+            {
+                yield return FadeRoutine(_fadeOverlay, 0f, 1f, FadeOutDuration);
+                loadScene?.Invoke();
+                yield return null;
+                yield return FadeRoutine(_fadeOverlay, 1f, 0f, FadeInDuration);
+            }
+            finally
+            {
+                // Cleared even if loadScene throws (or a scene switch aborts the coroutine some other
+                // way) — `finally` still runs on Unity's own coroutine teardown when a MonoBehaviour's
+                // coroutine host GameObject would otherwise be destroyed, but SceneTransition is
+                // DontDestroyOnLoad specifically so this coroutine survives the scene switch and
+                // finishes normally instead.
+                _isTransitioning = false;
+            }
         }
 
         public Coroutine FadeOut(float duration = FadeOutDuration) =>

@@ -46,6 +46,9 @@ namespace CapySwarm.Editor.Build
         private const string EnemyAnimationCatalogPath = "Assets/CapySwarm/Content/Prefabs/Herd/EnemyAnimationCatalog.asset";
         private const string ShadowSpritePath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
 
+        private const string JoystickBaseSpritePath = "Assets/CapySwarm/Content/Art/UI/Joystick/base.png";
+        private const string JoystickKnobSpritePath = "Assets/CapySwarm/Content/Art/UI/Joystick/knob.png";
+
         private const string FoodPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Food.prefab";
         private const string CoinPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Coin.prefab";
         private const string ShieldPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Shield.prefab";
@@ -270,9 +273,9 @@ namespace CapySwarm.Editor.Build
             areaImage.color = new Color(0f, 0f, 0f, 0f);
 
             var backgroundRt = CreateJoystickVisual(areaGo.transform, "Background",
-                "UI/Skin/Background.psd", 160f, new Color(1f, 1f, 1f, 0.25f));
+                LoadRequired<Sprite>(JoystickBaseSpritePath), 128f);
             var knobRt = CreateJoystickVisual(areaGo.transform, "Knob",
-                "UI/Skin/Knob.psd", 70f, new Color(1f, 1f, 1f, 0.6f));
+                LoadRequired<Sprite>(JoystickKnobSpritePath), 64f);
 
             var joystick = areaGo.AddComponent<VirtualJoystick>();
             var so = new SerializedObject(joystick);
@@ -284,7 +287,7 @@ namespace CapySwarm.Editor.Build
             return joystick;
         }
 
-        private static RectTransform CreateJoystickVisual(Transform parent, string name, string builtinSpritePath, float size, Color color)
+        private static RectTransform CreateJoystickVisual(Transform parent, string name, Sprite sprite, float size)
         {
             var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
@@ -295,9 +298,9 @@ namespace CapySwarm.Editor.Build
             rt.anchoredPosition = Vector2.zero;
 
             var image = go.AddComponent<Image>();
-            image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>(builtinSpritePath);
-            image.type = Image.Type.Sliced;
-            image.color = color;
+            image.sprite = sprite;
+            image.type = Image.Type.Simple;
+            image.color = Color.white;
             image.raycastTarget = false;
 
             return rt;
@@ -310,20 +313,35 @@ namespace CapySwarm.Editor.Build
             StretchFull((RectTransform)rootGo.transform);
 
             RectTransform panel = CreatePanel(rootGo.transform, "Panel", PanelDim);
-            RectTransform box = CreateCenteredBox(panel, "Box", 420f, 320f);
+            // Bumped from the original 320 (Title+Resume+Quit+Status; already a slightly under-sized
+            // fit at 346 needed) to fit the new Settings button — 5 children now need ~432
+            // (60+70+70+70+50 content, 4×16 spacing, 24+24 padding); 460 leaves a small buffer.
+            RectTransform box = CreateCenteredBox(panel, "Box", 420f, 460f);
 
             CreateText(box, "Title", "Paused", 360f, 60f, 40, font, TextAlignmentOptions.Center);
             Button resume = CreateButton(box, "ResumeButton", "Resume", 300f, 70f, font);
+            // scope — see PauseMenu's class doc "SETTINGS" note for the same self-owned settings-panel behavior).
+            Button settings = CreateButton(box, "SettingsButton", "Settings", 300f, 70f, font);
             Button quit = CreateButton(box, "QuitButton", "Quit to Menu", 300f, 70f, font);
             var status = CreateText(box, "QuitStatusText", string.Empty, 360f, 50f, 20, font, TextAlignmentOptions.Center);
+
+            // Loaded here (well after BuildScene's NewScene call above), close to its point of use —
+            // see MainMenuSceneBuilder's identical note on this asset load's ordering.
+            GameObject settingsModalPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                SettingsModalPrefabBuilder.PrefabPath);
+            if (settingsModalPrefab == null)
+                throw new FileNotFoundException(
+                    $"GameSceneBuilder: SettingsModal prefab missing at {SettingsModalPrefabBuilder.PrefabPath} — run SettingsModalPrefabBuilder.BuildAll first.");
 
             var pauseMenu = rootGo.AddComponent<PauseMenu>();
             var so = new SerializedObject(pauseMenu);
             so.FindProperty("_controller").objectReferenceValue = controller;
             so.FindProperty("_panelRoot").objectReferenceValue = panel.gameObject;
             so.FindProperty("_resumeButton").objectReferenceValue = resume;
+            so.FindProperty("_settingsButton").objectReferenceValue = settings;
             so.FindProperty("_quitButton").objectReferenceValue = quit;
             so.FindProperty("_quitStatusText").objectReferenceValue = status;
+            so.FindProperty("_settingsModalPrefab").objectReferenceValue = settingsModalPrefab;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(pauseMenu);
 

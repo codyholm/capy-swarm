@@ -63,6 +63,14 @@ namespace CapySwarm.UI
         public Color ModeInactiveColor = new Color(0.25f, 0.28f, 0.32f, 0.9f);
         public Color BottomNavBg = new Color(0.08f, 0.09f, 0.11f, 0.98f);
 
+        [Header("Ambient Background Gradient (Menu/Shop)")]
+        public Color MenuGradientTop = new Color(0.06f, 0.04f, 0.12f, 1f);
+        public Color MenuGradientBottom = new Color(0.02f, 0.02f, 0.06f, 1f);
+
+        [Header("Ambient Background Gradient (ArenaSelect)")]
+        public Color ArenaSelectGradientTop = new Color(0.04f, 0.06f, 0.12f, 1f);
+        public Color ArenaSelectGradientBottom = new Color(0.02f, 0.03f, 0.06f, 1f);
+
         // ==================== Arena accent pairs (card borders/glow/preview zoom tint) ====================
         [Serializable]
         public struct ArenaAccent
@@ -371,7 +379,47 @@ namespace CapySwarm.UI
             GlowOffset = new Vector2(0f, -8f),
         };
 
-        /// <summary>All 17 named glow presets keyed by their stable style name — used
+        // Live source: SettingsController.cs CreateToggleStyleBox(enabled: false) — the settings
+        // (glowStrength: 1.0f) is BYTE-IDENTICAL to <see cref="Modal"/> above (see that field's own
+        // doc — Modal's live source IS this same method's `enabled: true` branch), so there is no
+        // separate "SettingsToggleOn" field here; StyleFactory.SettingsToggleOn() aliases Modal
+        // directly instead of duplicating these exact values a second time.
+        public GlowStyle SettingsToggleOff = new GlowStyle
+        {
+            Fill = new Color(0.05f, 0.05f, 0.06f, 0.9f),
+            BorderColor = new Color(1f, 1f, 1f, 0.08f),
+            BorderWidth = 2f,
+            CornerRadius = 12f,
+            GlowColor = new Color(0f, 0f, 0f, 0.55f),
+            GlowSize = 10f,
+            GlowOffset = new Vector2(0f, -8f),
+        };
+
+        public GlowStyle SkinButtonEquipped = new GlowStyle
+        {
+            Fill = new Color(0.02f, 0.12f, 0.12f, 0.95f),
+            BorderColor = new Color(0f, 0.83f, 0.83f, 0.9f),
+            BorderWidth = 3f,
+            CornerRadius = 8f,
+            GlowColor = new Color(0f, 0.83f, 0.83f, 0.6f),
+            GlowSize = 10f,
+            GlowOffset = Vector2.zero,
+        };
+
+        // Live source: SkinsShopController.cs ApplyUnaffordableButtonStyle — the action button's own
+        // background when disabled+unaffordable ("BUY {price}", locked and can't afford it).
+        public GlowStyle SkinButtonUnaffordable = new GlowStyle
+        {
+            Fill = new Color(0.16f, 0.16f, 0.16f, 1f),
+            BorderColor = new Color(0.25f, 0.25f, 0.25f, 1f),
+            BorderWidth = 2f,
+            CornerRadius = 8f,
+            GlowColor = Color.clear,
+            GlowSize = 0f,
+            GlowOffset = Vector2.zero,
+        };
+
+        /// <summary>All 20 named glow presets keyed by their stable style name — used
         /// by StyleFactory's string-keyed lookup and by the sign-off capture tool.</summary>
         public IReadOnlyDictionary<string, GlowStyle> AllGlowStyles()
         {
@@ -394,6 +442,9 @@ namespace CapySwarm.UI
                 ["skin_unlocked"] = SkinUnlocked,
                 ["skin_purchasable"] = SkinPurchasable,
                 ["skin_locked"] = SkinLocked,
+                ["settings_toggle_off"] = SettingsToggleOff,
+                ["skin_button_equipped"] = SkinButtonEquipped,
+                ["skin_button_unaffordable"] = SkinButtonUnaffordable,
             };
         }
     }

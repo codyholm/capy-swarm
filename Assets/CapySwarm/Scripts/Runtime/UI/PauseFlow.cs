@@ -7,7 +7,11 @@ namespace CapySwarm.UI
         /// <summary>Transition the pause menu to open (freeze gameplay via <c>Time.timeScale = 0</c>).</summary>
         Open,
         /// <summary>Transition the pause menu to closed (resume gameplay via <c>Time.timeScale = 1</c>).</summary>
-        Close
+        Close,
+        /// <summary>Dismiss the topmost nested overlay (the Settings modal) WITHOUT touching the pause
+        /// must dismiss a modal stacked on top of pause before it is ever allowed to resume gameplay,
+        /// matching standard modal-stacking convention (dismiss the topmost overlay first).</summary>
+        CloseNestedModal
     }
 
     /// <summary>
@@ -30,10 +34,12 @@ namespace CapySwarm.UI
         public static bool CanClose(bool isOpen)
             => isOpen;
 
-        public static PauseToggleAction DecideEscapeToggle(bool isOpen, bool isGameOver, bool escapePressed, bool isChoosingAbility = false)
+        public static PauseToggleAction DecideEscapeToggle(bool isOpen, bool isGameOver, bool escapePressed, bool isChoosingAbility = false, bool isNestedModalOpen = false)
         {
             if (!escapePressed)
                 return PauseToggleAction.None;
+            if (isNestedModalOpen)
+                return PauseToggleAction.CloseNestedModal;
             if (isOpen)
                 return PauseToggleAction.Close;
             if (isGameOver)

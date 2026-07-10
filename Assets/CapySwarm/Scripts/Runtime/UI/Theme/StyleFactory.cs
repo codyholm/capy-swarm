@@ -23,6 +23,15 @@ namespace CapySwarm.UI
         public static GlowStyle BtnSecondary() => Palette.BtnSecondary;
         public static GlowStyle Modal() => Palette.Modal;
 
+        /// <summary>Settings toggle chip, "on" state — aliases <see cref="Modal"/> directly rather
+        /// than a duplicate field: SettingsController.cs's own CreateToggleStyleBox(enabled: true) is
+        /// byte-identical to the Modal preset's live source (see ThemePalette.Modal's doc).</summary>
+        public static GlowStyle SettingsToggleOn() => Palette.Modal;
+
+        /// <summary>Settings toggle chip, "off" state — SettingsController.cs
+        /// CreateToggleStyleBox(enabled: false).</summary>
+        public static GlowStyle SettingsToggleOff() => Palette.SettingsToggleOff;
+
         /// <summary>Button style for a given interaction state (normal/hover/pressed/disabled) —
         /// the gold arcade CTA family, mapping 04 §3.</summary>
         public static GlowStyle ButtonStyle(ButtonVisualState state)
@@ -79,6 +88,16 @@ namespace CapySwarm.UI
                 case SkinVisualState.Unlocked: return Palette.SkinUnlocked;
                 case SkinVisualState.Purchasable: return Palette.SkinPurchasable;
                 default: return Palette.SkinLocked;
+            }
+        }
+
+        public static GlowStyle SkinButtonStyle(SkinVisualState state)
+        {
+            switch (state)
+            {
+                case SkinVisualState.Equipped: return Palette.SkinButtonEquipped;
+                case SkinVisualState.Locked: return Palette.SkinButtonUnaffordable;
+                default: return Palette.BtnNormal; // Unlocked (EQUIP) and Purchasable (BUY) both active, gold CTA.
             }
         }
     }

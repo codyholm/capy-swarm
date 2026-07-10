@@ -3,6 +3,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using CapySwarm.Game;
+using CapySwarm.Services;
 using CapySwarm.Types;
 
 namespace CapySwarm.UI
@@ -231,15 +232,30 @@ namespace CapySwarm.UI
                 _controller?.RestartRound();
         }
 
-        private void OnChangeArenaPressed() => RequestSceneChange("Change Arena");
+        /// Arena is real navigation — routed through <see cref="SceneTransition"/>'s fade (Decision
+        /// Log: "fades wired EVERYWHERE"), not a raw <c>SceneManager.LoadScene</c>, the identical
+        /// pattern <see cref="OnHomePressed"/> already established and
+        /// <c>MainMenuController.OnTapToStart</c> got in the same wave.</summary>
+        private void OnChangeArenaPressed()
+        {
+            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            SceneTransition.EnsureInstance().TransitionTo(SceneNames.ArenaSelect);
+        }
 
-        private void OnHomePressed() => RequestSceneChange("Home");
+        /// through <see cref="SceneTransition"/>'s fade (Decision Log: "fades wired EVERYWHERE"),
+        /// not a raw <c>SceneManager.LoadScene</c>. Shop still stubs below (SkinsShop isn't built
+        /// yet).</summary>
+        private void OnHomePressed()
+        {
+            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            SceneTransition.EnsureInstance().TransitionTo(SceneNames.MainMenu);
+        }
 
         private void OnShopPressed() => RequestSceneChange("Shop");
 
         /// <summary>
-        /// per the plan; the scene-load call itself is a stub until those scenes exist, matching
-        /// PauseMenu/the retired Quit button's log + status-text convention.
+        /// per the plan; the scene-load call itself is a stub until that scene exists, matching
+        /// PauseMenu's Quit stub convention.
         /// </summary>
         private void RequestSceneChange(string destinationName)
         {
