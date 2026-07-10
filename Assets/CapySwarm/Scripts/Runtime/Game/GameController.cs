@@ -48,6 +48,18 @@ namespace CapySwarm.Game
         [Header("UI (earlier scenario)")]
         [SerializeField] private InGameOnboardingOverlay _onboardingOverlay;
 
+        [Header("Arena Fill Background (earlier task #19)")]
+        [Tooltip("The shared 1-native-px solid-white sprite (ArenaSharedAssets.SolidWhitePath) -- " +
+                 "reused for the runtime fill layer, exactly like every arena's own baked Background.")]
+        [SerializeField] private Sprite _solidWhiteSprite;
+        [Tooltip("Mall's tiled floor texture (mall_floor_tile.png) for the procedural Mall background.")]
+        [SerializeField] private Sprite _mallFloorTileSprite;
+        [Tooltip("Backrooms' tiled carpet texture (backrooms_carpet.png) for the procedural Backrooms " +
+                 "background.")]
+        [SerializeField] private Sprite _backroomsCarpetSprite;
+
+        private ArenaFillBackground _arenaFillBackground;
+
         // --- orchestrators (pinned order) ---
         private readonly InputOrchestrator _input = new InputOrchestrator();
         private readonly HudOrchestrator _hud = new HudOrchestrator();
@@ -224,6 +236,7 @@ namespace CapySwarm.Game
 
             // --- round state (merge geometry + base tuning → CreateRoundState) ---
             _ctx.State = _roundFlow.BuildRoundState(loaded, arenaId, mode);
+            EnsureArenaFillBackground(arenaId, boundsUnits, loaded.Instance);
             _ctx.ArenaBotSpeedMultiplier = _ctx.State.ArenaConfig.Tuning?.BotSpeedMultiplier ?? 1f;
             _ctx.UsePhysicsObstacles = loaded.Obstacles.Count > 0;
             _ctx.ObstacleRects = SpawnHelper.GetObstacleRects(_ctx.State.ArenaConfig);
@@ -297,6 +310,93 @@ namespace CapySwarm.Game
             CapySkin defaultSkin = Skins.GetSkin("default");
             CharacterAnimationSet followerSet = _artCatalog.GetCharacterAnimationSet(defaultSkin.SpriteFramesPath);
             _playerHerd.ApplyAnimationSets(heroSet, followerSet);
+        }
+
+        private void EnsureArenaFillBackground(ArenaId arenaId, Rect boundsUnits, GameObject arenaInstance)
+        {
+            if (_arenaFillBackground != null)
+            {
+                DestroyImmediate(_arenaFillBackground.gameObject);
+                _arenaFillBackground = null;
+            }
+
+            if (_worldMount == null || _solidWhiteSprite == null || _ctx?.State?.ArenaConfig == null)
+                return;
+
+            var backgroundChild = arenaInstance != null ? arenaInstance.transform.Find("Background") : null;
+            var backgroundSr = backgroundChild != null ? backgroundChild.GetComponent<SpriteRenderer>() : null;
+            if (backgroundSr != null)
+                backgroundSr.enabled = false;
+
+            var go = new GameObject("ArenaFillBackground");
+            go.transform.SetParent(_worldMount, false);
+            go.transform.SetSiblingIndex(0);
+            _arenaFillBackground = go.AddComponent<ArenaFillBackground>();
+            _arenaFillBackground.Initialize(boundsUnits, _solidWhiteSprite);
+
+            Color ownColor = _ctx.State.ArenaConfig.BackgroundColor;
+
+            switch (arenaId)
+            {
+                case ArenaId.Mall:
+                    if (_mallFloorTileSprite != null)
+                    {
+                        _arenaFillBackground.ConfigureTiled(
+                            new Color(0.06f, 0.18f, 0.20f, 1f),
+                            _mallFloorTileSprite, Vector2.one, new Color(1f, 1f, 1f, 0.78f));
+                        _arenaFillBackground.SetGrid(true, cellSizePx: 128f, lineWidthPx: 2f, majorEvery: 4);
+                    }
+                    else
+                    {
+                        _arenaFillBackground.Configure(ownColor);
+                    }
+                    break;
+
+                case ArenaId.Ohio:
+                    _arenaFillBackground.Configure(new Color(0.76f, 0.77f, 0.79f, 1f)); // sidewalk override.
+                    _arenaFillBackground.SetGrid(true, cellSizePx: 128f, lineWidthPx: 1f, majorEvery: 4);
+                    _arenaFillBackground.SetRoadGrid(true, blockSizePx: 960f, roadWidthPx: 300f,
+                        roadColor: new Color(0.40f, 0.40f, 0.46f, 1f),
+                        laneColor: new Color(1f, 1f, 1f, 0.35f),
+                        centerLaneColor: new Color(1f, 0.86f, 0.20f, 0.45f),
+                        crosswalkColor: new Color(1f, 1f, 1f, 0.55f));
+                    break;
+
+                case ArenaId.PoolParty:
+                    _arenaFillBackground.Configure(ownColor);
+                    _arenaFillBackground.SetGrid(true, cellSizePx: 128f, lineWidthPx: 2f, majorEvery: 4);
+                    break;
+
+                case ArenaId.Backrooms:
+                    if (_backroomsCarpetSprite != null)
+                    {
+                        _arenaFillBackground.ConfigureTiled(ownColor, _backroomsCarpetSprite, Vector2.one,
+                            new Color(1f, 1f, 1f, 0.60f));
+                    }
+                    else
+                    {
+                        _arenaFillBackground.Configure(ownColor);
+                    }
+                    _arenaFillBackground.SetGrid(true, cellSizePx: 128f, lineWidthPx: 1f, majorEvery: 4);
+                    break;
+
+                case ArenaId.NightMarket:
+                    _arenaFillBackground.Configure(ownColor);
+                    _arenaFillBackground.SetGrid(true, cellSizePx: 128f, lineWidthPx: 1f, majorEvery: 4);
+                    break;
+
+                case ArenaId.VolcanoValley:
+                    _arenaFillBackground.Configure(ownColor);
+                    var lavaMinor = new Color(1f, 0.4f, 0f, 0.12f);
+                    var lavaMajor = new Color(1f, 0.4f, 0f, 0.22f);
+                    _arenaFillBackground.SetGrid(true, cellSizePx: 128f, lineWidthPx: 2f, majorEvery: 4,
+                        minorColorOverride: lavaMinor, majorColorOverride: lavaMajor);
+                    break;
+
+                default:
+                    _arenaFillBackground.Configure(ownColor);
+                    break;
+            }
         }
 
         private void ShowInGameOnboardingIfNeeded()

@@ -773,6 +773,15 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_abilityOverlay").objectReferenceValue = abilityOverlay;
             so.FindProperty("_demoLabPanel").objectReferenceValue = demoLabPanel;
             so.FindProperty("_onboardingOverlay").objectReferenceValue = onboardingOverlay;
+            // rule as _arenaRegistry/_artCatalog above). mallFloorTile/backroomsCarpet are OPTIONAL --
+            // EnsureArenaFillBackground falls back to a flat Configure(ownColor) if either is missing,
+            // so a null LoadAssetAtPath here is a degraded-but-safe result, not a build failure.
+            so.FindProperty("_solidWhiteSprite").objectReferenceValue =
+                LoadRequired<Sprite>(ArenaSharedAssets.SolidWhitePath);
+            so.FindProperty("_mallFloorTileSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/Arenas/Mall/Textures/mall_floor_tile.png");
+            so.FindProperty("_backroomsCarpetSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/Arenas/Backrooms/Textures/backrooms_carpet.png");
             so.ApplyModifiedPropertiesWithoutUndo();
 
             // SetDirty is REQUIRED here: without it the ScriptableObject-asset reference

@@ -18,6 +18,22 @@ namespace CapySwarm.Validation
             @"Resources\s*\.\s*Load\s*(?:<[^>]+>)?\s*\(\s*""([^""]*)""",
             RegexOptions.Compiled);
 
+        // ThemePalette.Load() writes it this way (Resources.Load<ThemePalette>(ResourcePath)), which
+        // the quoted-literal-only regex above silently never matched, undercounting `scanned` and
+        // missing a real check on our own highest-traffic Resources.Load call site.
+        private static readonly Regex ResourcesLoadIdentifierRegex = new Regex(
+            @"Resources\s*\.\s*Load\s*(?:<[^>]+>)?\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)",
+            RegexOptions.Compiled);
+
+        // Resolves a `private/public/internal const string Name = "value";` declaration textually
+        // within the SAME file. Deliberately not a real C# semantic resolver (no cross-file constant
+        // lookup, no expression evaluation) — good enough for the "ResourcePath is a const in the same
+        // class that calls Resources.Load" pattern this codebase actually uses; anything more exotic
+        // is silently skipped rather than guessed at.
+        private static readonly Regex ConstStringDeclRegex = new Regex(
+            @"const\s+string\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*""([^""]*)""",
+            RegexOptions.Compiled);
+
         /// <summary>Entry point for -executeMethod. Exits the editor process.</summary>
         public static void Run()
         {
@@ -64,6 +80,22 @@ namespace CapySwarm.Validation
                             missing.Add($"{path}  (in {file})");
                         }
                     }
+
+                    // Bare-identifier form: resolve against same-file `const string Name = "...";`.
+                    Dictionary<string, string> constStrings = null;
+                    foreach (Match m in ResourcesLoadIdentifierRegex.Matches(source))
+                    {
+                        constStrings ??= BuildConstStringMap(source);
+                        string identifier = m.Groups[1].Value;
+                        if (!constStrings.TryGetValue(identifier, out string path))
+                            continue; // not a same-file const string — outside this lightweight resolver's scope, skip.
+
+                        scanned++;
+                        if (Resources.Load<UnityEngine.Object>(path) == null)
+                        {
+                            missing.Add($"{path}  (const {identifier}, in {file})");
+                        }
+                    }
                 }
             }
 
@@ -99,6 +131,18 @@ namespace CapySwarm.Validation
             Debug.Log(summary);
 
             return (missing.Count == 0 && forbidden.Count == 0) ? 0 : 1;
+        }
+
+        /// <summary>Maps every `const string Name = "value";` declaration found in a file's source to
+        /// its literal value — see <see cref="ConstStringDeclRegex"/>'s doc for the resolver's scope.</summary>
+        private static Dictionary<string, string> BuildConstStringMap(string source)
+        {
+            var map = new Dictionary<string, string>();
+            foreach (Match m in ConstStringDeclRegex.Matches(source))
+            {
+                map[m.Groups[1].Value] = m.Groups[2].Value;
+            }
+            return map;
         }
 
         /// <summary>

@@ -17,7 +17,10 @@ namespace CapySwarm.Editor.Build
         // --- asset paths ------------------------------------------------------------------------
         private const string RpgDir = "Assets/CapySwarm/Content/Art/Arenas/Mall/Mall_Props/Textures/rpg";
         private const string FloorPath = "Assets/CapySwarm/Content/Art/Arenas/Mall/Textures/mall_floor_tile.png";
-        private const string ShadowPath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
+        // Shadow path + bake logic hoisted to ArenaSharedAssets (arena test-teeth retrofit, before
+        // PoolParty) -- was duplicated in this class, OhioArenaPrefabBuilder, and
+        // NightMarketArenaPrefabBuilder.
+        private const string ShadowPath = ArenaSharedAssets.ShadowPath;
 
         private const string PropPrefabDir = "Assets/CapySwarm/Content/Prefabs/Arenas/Mall/Props";
         private const string MallPrefabPath = "Assets/CapySwarm/Content/Prefabs/Arenas/Mall.prefab";
@@ -177,7 +180,7 @@ namespace CapySwarm.Editor.Build
             EnsureFolder("Assets/CapySwarm/Content/Prefabs/Arenas");
 
             ForceReimportArenaArt();
-            EnsureShadowSprite();
+            ArenaSharedAssets.EnsureShadowSprite();
             AssetDatabase.Refresh();
 
             var propPrefabs = new Dictionary<string, GameObject>();
@@ -213,7 +216,10 @@ namespace CapySwarm.Editor.Build
                 var shadowSr = shadowGo.AddComponent<SpriteRenderer>();
                 shadowSr.sprite = LoadSprite(ShadowPath);
                 shadowSr.color = new Color(0f, 0f, 0f, type.ShadowAlpha);
-                shadowSr.sortingOrder = -1;
+                // -2 (not -1): matches PickupAssetBuilder's ShadowSortingOrder convention, reserving
+                // -1 for a Glow child when a future Mall prop ever needs one (arena test-teeth
+                // retrofit -- NightMarket's Shadow/Glow both sat at -1, an undefined tie).
+                shadowSr.sortingOrder = -2;
 
                 // Obstacle: CircleCollider2D on the (scale-1) root + ArenaObstacle metadata.
                 if (type.IsObstacle)
@@ -309,6 +315,9 @@ namespace CapySwarm.Editor.Build
             marker.transform.localPosition = AuthoredPositionToUnity(authoredPosition);
         }
 
+        // Upserts the Mall entry WITHOUT touching any other arena's registration (decision
+        // to do — that wiped every OTHER arena's registry entry whenever Mall's builder ran after
+        // OhioArenaPrefabBuilder.UpsertRegistry / NightMarketArenaPrefabBuilder.UpsertRegistry exactly).
         private static void BuildRegistry(GameObject mallPrefab)
         {
             var registry = AssetDatabase.LoadAssetAtPath<ArenaRegistry>(RegistryPath);
@@ -320,11 +329,26 @@ namespace CapySwarm.Editor.Build
 
             var so = new SerializedObject(registry);
             var arenas = so.FindProperty("_arenas");
-            arenas.ClearArray();
-            arenas.arraySize = 1;
-            var entry = arenas.GetArrayElementAtIndex(0);
+
+            int existingIndex = -1;
+            for (int i = 0; i < arenas.arraySize; i++)
+            {
+                var candidate = arenas.GetArrayElementAtIndex(i);
+                if (candidate.FindPropertyRelative("Id").enumValueIndex == (int)ArenaId.Mall)
+                {
+                    existingIndex = i;
+                    break;
+                }
+            }
+
+            int index = existingIndex >= 0 ? existingIndex : arenas.arraySize;
+            if (existingIndex < 0)
+                arenas.arraySize++;
+
+            var entry = arenas.GetArrayElementAtIndex(index);
             entry.FindPropertyRelative("Id").enumValueIndex = (int)ArenaId.Mall;
             entry.FindPropertyRelative("Prefab").objectReferenceValue = mallPrefab;
+
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(registry);
         }
@@ -334,13 +358,10 @@ namespace CapySwarm.Editor.Build
         // ======================================================================================
 
         private static Vector3 AuthoredPositionToUnity(Vector2 authoredPosition)
-            => new Vector3(
-                (authoredPosition.x - authoredCenter.x) / PPU,
-                -(authoredPosition.y - authoredCenter.y) / PPU,
-                0f);
+            => AuthoredCoordinateConverter.PosToUnity(authoredPosition, authoredCenter, PPU);
 
         private static Vector3 PixelOffsetToWorld(Vector2 offsetPx)
-            => new Vector3(offsetPx.x / PPU, -offsetPx.y / PPU, 0f);
+            => AuthoredCoordinateConverter.OffsetToUnity(offsetPx, PPU);
 
         private static Sprite LoadSprite(string path)
         {
@@ -371,37 +392,6 @@ namespace CapySwarm.Editor.Build
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
             }
-        }
-
-        // Bakes the shared soft-ellipse prop shadow once (mapping 05 §2 recommends baking over
-        private static void EnsureShadowSprite()
-        {
-            if (AssetDatabase.LoadAssetAtPath<Sprite>(ShadowPath) != null)
-                return;
-
-            EnsureFolder("Assets/CapySwarm/Content/Art/Arenas/Shared");
-
-            const int w = 64, h = 32;
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
-            var pixels = new Color[w * h];
-            for (int y = 0; y < h; y++)
-            {
-                for (int x = 0; x < w; x++)
-                {
-                    float nx = ((x + 0.5f) / w) * 2f - 1f;
-                    float ny = ((y + 0.5f) / h) * 2f - 1f;
-                    float d = Mathf.Sqrt(nx * nx + ny * ny);
-                    float a = Mathf.Clamp01(1f - d);
-                    a = a * a; // soft falloff
-                    pixels[y * w + x] = new Color(0f, 0f, 0f, a);
-                }
-            }
-            tex.SetPixels(pixels);
-            tex.Apply();
-
-            File.WriteAllBytes(Path.GetFullPath(ShadowPath), tex.EncodeToPNG());
-            UnityEngine.Object.DestroyImmediate(tex);
-            AssetDatabase.ImportAsset(ShadowPath, ImportAssetOptions.ForceUpdate);
         }
 
         private static void EnsureFolder(string folder)

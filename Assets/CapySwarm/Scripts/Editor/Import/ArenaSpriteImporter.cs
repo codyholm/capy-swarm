@@ -36,10 +36,12 @@ namespace CapySwarm.Editor.Import
             ApplyAstcOverride(importer, "Android");
         }
 
-        // The mall/ohio floor tiles are drawn as a Tiled SpriteRenderer sized to arena bounds, so
-        // their texture must repeat seamlessly. Props are discrete and clamp.
         private static bool IsTilingFloor(string path)
-            => path.IndexOf("floor_tile", System.StringComparison.OrdinalIgnoreCase) >= 0;
+        {
+            string fileName = System.IO.Path.GetFileName(path);
+            return fileName.IndexOf("floor_tile", System.StringComparison.OrdinalIgnoreCase) >= 0
+                   || fileName.IndexOf("roadTexture", System.StringComparison.OrdinalIgnoreCase) >= 0;
+        }
 
         private static void ApplyAstcOverride(TextureImporter importer, string platform)
         {

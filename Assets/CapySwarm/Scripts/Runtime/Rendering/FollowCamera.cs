@@ -64,9 +64,9 @@ namespace CapySwarm.Rendering
             if (_camera == null)
                 return;
 
-            float minDim = Mathf.Max(1f, Mathf.Min(Screen.width, Screen.height));
-            float zoom = Mathf.Clamp(minDim / 1080f, 0.90f, 1.35f);
-            _camera.orthographicSize = _referenceOrthographicSize / zoom;
+            ResponsiveZoomResult result = ResponsiveZoomMath.Compute(Screen.width, Screen.height);
+            float visibleHeightFactor = result.VisibleHeight / ResponsiveZoomMath.DesignHeight;
+            _camera.orthographicSize = _referenceOrthographicSize * visibleHeightFactor / result.Zoom;
         }
     }
 }

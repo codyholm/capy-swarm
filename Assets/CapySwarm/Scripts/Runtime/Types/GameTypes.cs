@@ -68,7 +68,40 @@ namespace CapySwarm.Types
         Fountain,
         Car,
         Pothole,
-        Cone
+        Cone,
+        Barrier,
+        Dumpster,
+        Gate,
+        Stall,
+        Cart,
+        CookingStation,
+        Crate,
+        Barrel,
+        // TikiBar/Lounger(+Alt)/Umbrella/FlamingoFloat+DuckFloat/BeachBall*/PoolLadder/DivingBoard/
+        // Cooler obstacle props.
+        TikiBar,
+        Lounger,
+        Umbrella,
+        Float,
+        BeachBall,
+        Ladder,
+        DivingBoard,
+        Cooler,
+        Volcano,
+        LavaPool,
+        LavaRiver,
+        Rock,
+        DeadTree,
+        Desk,
+        OfficeChair,
+        FilingCabinet,
+        Monitor,
+        PaperStack,
+        DeskLamp,
+        BoxPile,
+        Table,
+        VendingMachine,
+        WaterCooler
     }
 
     /// <summary>
