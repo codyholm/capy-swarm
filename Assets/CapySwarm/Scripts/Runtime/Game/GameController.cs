@@ -60,9 +60,22 @@ namespace CapySwarm.Game
 
         private ArenaFillBackground _arenaFillBackground;
 
+        [Header("Defeat Burst (earlier task 'DefeatBurst')")]
+        [Tooltip("Pooled one-shot particle burst played at a bot's LeaderPosition on defeat (battle or " +
+                 "ability-caused) -- shared behavior: GameController.Collisions.cs's SpawnDefeatBurst. " +
+                 "Optional: if unassigned, SpawnDefeatBurst below no-ops and no burst plays (same " +
+                 "silent-degrade convention as _solidWhiteSprite's arena-fill-background layer).")]
+        [SerializeField] private GameObject _defeatBurstPrefab;
+
+        // Not scene-serialized -- created/reset purely in code every round (AbilitiesOrchestrator.BuildFor's
+        // exact _effectPool/_effectsContainer pattern), keyed by the one _defeatBurstPrefab above.
+        private readonly AbilityEffectPool _defeatBurstPool = new AbilityEffectPool();
+        private Transform _defeatBurstContainer;
+
         // --- orchestrators (pinned order) ---
         private readonly InputOrchestrator _input = new InputOrchestrator();
         private readonly HudOrchestrator _hud = new HudOrchestrator();
+        private readonly RunGoalsOrchestrator _runGoals = new RunGoalsOrchestrator();
         private readonly BotAIOrchestrator _botAI = new BotAIOrchestrator();
         private readonly RoundFlowOrchestrator _roundFlow = new RoundFlowOrchestrator();
         private readonly SpawningOrchestrator _spawning = new SpawningOrchestrator();
@@ -74,13 +87,26 @@ namespace CapySwarm.Game
         // GameController.Demo.cs:473-481 `_demoCaptureController = new DemoCaptureController(); ...`).
         private DemoCaptureController _demoCapture;
 
+        // InitializeDemoAbilityCastCapture (mirrors DemoAbilityAutomationOrchestrator.Initialize's own
+        // once-per-round parse of its sibling demo flags rather than re-parsing on every cast).
+        private AbilityId? _demoCaptureOnAbility;
+
         private GameContext _ctx;
         private bool _paused;
 
         public GameContext Context => _ctx;
         public HudState Hud => _hud.Latest;
+        // Named to match RunGoalsOrchestrator.ActiveGoals (not "RunGoals" -- that's the static engine
+        // class in this same namespace; a same-named property would shadow it for any future code
+        // written inside this class).
+        public IReadOnlyList<RunGoal> ActiveGoals => _runGoals.ActiveGoals;
         public InputOrchestrator Input => _input;
         public HerdView PlayerHerd => _playerHerd;
+
+        /// EditMode/PlayMode tests observe --demo_capture_on_ability wiring via
+        /// DemoCaptureController's own internal CaptureIndex/PeriodicCaptureCount counters, without
+        /// widening DemoCaptureController's internals to public.</summary>
+        internal DemoCaptureController DemoCapture => _demoCapture;
 
         /// <summary>The battle-ability choice orchestrator (roll/apply/reroll/telemetry) — exposed for
         /// <see cref="RequestAbilityReroll"/> below rather than reading this directly) and PlayMode
@@ -144,7 +170,7 @@ namespace CapySwarm.Game
             if (_playerHerd != null)
                 _playerHerd.ObstacleBumped -= OnPlayerObstacleBumped;
 
-            AudioManager.Instance?.StopBackgroundMusic();
+            if (AudioManager.Instance != null) AudioManager.Instance.StopBackgroundMusic();
         }
 
         // ==================== the pinned frame loop ====================
@@ -175,6 +201,7 @@ namespace CapySwarm.Game
             _input.Tick(_ctx, dt);                      // 1  input
             _ctx.State.ElapsedTime += dt;               // 2  elapsed time
             _hud.Tick(_ctx);                            // 3  HUD projection
+            _runGoals.Tick(_ctx);
             _botAI.UpdateBotAI(_ctx);                   // 4  bot AI
             _botAI.ProcessPendingBotRespawns(_ctx);     // 5  pending respawns
             _roundFlow.CheckGameConditions(_ctx);       // 6  win/loss
@@ -281,17 +308,31 @@ namespace CapySwarm.Game
             _abilities.BuildFor(_ctx, _collisions);
             _collisions.EndRound = _roundFlow.EndRound;
 
+            // abilities above -- see RunGoalsOrchestrator's own mode guard (Endless only).
+            _runGoals.SelectFor(_ctx);
+
+            _defeatBurstPool.ResetForNewRound();
+            if (_defeatBurstContainer != null)
+                DestroyImmediate(_defeatBurstContainer.gameObject);
+            _defeatBurstContainer = new GameObject("DefeatBursts").transform;
+            if (_worldMount != null)
+                _defeatBurstContainer.SetParent(_worldMount, false);
+            _defeatBurstPool.SetContainer(_defeatBurstContainer);
+            _collisions.BotDefeated = SpawnDefeatBurst;
+
             // --- initial food burst ---
             _spawning.SpawnInitialFood(_ctx);
 
+            SpawnDemoFlaggedEnemies();
             BootstrapDemoAbilityAutomation();
             InitializeDemoCapture();
+            InitializeDemoAbilityCastCapture();
 
             // --- camera ---
             if (_camera != null)
                 _camera.SetTarget(_playerHerd.HeroTransform);
 
-            AudioManager.Instance?.PlayBackgroundMusic();
+            if (AudioManager.Instance != null) AudioManager.Instance.PlayBackgroundMusic();
 
             ShowInGameOnboardingIfNeeded();
         }
@@ -399,6 +440,30 @@ namespace CapySwarm.Game
             }
         }
 
+        private const float DefeatBurstMaxLifetimeSeconds = 0.4f;
+
+        private void SpawnDefeatBurst(Vector2 positionPx)
+        {
+            if (_defeatBurstPrefab == null || _ctx?.State == null)
+                return;
+
+            Vector3 positionUnits = (Vector3)CoordinateMap.PxToUnits(positionPx, _ctx.BoundsUnits, ViewScale.PixelsPerUnit);
+            GameObject instance = _defeatBurstPool.Acquire(_defeatBurstPrefab, positionUnits, Quaternion.identity);
+
+            var lifetime = instance.GetComponent<AbilityEffectLifetime>();
+            if (lifetime != null)
+                lifetime.Begin(_defeatBurstPool, DefeatBurstMaxLifetimeSeconds);
+
+            var particles = instance.GetComponent<ParticleSystem>();
+            if (particles != null)
+            {
+                // Clear+Play (not just Play): a pooled instance may carry residual particles from a
+                // previous rental if it was ever released early -- guarantees a clean burst every time.
+                particles.Clear(true);
+                particles.Play(true);
+            }
+        }
+
         private void ShowInGameOnboardingIfNeeded()
         {
             if (_onboardingOverlay == null) return;
@@ -408,7 +473,42 @@ namespace CapySwarm.Game
                 return;
 
             _onboardingOverlay.Show();
-            GlobalState.Instance?.MarkInGameOnboardingSeen();
+            if (GlobalState.Instance != null) GlobalState.Instance.MarkInGameOnboardingSeen();
+        }
+
+        private void SpawnDemoFlaggedEnemies()
+        {
+            if (!_ctx.DemoModeEnabled)
+                return;
+            if (_ctx.BotManager == null || _ctx.State?.ArenaConfig == null || _playerHerd == null)
+                return;
+
+            Vector2 playerPosition = _playerHerd.LeaderPosition;
+
+            if (DemoMode.SpawnAllEnemies())
+                _ctx.BotManager.SpawnEnemyRoster(_ctx.State, playerPosition, _ctx.ArenaBotSpeedMultiplier);
+
+            string enemyRaw = DemoMode.GetSpawnEnemyRaw();
+            if (string.IsNullOrWhiteSpace(enemyRaw))
+                return;
+
+            if (!DemoMode.TryParseEnemyType(enemyRaw, out EnemyType enemyType))
+            {
+                string message = $"Unknown enemy '{enemyRaw}'.";
+                DemoReport.AddFailure("invalid_demo_spawn_enemy", message, _ctx.DemoFrameCount);
+                Debug.LogError($"[DemoMode] {message} Skipping selected enemy spawn.");
+                return;
+            }
+
+            string countRaw = DemoMode.GetSpawnEnemyCountRaw();
+            if (!DemoMode.TryParseEnemySpawnCount(countRaw, out int count, out string error))
+            {
+                DemoReport.AddFailure("invalid_demo_spawn_enemy_count", error, _ctx.DemoFrameCount);
+                Debug.LogError($"[DemoMode] Invalid --demo_spawn_enemy_count value: {error} Skipping selected enemy spawn.");
+                return;
+            }
+
+            _ctx.BotManager.SpawnEnemyType(_ctx.State, playerPosition, _ctx.ArenaBotSpeedMultiplier, enemyType, count);
         }
 
         private void BootstrapDemoAbilityAutomation()
@@ -435,6 +535,38 @@ namespace CapySwarm.Game
             _demoCapture = new DemoCaptureController();
             _demoCapture.Initialize(captureDir, DemoMode.GetCaptureEveryFrames(), DemoMode.GetCaptureCount());
             _demoCapture.AttachContext(gameObject, GetCaptureMetadata);
+        }
+
+        /// <c>--demo_capture_on_ability</c> to <see cref="DemoCaptureController.CaptureNow"/> via
+        /// <see cref="GameContext.OnAbilityCast"/>. Parses the flag once per round — same pattern as
+        /// <see cref="DemoAbilityAutomationOrchestrator.Initialize"/> parsing its own sibling demo flags
+        /// once rather than on every tick/cast. Registers the handler unconditionally (cheap no-op
+        /// outside --demo, since both <see cref="_demoCaptureOnAbility"/> and <see cref="_demoCapture"/>
+        /// stay null there), matching how CapyTestLog/DemoReport gate themselves internally instead of
+        /// at the call site.</summary>
+        private void InitializeDemoAbilityCastCapture()
+        {
+            _demoCaptureOnAbility = null;
+            if (_ctx.DemoModeEnabled)
+            {
+                string raw = DemoMode.GetCaptureOnAbilityRaw();
+                if (!string.IsNullOrWhiteSpace(raw) && DemoMode.TryParseAbilityId(raw, out AbilityId abilityId))
+                    _demoCaptureOnAbility = abilityId;
+            }
+
+            _ctx.OnAbilityCast = HandleDemoAbilityCastCapture;
+        }
+
+        /// <summary>Event-triggered capture: fires <see cref="DemoCaptureController.CaptureNow"/> the
+        /// moment the ability named by <c>--demo_capture_on_ability</c> actually casts. Deliberately does
+        /// NOT consume the periodic --demo_capture_every/--demo_capture_count budget (CaptureNow's own
+        /// periodic sweep are independent.</summary>
+        private void HandleDemoAbilityCastCapture(AbilityId id, int tier, int count)
+        {
+            if (_demoCapture == null || _demoCaptureOnAbility != id)
+                return;
+
+            _demoCapture.CaptureNow(_camera != null ? _camera.Camera : null);
         }
 
         private DemoCaptureController.CaptureMetadata GetCaptureMetadata()

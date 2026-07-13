@@ -20,9 +20,9 @@ namespace CapySwarm.Game
                     {
                         new AbilityTierDefinition { Tier = 1, Summary = "Throw 1 snack", CooldownSeconds = 4.5f, Damage = 1f, ProjectileCount = 1, ProjectileSpeed = 360f },
                         new AbilityTierDefinition { Tier = 2, Summary = "Faster throws", CooldownSeconds = 4.0f, Damage = 1f, ProjectileCount = 1, ProjectileSpeed = 360f },
-                        new AbilityTierDefinition { Tier = 3, Summary = "Throw 2 snacks", CooldownSeconds = 4.0f, Damage = 1f, ProjectileCount = 2, ProjectileSpeed = 360f },
-                        new AbilityTierDefinition { Tier = 4, Summary = "Harder hits", CooldownSeconds = 4.0f, Damage = 2f, ProjectileCount = 2, ProjectileSpeed = 360f },
-                        new AbilityTierDefinition { Tier = 5, Summary = "Throw 3 snacks", CooldownSeconds = 4.0f, Damage = 2f, ProjectileCount = 3, ProjectileSpeed = 360f, MaxActiveEffects = 3 },
+                        new AbilityTierDefinition { Tier = 3, Summary = "Throw 2 snacks", StageName = "Snack Volley", CooldownSeconds = 4.0f, Damage = 1f, ProjectileCount = 2, ProjectileSpeed = 360f },
+                        new AbilityTierDefinition { Tier = 4, Summary = "Harder hits", StageName = "Snack Volley", CooldownSeconds = 4.0f, Damage = 2f, ProjectileCount = 2, ProjectileSpeed = 360f },
+                        new AbilityTierDefinition { Tier = 5, Summary = "Throw 3 snacks", StageName = "Buffet Barrage", CooldownSeconds = 4.0f, Damage = 2f, ProjectileCount = 3, ProjectileSpeed = 360f, MaxActiveEffects = 3 },
                     },
                 },
                 [AbilityId.MudPuddle] = new()
@@ -37,9 +37,9 @@ namespace CapySwarm.Game
                     {
                         new AbilityTierDefinition { Tier = 1, Summary = "Drop damaging mud", CooldownSeconds = 10f, Radius = 72f, DurationSeconds = 4f, TickSeconds = 1.25f, Damage = 1f, MaxActiveEffects = 2 },
                         new AbilityTierDefinition { Tier = 2, Summary = "Larger puddle", CooldownSeconds = 10f, Radius = 88f, DurationSeconds = 4f, TickSeconds = 1.25f, Damage = 1f, MaxActiveEffects = 2 },
-                        new AbilityTierDefinition { Tier = 3, Summary = "Lasts longer", CooldownSeconds = 10f, Radius = 88f, DurationSeconds = 5f, TickSeconds = 1.25f, Damage = 1f, MaxActiveEffects = 2 },
-                        new AbilityTierDefinition { Tier = 4, Summary = "Slows enemies", CooldownSeconds = 10f, Radius = 88f, DurationSeconds = 5f, TickSeconds = 1.25f, Damage = 1f, MaxActiveEffects = 2, SlowMultiplier = 0.75f },
-                        new AbilityTierDefinition { Tier = 5, Summary = "3 active puddles", CooldownSeconds = 10f, Radius = 88f, DurationSeconds = 6f, TickSeconds = 1.25f, Damage = 1f, MaxActiveEffects = 3, SlowMultiplier = 0.75f },
+                        new AbilityTierDefinition { Tier = 3, Summary = "Lasts longer", StageName = "Swamp Patch", CooldownSeconds = 10f, Radius = 88f, DurationSeconds = 5f, TickSeconds = 1.25f, Damage = 1f, MaxActiveEffects = 2 },
+                        new AbilityTierDefinition { Tier = 4, Summary = "Slows enemies", StageName = "Swamp Patch", CooldownSeconds = 10f, Radius = 88f, DurationSeconds = 5f, TickSeconds = 1.25f, Damage = 1f, MaxActiveEffects = 2, SlowMultiplier = 0.75f },
+                        new AbilityTierDefinition { Tier = 5, Summary = "3 active puddles", StageName = "Quagmire", CooldownSeconds = 10f, Radius = 88f, DurationSeconds = 6f, TickSeconds = 1.25f, Damage = 1f, MaxActiveEffects = 3, SlowMultiplier = 0.75f },
                     },
                 },
                 [AbilityId.ThunderLash] = new()
@@ -54,9 +54,9 @@ namespace CapySwarm.Game
                     {
                         new AbilityTierDefinition { Tier = 1, Summary = "Lash forward", CooldownSeconds = 6f, Range = 220f, Radius = 34f, Damage = 1f },
                         new AbilityTierDefinition { Tier = 2, Summary = "Faster lash", CooldownSeconds = 5.2f, Range = 220f, Radius = 34f, Damage = 1f },
-                        new AbilityTierDefinition { Tier = 3, Summary = "Longer range", CooldownSeconds = 5.2f, Range = 270f, Radius = 34f, Damage = 1f },
-                        new AbilityTierDefinition { Tier = 4, Summary = "Harder lash", CooldownSeconds = 5.2f, Range = 270f, Radius = 34f, Damage = 2f },
-                        new AbilityTierDefinition { Tier = 5, Summary = "Second lash", CooldownSeconds = 5.2f, Range = 270f, Radius = 34f, Damage = 2f, ExtraCastDelaySeconds = 0.18f },
+                        new AbilityTierDefinition { Tier = 3, Summary = "Longer range", StageName = "Storm Lash", CooldownSeconds = 5.2f, Range = 270f, Radius = 34f, Damage = 1f },
+                        new AbilityTierDefinition { Tier = 4, Summary = "Harder lash", StageName = "Storm Lash", CooldownSeconds = 5.2f, Range = 270f, Radius = 34f, Damage = 2f },
+                        new AbilityTierDefinition { Tier = 5, Summary = "Second lash", StageName = "Twin Tempest", CooldownSeconds = 5.2f, Range = 270f, Radius = 34f, Damage = 2f, ExtraCastDelaySeconds = 0.18f },
                     },
                 },
                 [AbilityId.PicnicPatch] = new()
@@ -71,9 +71,9 @@ namespace CapySwarm.Game
                     {
                         new AbilityTierDefinition { Tier = 1, Summary = "Feed every 8s", MaxActiveEffects = 1, Radius = 80f, PatchRelocateSeconds = 30f, PlayerFeedCooldownSeconds = 8f, TickSeconds = 3f, Damage = 1f },
                         new AbilityTierDefinition { Tier = 2, Summary = "Larger patch", MaxActiveEffects = 1, Radius = 96f, PatchRelocateSeconds = 30f, PlayerFeedCooldownSeconds = 8f, TickSeconds = 3f, Damage = 1f },
-                        new AbilityTierDefinition { Tier = 3, Summary = "Feeds every 5s", MaxActiveEffects = 1, Radius = 96f, PatchRelocateSeconds = 45f, PlayerFeedCooldownSeconds = 5f, TickSeconds = 3f, Damage = 1f },
-                        new AbilityTierDefinition { Tier = 4, Summary = "Bonus every other feed", MaxActiveEffects = 1, Radius = 96f, PatchRelocateSeconds = 45f, PlayerFeedCooldownSeconds = 5f, TickSeconds = 3f, Damage = 1f, EveryOtherFeedBonus = 1 },
-                        new AbilityTierDefinition { Tier = 5, Summary = "Bigger lasting patch", MaxActiveEffects = 1, Radius = 112f, PatchRelocateSeconds = 60f, PlayerFeedCooldownSeconds = 5f, TickSeconds = 3f, Damage = 1f, EveryOtherFeedBonus = 1 },
+                        new AbilityTierDefinition { Tier = 3, Summary = "Feeds every 5s", StageName = "Garden Patch", MaxActiveEffects = 1, Radius = 96f, PatchRelocateSeconds = 45f, PlayerFeedCooldownSeconds = 5f, TickSeconds = 3f, Damage = 1f },
+                        new AbilityTierDefinition { Tier = 4, Summary = "Bonus every other feed", StageName = "Garden Patch", MaxActiveEffects = 1, Radius = 96f, PatchRelocateSeconds = 45f, PlayerFeedCooldownSeconds = 5f, TickSeconds = 3f, Damage = 1f, EveryOtherFeedBonus = 1 },
+                        new AbilityTierDefinition { Tier = 5, Summary = "Bigger lasting patch", StageName = "Grand Picnic", MaxActiveEffects = 1, Radius = 112f, PatchRelocateSeconds = 60f, PlayerFeedCooldownSeconds = 5f, TickSeconds = 3f, Damage = 1f, EveryOtherFeedBonus = 1 },
                     },
                 },
                 [AbilityId.BubbleGuard] = new()
@@ -88,9 +88,9 @@ namespace CapySwarm.Game
                     {
                         new AbilityTierDefinition { Tier = 1, Summary = "1 shield charge", MaxCharges = 1, RechargeSeconds = 30f },
                         new AbilityTierDefinition { Tier = 2, Summary = "2 shield charges", MaxCharges = 2, RechargeSeconds = 25f },
-                        new AbilityTierDefinition { Tier = 3, Summary = "Faster recharge", MaxCharges = 2, RechargeSeconds = 22f },
-                        new AbilityTierDefinition { Tier = 4, Summary = "3 shield charges", MaxCharges = 3, RechargeSeconds = 22f },
-                        new AbilityTierDefinition { Tier = 5, Summary = "Break pop", MaxCharges = 3, RechargeSeconds = 18f },
+                        new AbilityTierDefinition { Tier = 3, Summary = "Faster recharge", StageName = "Bubble Wall", MaxCharges = 2, RechargeSeconds = 22f },
+                        new AbilityTierDefinition { Tier = 4, Summary = "3 shield charges", StageName = "Bubble Wall", MaxCharges = 3, RechargeSeconds = 22f },
+                        new AbilityTierDefinition { Tier = 5, Summary = "Break pop", StageName = "Fortress Pop", MaxCharges = 3, RechargeSeconds = 18f },
                     },
                 },
                 [AbilityId.HerdRoar] = new()
@@ -105,9 +105,9 @@ namespace CapySwarm.Game
                     {
                         new AbilityTierDefinition { Tier = 1, Summary = "Push enemies back", CooldownSeconds = 14f, Radius = 110f, KnockbackDistance = 90f, Damage = 0f },
                         new AbilityTierDefinition { Tier = 2, Summary = "Larger pulse", CooldownSeconds = 14f, Radius = 135f, KnockbackDistance = 90f, Damage = 0f },
-                        new AbilityTierDefinition { Tier = 3, Summary = "Faster pulse", CooldownSeconds = 11f, Radius = 135f, KnockbackDistance = 90f, Damage = 0f },
-                        new AbilityTierDefinition { Tier = 4, Summary = "Shrinks enemies", CooldownSeconds = 11f, Radius = 135f, KnockbackDistance = 90f, Damage = 1f },
-                        new AbilityTierDefinition { Tier = 5, Summary = "Stronger roar", CooldownSeconds = 11f, Radius = 155f, KnockbackDistance = 125f, Damage = 1f },
+                        new AbilityTierDefinition { Tier = 3, Summary = "Faster pulse", StageName = "Battle Cry", CooldownSeconds = 11f, Radius = 135f, KnockbackDistance = 90f, Damage = 0f },
+                        new AbilityTierDefinition { Tier = 4, Summary = "Shrinks enemies", StageName = "Battle Cry", CooldownSeconds = 11f, Radius = 135f, KnockbackDistance = 90f, Damage = 1f },
+                        new AbilityTierDefinition { Tier = 5, Summary = "Stronger roar", StageName = "Stampede Roar", CooldownSeconds = 11f, Radius = 155f, KnockbackDistance = 125f, Damage = 1f },
                     },
                 },
             };

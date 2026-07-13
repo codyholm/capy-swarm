@@ -30,6 +30,13 @@ namespace CapySwarm.Game.Orchestrators
         private AbilityChoiceOverlayOptions _currentOptions = AbilityChoiceOverlayOptions.Default;
         private int _rerollCount;
 
+        // for the same reason _isChoosingAbility etc. are (round-transient effect-flow bookkeeping, not
+        // round-persistent gameplay data) -- mirrors CollisionsOrchestrator.GrantShield's own
+        // grant-once/expire-later split, just against these orchestrator-local fields instead of
+        // RoundState, since nothing else in the codebase needs to query "is a speed buff active".
+        private bool _hasActivePlayerSpeedBuff;
+        private float _playerSpeedBuffExpiresAt;
+
         /// <summary>True while a 3-card choice is open and the round is paused for it.</summary>
         public bool IsChoosingAbility => _isChoosingAbility;
 
@@ -63,6 +70,17 @@ namespace CapySwarm.Game.Orchestrators
             _currentChoices = new List<AbilityId>();
             _currentOptions = AbilityChoiceOverlayOptions.Default;
             _rerollCount = 0;
+            _hasActivePlayerSpeedBuff = false;
+            _playerSpeedBuffExpiresAt = 0f;
+            // is not enough on its own -- ctx.PlayerHerd is a REUSED scene HerdView (StartRound assigns
+            // the same serialized field every round, GameController.cs:326), and its own multiplier
+            // (HerdState._speedMultiplier) is untouched by ResetToStartingSize (size/direction only).
+            // Dying mid-buff skips TickPlayerSpeedBuffExpiry entirely (GameController's top-of-frame
+            // IsGameOver guard stops ticking), so without this line the multiplier would carry over
+            // into the new round while the flag above reports no buff active -- permanently faster,
+            // with no path back to 1x. Mirrors AbilitySystem.ResetFromState's identical fix for the bot
+            // side (_botStaggers.Clear()).
+            ctx.PlayerHerd?.SetSpeedMultiplier(1f);
 
             if (ctx.State != null)
                 AbilityChoiceSystem.ResetForNewRound(ctx.State);
@@ -100,7 +118,10 @@ namespace CapySwarm.Game.Orchestrators
                 recordAbilityChargeAbsorbed: (id, chargesRemaining) => RecordAbilityChargeAbsorbed(ctx, id, chargesRemaining),
                 acquireEffectVisual: (template, positionPx, lifetimeSeconds) => AcquireEffectVisual(ctx, template, positionPx, lifetimeSeconds),
                 repositionEffectVisual: (instance, positionPx) => RepositionEffectVisual(ctx, instance, positionPx),
-                getFoodIconSprite: () => ctx.Pickups != null ? ctx.Pickups.GetIconSprite(PickupType.Food) : null);
+                getFoodIconSprite: () => ctx.Pickups != null ? ctx.Pickups.GetIconSprite(PickupType.Food) : null,
+                spawnPickup: (positionPx, type) => SpawnPickup(ctx, positionPx, type),
+                grantTimedPlayerSpeedBuff: (multiplier, durationSeconds) => GrantTimedPlayerSpeedBuff(ctx, multiplier, durationSeconds),
+                grantTimedBotStagger: (handle, multiplier, _) => ResolveBot(ctx, handle)?.SetSpeedMultiplier(multiplier));
 
             ctx.Abilities = new AbilitySystem(context);
             if (ctx.State != null)
@@ -113,6 +134,21 @@ namespace CapySwarm.Game.Orchestrators
                 return;
 
             ctx.Abilities?.Tick(dt);
+            TickPlayerSpeedBuffExpiry(ctx);
+        }
+
+        /// grant-once/expire-later contract -- mirrors <see cref="CollisionsOrchestrator.GrantShield"/>/
+        /// <see cref="SpawningOrchestrator.UpdateShield"/>'s identical split, just against this
+        /// orchestrator's own fields instead of RoundState (see the field doc comment above).</summary>
+        private void TickPlayerSpeedBuffExpiry(GameContext ctx)
+        {
+            if (!_hasActivePlayerSpeedBuff || ctx?.State == null)
+                return;
+            if (ctx.State.ElapsedTime < _playerSpeedBuffExpiresAt)
+                return;
+
+            _hasActivePlayerSpeedBuff = false;
+            ctx.PlayerHerd?.SetSpeedMultiplier(1f);
         }
 
 
@@ -175,9 +211,12 @@ namespace CapySwarm.Game.Orchestrators
             string source = GetChoiceSource(_currentOptions);
 
             AbilityChoiceSystem.Apply(ctx.State, id);
-            ctx.Abilities?.OnAbilityTierChanged(id, AbilityChoiceSystem.GetTier(ctx.State, id));
+            int newTier = AbilityChoiceSystem.GetTier(ctx.State, id);
+            int oldTier = ctx.Abilities?.OnAbilityTierChanged(id, newTier) ?? 0;
             AbilityChoiceSystem.AdvanceThreshold(ctx.State);
             RecordAbilityPicked(ctx, id, source, countAsChoice: true);
+            if (AbilityChoiceSystem.DidCrossStageBoundary(oldTier, newTier))
+                RecordAbilityEvolved(ctx, id, oldTier, newTier, source);
 
             AbilityCatalog.Definitions.TryGetValue(id, out AbilityDefinition def);
             string name = def?.Name ?? id.ToString();
@@ -230,7 +269,7 @@ namespace CapySwarm.Game.Orchestrators
         }
 
 
-        public bool SetAbilityTier(GameContext ctx, AbilityId id, int tier)
+        public bool SetAbilityTier(GameContext ctx, AbilityId id, int tier, string source = "demo_lab")
         {
             if (ctx?.State == null)
                 return false;
@@ -241,11 +280,13 @@ namespace CapySwarm.Game.Orchestrators
             ctx.State.AbilityTiers ??= new Dictionary<AbilityId, int>();
             ctx.State.AbilityTiers[id] = targetTier;
 
-            ctx.Abilities?.OnAbilityTierChanged(id, targetTier);
+            int oldTier = ctx.Abilities?.OnAbilityTierChanged(id, targetTier) ?? 0;
             ctx.Abilities?.EffectContext?.SpawnPopup(
                 ctx.PlayerHerd != null ? ctx.PlayerHerd.LeaderPosition : Vector2.zero,
                 $"{def.Name} T{targetTier}",
                 Color.cyan);
+            if (AbilityChoiceSystem.DidCrossStageBoundary(oldTier, targetTier))
+                RecordAbilityEvolved(ctx, id, oldTier, targetTier, source);
             return true;
         }
 
@@ -259,7 +300,7 @@ namespace CapySwarm.Game.Orchestrators
         {
             if (ctx?.State == null || ctx.State.Mode != GameMode.Endless)
                 return false;
-            if (!SetAbilityTier(ctx, id, tier))
+            if (!SetAbilityTier(ctx, id, tier, source))
                 return false;
 
             ctx.Abilities?.ResetCooldowns();
@@ -306,11 +347,14 @@ namespace CapySwarm.Game.Orchestrators
 
             AbilityId picked = choices[0];
             AbilityChoiceSystem.Apply(ctx.State, picked);
-            ctx.Abilities?.OnAbilityTierChanged(picked, AbilityChoiceSystem.GetTier(ctx.State, picked));
+            int newTier = AbilityChoiceSystem.GetTier(ctx.State, picked);
+            int oldTier = ctx.Abilities?.OnAbilityTierChanged(picked, newTier) ?? 0;
             AbilityChoiceSystem.AdvanceThreshold(ctx.State);
             ctx.Abilities?.ResetCooldowns();
             RecordAbilityCooldownsReset(ctx, source);
             RecordAbilityPicked(ctx, picked, source, countAsChoice: true);
+            if (AbilityChoiceSystem.DidCrossStageBoundary(oldTier, newTier))
+                RecordAbilityEvolved(ctx, picked, oldTier, newTier, source);
             return true;
         }
 
@@ -365,6 +409,24 @@ namespace CapySwarm.Game.Orchestrators
                 ["next_ability_score_threshold"] = nextThreshold,
                 ["source"] = source,
                 ["counts_as_choice"] = countAsChoice,
+            });
+        }
+
+        private static void RecordAbilityEvolved(GameContext ctx, AbilityId id, int fromTier, int toTier, string source)
+        {
+            float t = ctx?.State?.ElapsedTime ?? 0f;
+            int frame = ctx?.DemoFrameCount ?? 0;
+            int fromStage = AbilityChoiceSystem.GetStageForTier(fromTier);
+            int toStage = AbilityChoiceSystem.GetStageForTier(toTier);
+            string abilityId = id.ToString();
+
+            CapyTestLog.AbilityEvolved(frame, t, abilityId, fromStage, toStage, toTier, source);
+            DemoReport.AddAbilityEvent(frame, t, "ability_evolved", abilityId, new Dictionary<string, object>
+            {
+                ["from_stage"] = fromStage,
+                ["to_stage"] = toStage,
+                ["tier"] = toTier,
+                ["source"] = source,
             });
         }
 
@@ -532,6 +594,57 @@ namespace CapySwarm.Game.Orchestrators
 
             for (int i = 0; i < bots.Count; i++)
                 bots[i]?.SetSpeedMultiplier(multiplier);
+        }
+
+        /// (grant half) -- sets/refreshes the timer and immediately applies the multiplier; expiry is
+        /// checked every frame by <see cref="TickPlayerSpeedBuffExpiry"/>. Refresh-not-stack: a second
+        /// grant while one is already active simply overwrites both the expiry and the multiplier
+        /// (PicnicPatch's Grand Picnic re-grants every tick the player stays inside; HerdRoar's
+        /// Stampede Roar grants once per cast -- either can win depending on which fired more recently).</summary>
+        private void GrantTimedPlayerSpeedBuff(GameContext ctx, float multiplier, float durationSeconds)
+        {
+            if (ctx?.State == null || ctx.PlayerHerd == null)
+                return;
+
+            _hasActivePlayerSpeedBuff = true;
+            _playerSpeedBuffExpiresAt = ctx.State.ElapsedTime + Math.Max(0f, durationSeconds);
+            ctx.PlayerHerd.SetSpeedMultiplier(Math.Max(0f, multiplier));
+        }
+
+        /// the SAME <see cref="SpawnController"/> statics + per-type cap checks
+        /// <see cref="SpawningOrchestrator"/> already uses for its own periodic spawns, so a
+        /// Garden-Patch-sprouted pickup counts against (and is blocked by) the exact same caps an
+        /// ordinarily-spawned one would be. First/only caller today spawns <see cref="PickupType.Food"/>;
+        /// the other three cases exist so the seam is genuinely "type + position", not a Food-only
+        /// hack, without inventing any new cap policy.</summary>
+        private static void SpawnPickup(GameContext ctx, Vector2 positionPx, PickupType type)
+        {
+            if (ctx?.Pickups == null || ctx.State?.ArenaConfig == null)
+                return;
+
+            switch (type)
+            {
+                case PickupType.Food:
+                    if (ctx.ActiveCount(PickupType.Food) >= ctx.State.ArenaConfig.MaxFoodCount)
+                        return;
+                    SpawnController.SpawnFood(ctx.Pickups, positionPx);
+                    return;
+                case PickupType.Shield:
+                    if (ctx.ActiveCount(PickupType.Shield) >= GameConstants.ShieldMaxCount)
+                        return;
+                    SpawnController.SpawnShield(ctx.Pickups, positionPx);
+                    return;
+                case PickupType.Energy:
+                    if (ctx.ActiveCount(PickupType.Energy) >= GameConstants.EnergyMaxCount)
+                        return;
+                    SpawnController.SpawnEnergy(ctx.Pickups, positionPx);
+                    return;
+                case PickupType.Coin:
+                    SpawnController.SpawnCoinAt(ctx.Pickups, positionPx, GameConstants.CoinMaxCount, () => ctx.ActiveCount(PickupType.Coin));
+                    return;
+                default:
+                    return;
+            }
         }
 
         private static Vector2 ClampToArenaBounds(GameContext ctx, Vector2 position, float margin)

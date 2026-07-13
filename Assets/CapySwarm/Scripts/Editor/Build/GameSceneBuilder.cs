@@ -203,6 +203,7 @@ namespace CapySwarm.Editor.Build
             VirtualJoystick joystick = BuildJoystick(hudParent);
             PauseMenu pauseMenu = BuildPauseMenu(hudParent, controller, font);
             BuildTopBar(hudParent, controller, pauseMenu, font);
+            BuildGoalChips(hudParent, controller, font);
             BuildResultsOverlay(hudParent, controller, font);
             AbilityChoiceOverlayController abilityOverlay = BuildAbilityChoiceOverlay(hudParent, controller, font);
             DemoLabPanelController demoLabPanel = BuildDemoLabPanel(hudParent, controller, font);
@@ -256,6 +257,82 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_pauseButton").objectReferenceValue = pauseButton;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(hud);
+        }
+
+        /// <c>GameController.ActiveGoals</c> (Endless-only -- empty in Arcade, so
+        /// <see cref="GoalChipsController"/> hides every chip there for free). A separate row below
+        /// <see cref="BuildTopBar"/> rather than an addition to it (per the scout report's own
+        /// suggestion) -- title+progress chips are a different shape than TopBar's compact stat
+        /// labels, and this way TopBar's own layout/wiring is untouched. No background of its own: the
+        /// row is a bare HorizontalLayoutGroup, so when every chip is inactive (0 active goals) nothing
+        /// renders at all rather than leaving an empty translucent strip.</summary>
+        private static void BuildGoalChips(Transform hudParent, GameController controller, TMP_FontAsset font)
+        {
+            var rowGo = new GameObject("GoalChips", typeof(RectTransform));
+            rowGo.transform.SetParent(hudParent, false);
+            var rowRt = (RectTransform)rowGo.transform;
+            rowRt.anchorMin = new Vector2(0f, 1f);
+            rowRt.anchorMax = new Vector2(1f, 1f);
+            rowRt.pivot = new Vector2(0.5f, 1f);
+            rowRt.anchoredPosition = new Vector2(0f, -96f); // sits directly below the 96px-tall TopBar
+            rowRt.sizeDelta = new Vector2(0f, 80f); // chip height 64 + 8/8 vertical padding below
+
+            var layout = rowGo.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(24, 24, 8, 8);
+            layout.spacing = 12f;
+            layout.childAlignment = TextAnchor.MiddleLeft;
+            layout.childControlWidth = false;
+            layout.childControlHeight = false;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            GoalChipView chip1 = BuildGoalChip(rowRt, "GoalChip1", 220f, 64f, font);
+            GoalChipView chip2 = BuildGoalChip(rowRt, "GoalChip2", 220f, 64f, font);
+            GoalChipView chip3 = BuildGoalChip(rowRt, "GoalChip3", 220f, 64f, font);
+
+            var controllerGo = new GameObject("GoalChipsController");
+            controllerGo.transform.SetParent(hudParent, false);
+            var chipsController = controllerGo.AddComponent<GoalChipsController>();
+
+            var so = new SerializedObject(chipsController);
+            so.FindProperty("_controller").objectReferenceValue = controller;
+            SerializedProperty chips = so.FindProperty("_chips");
+            chips.arraySize = 3;
+            SetGoalChipElement(chips.GetArrayElementAtIndex(0), chip1);
+            SetGoalChipElement(chips.GetArrayElementAtIndex(1), chip2);
+            SetGoalChipElement(chips.GetArrayElementAtIndex(2), chip3);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(chipsController);
+        }
+
+        private static GoalChipView BuildGoalChip(Transform parent, string name, float width, float height, TMP_FontAsset font)
+        {
+            var rootGo = new GameObject(name, typeof(RectTransform));
+            rootGo.transform.SetParent(parent, false);
+            var rootRt = (RectTransform)rootGo.transform;
+            rootRt.sizeDelta = new Vector2(width, height);
+
+            // Deliberately an Image, never a Selectable -- chips are display-only (class doc on
+            // GoalChipsController); the touch-target audit only walks Selectables, so this never needs
+            // 44px sizing. GoalChipsController re-tints this every frame (normal/completed/celebrating).
+            var background = rootGo.AddComponent<Image>();
+            background.color = new Color(0f, 0f, 0f, 0.35f);
+            background.raycastTarget = false;
+
+            var label = CreateText(rootRt, "Label", string.Empty, width, height, 18, font, TextAlignmentOptions.Center);
+            label.enableWordWrapping = true;
+            StretchFull((RectTransform)label.transform);
+
+            rootGo.SetActive(false); // GoalChipsController activates only the slots with a live goal this round.
+
+            return new GoalChipView { Root = rootGo, Label = label, Background = background };
+        }
+
+        private static void SetGoalChipElement(SerializedProperty element, GoalChipView chip)
+        {
+            element.FindPropertyRelative("Root").objectReferenceValue = chip.Root;
+            element.FindPropertyRelative("Label").objectReferenceValue = chip.Label;
+            element.FindPropertyRelative("Background").objectReferenceValue = chip.Background;
         }
 
         private static VirtualJoystick BuildJoystick(Transform hudParent)
@@ -523,13 +600,36 @@ namespace CapySwarm.Editor.Build
                 label.alignment = TextAlignmentOptions.Center;
             }
 
+            // draws BEHIND the label) and a small "EVOLUTION" header (drawn on top, pinned to the top
+            // edge). Both start hidden; AbilityChoiceOverlayController.ApplyCardContent activates them
+            // only for a tier-3/tier-5 stage-crossing card. Colors/tints are the runtime controller's
+            // own data (Evolution1FrameTint/Evolution2FrameTint) -- this Editor-only builder just
+            // constructs the swappable surface.
+            var frameGo = new GameObject("Frame", typeof(RectTransform));
+            frameGo.transform.SetParent(button.transform, false);
+            StretchFull((RectTransform)frameGo.transform);
+            var frame = frameGo.AddComponent<Image>();
+            frame.raycastTarget = false;
+            frameGo.transform.SetSiblingIndex(0);
+            frameGo.SetActive(false);
+
+            var header = CreateText(button.transform, "Header", "EVOLUTION", width, 24f, 16, font, TextAlignmentOptions.Top);
+            var headerRt = (RectTransform)header.transform;
+            headerRt.anchorMin = new Vector2(0f, 1f);
+            headerRt.anchorMax = new Vector2(1f, 1f);
+            headerRt.pivot = new Vector2(0.5f, 1f);
+            headerRt.anchoredPosition = new Vector2(0f, -2f);
+            headerRt.sizeDelta = new Vector2(0f, 24f);
+            header.fontStyle = FontStyles.Bold;
+            header.gameObject.SetActive(false);
+
             // The Unity-only entrance stagger (AbilityChoiceFlow.IsCardRevealed) fades this in per
             // card; start at full alpha so a scene opened directly in the Editor (no ShowChoices call
             // yet) never shows an invisible card.
             var group = button.gameObject.AddComponent<CanvasGroup>();
             group.alpha = 1f;
 
-            return new AbilityCardView { Button = button, Label = label, Group = group };
+            return new AbilityCardView { Button = button, Label = label, Group = group, Frame = frame, Header = header };
         }
 
         private static void SetCardElement(SerializedProperty element, AbilityCardView card)
@@ -537,6 +637,8 @@ namespace CapySwarm.Editor.Build
             element.FindPropertyRelative("Button").objectReferenceValue = card.Button;
             element.FindPropertyRelative("Label").objectReferenceValue = card.Label;
             element.FindPropertyRelative("Group").objectReferenceValue = card.Group;
+            element.FindPropertyRelative("Frame").objectReferenceValue = card.Frame;
+            element.FindPropertyRelative("Header").objectReferenceValue = card.Header;
         }
 
         private static DemoLabPanelController BuildDemoLabPanel(Transform hudParent, GameController controller, TMP_FontAsset font)

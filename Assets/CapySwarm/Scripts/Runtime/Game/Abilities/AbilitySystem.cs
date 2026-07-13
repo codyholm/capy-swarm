@@ -23,8 +23,10 @@ namespace CapySwarm.Game.Abilities
         private readonly List<Vector2> _reusableSegmentPositions = new();
         private readonly HashSet<int> _reusableHitBots = new();
         private readonly List<SnackProjectile> _snackProjectiles = new();
+        private readonly List<SnackCrumbZone> _snackCrumbZones = new();
         private readonly List<MudPuddleEffect> _mudPuddles = new();
         private PicnicPatchEffect _picnicPatch;
+        private readonly List<BotStagger> _botStaggers = new();
 
         // STATIC (not per-AbilitySystem-instance): AbilitySystem itself is rebuilt fresh every round
         // (AbilitiesOrchestrator.BuildFor), but AbilityEffectPool's `_inactive` stacks are keyed by the
@@ -49,6 +51,29 @@ namespace CapySwarm.Game.Abilities
         private const float CircleEffectPulseStartScale = 0.55f;
         private const float CircleEffectPulseEndScale = 1.05f;
 
+        // exact numbers later. Every one of these is reached only through a stage>=1/stage>=2 (or
+        // pre-existing Tier>=5) gate, so tiers 1-2 never evaluate them.
+        private const float SnackCrumbZoneRadius = 26f;              // Buffet Barrage (SnackToss stage 2)
+        private const float SnackCrumbZoneLifetimeSeconds = 1.4f;
+        private const float SnackCrumbZoneTickSeconds = 0.5f;
+        private const int SnackCrumbZoneDamage = 1;
+        private const float MudPuddleSinkBurstRadius = 40f;           // Quagmire (MudPuddle stage 2)
+        private const float MudPuddleSinkBurstLifetimeSeconds = 0.4f;
+        private const float ThunderLashTwinTempestForkDegrees = 20f;  // Twin Tempest (ThunderLash tier 5): angle between the two lashes
+        private const float ThunderLashEvolvedWidthMultiplier = 1.3f; // Storm Lash/Twin Tempest (stage >= 1): crackle reads thicker
+        private const float FortressPopInvulnSeconds = 1.5f;          // Fortress Pop (BubbleGuard tier 5): brief invuln after the break pop
+
+        // Same structure-first placeholder contract as the E4 block above -- reached only through the
+        // matching stage>=1/stage>=2 gate, so tiers 1-2 never evaluate any of these.
+        private const float PicnicGardenPatchPickupCadenceSeconds = 6f;    // Garden Patch (PicnicPatch stage 1): placeholder sprout interval
+        private const float PicnicGardenPatchPickupRadiusFactor = 0.82f;  // keep the sprout comfortably inside the patch's own footprint
+        private const float PicnicGrandPicnicSpeedMultiplier = 1.15f;     // Grand Picnic (PicnicPatch stage 2): gentle aura while inside
+        private const float PicnicGrandPicnicAuraRefreshSeconds = 0.4f;   // re-granted every tick the player stays inside (refresh-not-stack)
+        private const float HerdRoarStampedeSpeedMultiplier = 1.4f;       // Stampede Roar (HerdRoar tier 5): brief surge on cast
+        private const float HerdRoarStampedeSpeedDurationSeconds = 2f;
+        private const float HerdRoarBattleCryStaggerMultiplier = 0.15f;   // Battle Cry (HerdRoar stage 1): brief fear-stagger
+        private const float HerdRoarBattleCryStaggerDurationSeconds = 1.2f;
+
         public bool HasBubbleGuardCharges
             => _runtimeStates.TryGetValue(AbilityId.BubbleGuard, out var runtimeState)
                 && runtimeState.ChargeCount > 0;
@@ -67,8 +92,10 @@ namespace CapySwarm.Game.Abilities
         {
             _runtimeStates.Clear();
             ClearSnackProjectiles();
+            ClearSnackCrumbZones();
             ClearMudPuddles(resetBotSpeed: true);
             ClearPicnicPatch();
+            ClearBotStaggers();
 
             if (state?.AbilityTiers == null)
                 return;
@@ -104,20 +131,35 @@ namespace CapySwarm.Game.Abilities
                 TickMudPuddle(runtimeState, dt);
                 TickPicnicPatch(runtimeState, dt);
             }
+
+            // ResetVisibleBotSpeedMultipliers, called from TickMudPuddle) so a HerdRoar Battle Cry
+            // stagger always has the last word for this frame, regardless of which order the two
+            // abilities' runtime states happen to iterate in. See TickBotStaggers for the full
+            TickBotStaggers(dt);
         }
 
-        public void OnAbilityTierChanged(AbilityId id, int tier)
+        /// BEFORE the change (0 for a fresh grant that had no prior tier) -- the ONE seam all 3
+        /// tier-mutation call sites share, so the orchestrator can diff old-&gt;new tier against
+        /// <see cref="CapySwarm.Game.AbilityChoiceSystem.DidCrossStageBoundary"/> for
+        /// <c>ability_evolved</c> telemetry without duplicating pre-tier capture at each call site.</summary>
+        public int OnAbilityTierChanged(AbilityId id, int tier)
         {
             if (tier <= 0)
             {
+                int priorTier = _runtimeStates.TryGetValue(id, out var removedState) ? removedState.Tier : 0;
                 _runtimeStates.Remove(id);
                 if (id == AbilityId.SnackToss)
+                {
                     ClearSnackProjectiles();
+                    ClearSnackCrumbZones();
+                }
                 if (id == AbilityId.MudPuddle)
                     ClearMudPuddles(resetBotSpeed: true);
                 if (id == AbilityId.PicnicPatch)
                     ClearPicnicPatch();
-                return;
+                if (id == AbilityId.HerdRoar)
+                    ClearBotStaggers(); // bot review fold-in (lens B C1): _botStaggers is HerdRoar's own state now, same removal contract as the other three
+                return priorTier;
             }
 
             if (!_runtimeStates.TryGetValue(id, out var runtimeState))
@@ -129,13 +171,14 @@ namespace CapySwarm.Game.Abilities
                     if (id == AbilityId.BubbleGuard)
                         _context.RefreshShieldVisual();
                 }
-                return;
+                return 0; // fresh grant -- no prior tier, never reads as an evolution.
             }
 
             var tierDefinition = GetTierDefinition(id, tier);
             if (tierDefinition == null)
-                return;
+                return runtimeState.Tier; // invalid tier requested -- nothing changed.
 
+            int oldTier = runtimeState.Tier;
             runtimeState.Tier = tierDefinition.Tier;
 
             if (runtimeState.CooldownRemaining <= 0f && tierDefinition.CooldownSeconds > 0f)
@@ -149,6 +192,8 @@ namespace CapySwarm.Game.Abilities
                     : 0f;
                 _context.RefreshShieldVisual();
             }
+
+            return oldTier;
         }
 
         public bool TryConsumeBubbleGuardCharge()
@@ -216,6 +261,7 @@ namespace CapySwarm.Game.Abilities
                 snapshots.Add(new AbilityDebugSnapshot(
                     runtimeState.Id,
                     runtimeState.Tier,
+                    AbilityChoiceSystem.GetStageForTier(runtimeState.Tier),
                     runtimeState.CooldownRemaining,
                     runtimeState.ChargeCount,
                     runtimeState.RechargeRemaining,
@@ -347,7 +393,7 @@ namespace CapySwarm.Game.Abilities
             EmitThunderLash(tierDefinition, direction);
             if (tierDefinition.Tier >= 5 && tierDefinition.ExtraCastDelaySeconds > 0f)
             {
-                runtimeState.PendingExtraCastDirection = direction;
+                runtimeState.PendingExtraCastDirection = RotateVector2(direction, ThunderLashTwinTempestForkDegrees * Mathf.Deg2Rad);
                 runtimeState.PendingExtraCastDelay = tierDefinition.ExtraCastDelaySeconds;
             }
 
@@ -364,7 +410,9 @@ namespace CapySwarm.Game.Abilities
             if (tierDefinition == null)
                 return;
 
-            TickActiveMudPuddles(runtimeState, tierDefinition, dt);
+            int stage = AbilityChoiceSystem.GetStageForTier(runtimeState.Tier);
+
+            TickActiveMudPuddles(runtimeState, tierDefinition, stage, dt);
 
             if (runtimeState.CooldownRemaining > 0f)
                 return;
@@ -376,7 +424,7 @@ namespace CapySwarm.Game.Abilities
                 return;
             }
 
-            AddMudPuddle(runtimeState, tierDefinition);
+            AddMudPuddle(runtimeState, tierDefinition, stage);
             runtimeState.CooldownRemaining = Math.Max(0f, tierDefinition.CooldownSeconds);
         }
 
@@ -403,9 +451,10 @@ namespace CapySwarm.Game.Abilities
 
             TickPicnicPlayerFeed(tierDefinition, dt);
             TickPicnicEnemyDamage(tierDefinition, dt);
+            TickPicnicPickupSpawn(tierDefinition, dt);
         }
 
-        private void AddMudPuddle(AbilityRuntimeState runtimeState, AbilityTierDefinition tierDefinition)
+        private void AddMudPuddle(AbilityRuntimeState runtimeState, AbilityTierDefinition tierDefinition, int stage)
         {
             Vector2 position = GetRouteAnchoredPosition(distanceBehindPlayer: 78f, sideOffset: 18f, fallbackDirection: Vector2.down);
             float radius = Math.Max(8f, tierDefinition.Radius);
@@ -421,20 +470,23 @@ namespace CapySwarm.Game.Abilities
                     : 1f,
             };
 
-            puddle.Visual = CreateCircleZoneVisual(
-                "MudPuddle",
-                puddle.Position,
-                puddle.Radius,
-                new Color(0.26f, 0.18f, 0.08f, 0.32f),
-                new Color(0.64f, 0.44f, 0.18f, 0.62f),
-                2f);
+            // evaluated only inside CreateCircleZoneVisual's CreateVisualEffectNodes guard, so headless
+            // ticks/tests (and therefore stage 0's byte-identical requirement) never reach these colors.
+            var fillColor = stage >= 1
+                ? new Color(0.16f, 0.11f, 0.04f, 0.42f)
+                : new Color(0.26f, 0.18f, 0.08f, 0.32f);
+            var outlineColor = stage >= 1
+                ? new Color(0.5f, 0.32f, 0.1f, 0.7f)
+                : new Color(0.64f, 0.44f, 0.18f, 0.62f);
+
+            puddle.Visual = CreateCircleZoneVisual("MudPuddle", puddle.Position, puddle.Radius, fillColor, outlineColor, 2f);
 
             _mudPuddles.Add(puddle);
             runtimeState.ActiveEffectCount++;
             _context.RecordAbilityCast(AbilityId.MudPuddle, tierDefinition.Tier, 1);
         }
 
-        private void TickActiveMudPuddles(AbilityRuntimeState runtimeState, AbilityTierDefinition tierDefinition, float dt)
+        private void TickActiveMudPuddles(AbilityRuntimeState runtimeState, AbilityTierDefinition tierDefinition, int stage, float dt)
         {
             for (int i = _mudPuddles.Count - 1; i >= 0; i--)
             {
@@ -451,7 +503,7 @@ namespace CapySwarm.Game.Abilities
                 puddle.TickRemaining -= dt;
                 if (puddle.TickRemaining <= 0f)
                 {
-                    DamageBotsInsideCircle(puddle.Position, puddle.Radius, puddle.Damage, AbilityId.MudPuddle);
+                    DamageBotsInsideCircle(puddle.Position, puddle.Radius, puddle.Damage, AbilityId.MudPuddle, spawnDefeatSinkVisual: stage >= 2);
                     puddle.TickRemaining = Math.Max(0.05f, tierDefinition.TickSeconds);
                 }
 
@@ -480,6 +532,7 @@ namespace CapySwarm.Game.Abilities
             _picnicPatch.RelocateRemaining = Math.Max(0.05f, tierDefinition.PatchRelocateSeconds);
             _picnicPatch.PlayerFeedRemaining = 0f;
             _picnicPatch.EnemyTickRemaining = Math.Max(0.05f, tierDefinition.TickSeconds);
+            _picnicPatch.PickupSpawnRemaining = Math.Max(0.5f, PicnicGardenPatchPickupCadenceSeconds);
             _picnicPatch.Visual = CreateCircleZoneVisual(
                 "PicnicPatch",
                 _picnicPatch.Position,
@@ -500,6 +553,10 @@ namespace CapySwarm.Game.Abilities
                 _picnicPatch.PlayerFeedRemaining = Math.Max(0f, _picnicPatch.PlayerFeedRemaining - dt);
                 return;
             }
+
+            // inside -- re-granted every tick they're here (refresh-not-stack via GrantTimedPlayerSpeedBuff).
+            if (AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier) >= 2)
+                _context.GrantTimedPlayerSpeedBuff(PicnicGrandPicnicSpeedMultiplier, PicnicGrandPicnicAuraRefreshSeconds);
 
             _picnicPatch.PlayerFeedRemaining -= dt;
             if (_picnicPatch.PlayerFeedRemaining > 0f)
@@ -531,6 +588,37 @@ namespace CapySwarm.Game.Abilities
             _picnicPatch.EnemyTickRemaining = Math.Max(0.05f, tierDefinition.TickSeconds);
         }
 
+        /// pickup somewhere inside the patch's own radius, on a fixed placeholder cadence (no RNG on
+        /// the timing itself -- only the sprout POSITION uses <see cref="AbilityEffectContext.Rng"/>,
+        /// same seeded/deterministic source every other ability draw would use). Ticks regardless of
+        /// where the player currently is, mirroring <see cref="TickPicnicEnemyDamage"/>'s own
+        /// player-position-agnostic cadence.</summary>
+        private void TickPicnicPickupSpawn(AbilityTierDefinition tierDefinition, float dt)
+        {
+            if (_picnicPatch == null)
+                return;
+            if (AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier) < 1)
+                return; // stage 0 (tiers 1-2) must stay byte-identical.
+
+            _picnicPatch.PickupSpawnRemaining -= dt;
+            if (_picnicPatch.PickupSpawnRemaining > 0f)
+                return;
+
+            _picnicPatch.PickupSpawnRemaining = Math.Max(0.5f, PicnicGardenPatchPickupCadenceSeconds);
+            _context.SpawnPickup(GetRandomPositionInsidePicnicPatch(), PickupType.Food);
+        }
+
+        private Vector2 GetRandomPositionInsidePicnicPatch()
+        {
+            double angle = _context.Rng.NextDouble() * Math.PI * 2.0;
+            // Math.Sqrt on the radius fraction keeps the distribution uniform over the sprout AREA
+            // (not biased toward the center) -- the *Factor below just keeps every sprout comfortably
+            // inside the patch's own footprint rather than right at its edge.
+            double distance = Math.Sqrt(_context.Rng.NextDouble()) * (_picnicPatch.Radius * PicnicGardenPatchPickupRadiusFactor);
+            var offset = new Vector2((float)(Math.Cos(angle) * distance), (float)(Math.Sin(angle) * distance));
+            return _picnicPatch.Position + offset;
+        }
+
         private Vector2 GetRouteAnchoredPosition(float distanceBehindPlayer, float sideOffset, Vector2 fallbackDirection)
         {
             Vector2 playerPosition = _context.GetPlayerLeaderPosition();
@@ -546,7 +634,7 @@ namespace CapySwarm.Game.Abilities
             return playerPosition - (direction * distanceBehindPlayer) + (perpendicular * sideOffset);
         }
 
-        private void DamageBotsInsideCircle(Vector2 center, float radius, int damage, AbilityId source)
+        private void DamageBotsInsideCircle(Vector2 center, float radius, int damage, AbilityId source, bool spawnDefeatSinkVisual = false)
         {
             if (damage <= 0)
                 return;
@@ -571,7 +659,23 @@ namespace CapySwarm.Game.Abilities
 
                 bool defeated = _context.DamageBotHerd(bot.Handle, damage, source, bot.LeaderPosition);
                 _context.RecordAbilityHit(source, damage, defeated);
+
+                // other caller (PicnicPatch's enemy tick, SnackToss's crumb zones) byte-identical.
+                if (defeated && spawnDefeatSinkVisual)
+                    AddMudPuddleSinkBurst(bot.LeaderPosition);
             }
+        }
+
+        private void AddMudPuddleSinkBurst(Vector2 position)
+        {
+            AddCircleEffect(
+                "MudPuddleSinkBurst",
+                position,
+                MudPuddleSinkBurstRadius,
+                new Color(0.2f, 0.14f, 0.05f, 0.3f),
+                new Color(0.55f, 0.36f, 0.12f, 0.62f),
+                2f,
+                MudPuddleSinkBurstLifetimeSeconds);
         }
 
         private void SlowBotsInsideCircle(Vector2 center, float radius, float slowMultiplier)
@@ -609,6 +713,7 @@ namespace CapySwarm.Game.Abilities
             AddCircleEffect("BubbleGuardBreakPop", center, 82f, new Color(0.55f, 0.95f, 1f, 0.12f), new Color(0.75f, 1f, 1f, 0.55f), 3f, 0.18f);
             _context.RecordAbilityCast(AbilityId.BubbleGuard, tierDefinition.Tier, 1);
             KnockVisibleBotsInRadius(center, 82f, 72f, damage: 0, AbilityId.BubbleGuard);
+            _context.GrantTimedShield(FortressPopInvulnSeconds);
         }
 
         private void EmitHerdRoar(AbilityTierDefinition tierDefinition)
@@ -622,6 +727,93 @@ namespace CapySwarm.Game.Abilities
                 tierDefinition.KnockbackDistance,
                 damage: tierDefinition.Tier >= 4 ? Math.Max(0, (int)tierDefinition.Damage) : 0,
                 AbilityId.HerdRoar);
+
+            int stage = AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier);
+            if (stage >= 1)
+                AddBattleCryStaggers(center, tierDefinition.Radius); // Battle Cry: fear-stagger every bot the roar reaches
+            if (stage >= 2)
+                _context.GrantTimedPlayerSpeedBuff(HerdRoarStampedeSpeedMultiplier, HerdRoarStampedeSpeedDurationSeconds); // Stampede Roar: brief speed surge
+        }
+
+        /// brief fear-stagger registered in <see cref="_botStaggers"/> -- a SEPARATE scan from
+        /// <see cref="KnockVisibleBotsInRadius"/> (rather than adding a stage parameter there) so the
+        /// existing, already-tested knockback/damage path (also used by BubbleGuard's Fortress Pop)
+        /// stays untouched.</summary>
+        private void AddBattleCryStaggers(Vector2 center, float radius)
+        {
+            var bots = _context.GetBotSnapshots();
+            if (bots == null || bots.Count == 0)
+                return;
+
+            float radiusSquared = radius * radius;
+            foreach (var bot in bots)
+            {
+                if (bot.HerdSize <= 0)
+                    continue;
+
+                _reusableSegmentPositions.Clear();
+                _context.CopyBotSegmentPositions(bot.Handle, _reusableSegmentPositions);
+                if (!AnySegmentInsideRadius(_reusableSegmentPositions, center, radiusSquared))
+                    continue;
+
+                AddOrRefreshBotStagger(bot.Handle, HerdRoarBattleCryStaggerMultiplier, HerdRoarBattleCryStaggerDurationSeconds);
+            }
+        }
+
+        private void AddOrRefreshBotStagger(AbilityBotHandle handle, float multiplier, float durationSeconds)
+        {
+            for (int i = 0; i < _botStaggers.Count; i++)
+            {
+                if (_botStaggers[i].BotHandleIndex != handle.Index)
+                    continue;
+
+                // Refresh-not-stack: a bot staggered again before the first wears off extends/overwrites
+                // it -- overlapping Battle Cry casts never compound the slow multiplicatively.
+                _botStaggers[i].RemainingSeconds = durationSeconds;
+                _botStaggers[i].Multiplier = multiplier;
+                return;
+            }
+
+            _botStaggers.Add(new BotStagger { BotHandleIndex = handle.Index, RemainingSeconds = durationSeconds, Multiplier = multiplier });
+        }
+
+        /// <see cref="AbilityEffectContext.GrantTimedBotStagger"/> for as long as it remains active,
+        /// clearing back to a plain 1x multiplier via the existing <see cref="AbilityEffectContext.SetBotSpeedMultiplier"/>
+        /// the instant it expires. Called from <see cref="Tick"/> AFTER the per-ability foreach loop
+        /// (see that call site's comment) -- the ordering, not any coupling to MudPuddle's own code, is
+        /// what makes this compose correctly with <c>TickMudPuddle</c>'s unconditional
+        /// <c>ResetVisibleBotSpeedMultipliers()</c> when both abilities are equipped: whichever order
+        /// the two runtime states iterate in, this pass always runs last for the frame.</summary>
+        private void TickBotStaggers(float dt)
+        {
+            for (int i = _botStaggers.Count - 1; i >= 0; i--)
+            {
+                var stagger = _botStaggers[i];
+                stagger.RemainingSeconds -= dt;
+                var handle = new AbilityBotHandle(stagger.BotHandleIndex);
+
+                if (stagger.RemainingSeconds <= 0f)
+                {
+                    _botStaggers.RemoveAt(i);
+                    _context.SetBotSpeedMultiplier(handle, 1f); // explicit clear -- nothing else resets a bot outside any active MudPuddle
+                    continue;
+                }
+
+                _context.GrantTimedBotStagger(handle, stagger.Multiplier, stagger.RemainingSeconds);
+            }
+        }
+
+        /// <summary>Mirrors <see cref="ClearMudPuddles"/>/<see cref="ClearSnackProjectiles"/>/<see cref="ClearPicnicPatch"/>'s
+        /// own explicit-reset-then-clear shape: every currently-staggered bot is set back to a plain 1x
+        /// multiplier (by its own stored handle, not a blanket <see cref="AbilityEffectContext.SetAllBotSpeedMultipliers"/>
+        /// sweep -- staggering is HerdRoar's own effect and shouldn't touch a bot MudPuddle is
+        /// independently slowing) before the list itself is cleared.</summary>
+        private void ClearBotStaggers()
+        {
+            for (int i = 0; i < _botStaggers.Count; i++)
+                _context.SetBotSpeedMultiplier(new AbilityBotHandle(_botStaggers[i].BotHandleIndex), 1f);
+
+            _botStaggers.Clear();
         }
 
         private void EmitSnackToss(AbilityRuntimeState runtimeState, AbilityTierDefinition tierDefinition)
@@ -768,11 +960,68 @@ namespace CapySwarm.Game.Abilities
 
                 if (TryDamageBotWithSnackProjectile(projectile) || projectile.LifetimeRemaining <= 0f)
                 {
+                    if (AbilityChoiceSystem.GetStageForTier(runtimeState.Tier) >= 2)
+                        AddSnackCrumbZone(projectile.Position);
+
                     FreeProjectileVisual(projectile);
                     _snackProjectiles.RemoveAt(i);
                     runtimeState.ActiveEffectCount = Math.Max(0, runtimeState.ActiveEffectCount - 1);
                 }
             }
+
+            TickSnackCrumbZones(dt);
+        }
+
+        private void AddSnackCrumbZone(Vector2 position)
+        {
+            var crumb = new SnackCrumbZone
+            {
+                Position = position,
+                Radius = SnackCrumbZoneRadius,
+                LifetimeRemaining = SnackCrumbZoneLifetimeSeconds,
+                TickRemaining = SnackCrumbZoneTickSeconds,
+                Damage = SnackCrumbZoneDamage,
+            };
+
+            crumb.Visual = CreateCircleZoneVisual(
+                "SnackCrumbZone",
+                crumb.Position,
+                crumb.Radius,
+                new Color(0.98f, 0.86f, 0.42f, 0.22f),
+                new Color(1f, 0.94f, 0.6f, 0.55f),
+                1.5f);
+
+            _snackCrumbZones.Add(crumb);
+        }
+
+        private void TickSnackCrumbZones(float dt)
+        {
+            for (int i = _snackCrumbZones.Count - 1; i >= 0; i--)
+            {
+                var crumb = _snackCrumbZones[i];
+                crumb.LifetimeRemaining -= dt;
+                if (crumb.LifetimeRemaining <= 0f)
+                {
+                    FreeEffectVisual(crumb.Visual);
+                    _snackCrumbZones.RemoveAt(i);
+                    continue;
+                }
+
+                crumb.TickRemaining -= dt;
+                if (crumb.TickRemaining <= 0f)
+                {
+                    DamageBotsInsideCircle(crumb.Position, crumb.Radius, crumb.Damage, AbilityId.SnackToss);
+                    crumb.TickRemaining = Math.Max(0.05f, SnackCrumbZoneTickSeconds);
+                }
+            }
+        }
+
+        private void ClearSnackCrumbZones()
+        {
+            for (int i = 0; i < _snackCrumbZones.Count; i++)
+                FreeEffectVisual(_snackCrumbZones[i].Visual);
+
+            _snackCrumbZones.Clear();
         }
 
         private bool TryDamageBotWithSnackProjectile(SnackProjectile projectile)
@@ -861,7 +1110,8 @@ namespace CapySwarm.Game.Abilities
         {
             Vector2 origin = _context.GetPlayerLeaderPosition();
             Vector2 normalized = direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector2.down;
-            AddThunderLashEffect(origin, normalized, tierDefinition.Range, tierDefinition.Radius);
+            int stage = AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier);
+            AddThunderLashEffect(origin, normalized, tierDefinition.Range, tierDefinition.Radius, stage);
             _context.RecordAbilityCast(AbilityId.ThunderLash, tierDefinition.Tier, 1);
             DamageBotsInLash(origin, normalized, tierDefinition.Range, tierDefinition.Radius, Math.Max(0, (int)tierDefinition.Damage));
         }
@@ -893,7 +1143,7 @@ namespace CapySwarm.Game.Abilities
             }
         }
 
-        private void AddThunderLashEffect(Vector2 origin, Vector2 direction, float range, float radius)
+        private void AddThunderLashEffect(Vector2 origin, Vector2 direction, float range, float radius, int stage)
         {
             if (!_context.CreateVisualEffectNodes)
             {
@@ -915,12 +1165,17 @@ namespace CapySwarm.Game.Abilities
                 // a raw DIRECTION only needs the axis flip, no bounds-relative translation.
                 Vector3 endLocal = new Vector3(direction.x, -direction.y, 0f) * ViewScale.PxToUnits(range);
                 float widthUnits = ViewScale.PxToUnits(Math.Max(4f, radius * 0.34f));
+                if (stage >= 1)
+                    widthUnits *= ThunderLashEvolvedWidthMultiplier;
+
                 line.SetPosition(0, Vector3.zero);
                 line.SetPosition(1, endLocal);
                 line.startWidth = widthUnits;
                 line.endWidth = widthUnits;
 
-                var color = new Color(0.92f, 0.97f, 1f, 0.88f);
+                var color = stage >= 1
+                    ? new Color(0.98f, 1f, 0.55f, 0.92f)
+                    : new Color(0.92f, 0.97f, 1f, 0.88f);
                 line.startColor = color;
                 line.endColor = color;
             }
@@ -1040,6 +1295,18 @@ namespace CapySwarm.Game.Abilities
             public GameObject Visual { get; set; }
         }
 
+        // projectile expired -- mirrors MudPuddleEffect's shape (position/radius/lifetime/tick/damage)
+        // but has no slow component and a much shorter lifetime.
+        private sealed class SnackCrumbZone
+        {
+            public Vector2 Position { get; set; }
+            public float Radius { get; set; }
+            public float LifetimeRemaining { get; set; }
+            public float TickRemaining { get; set; }
+            public int Damage { get; set; }
+            public GameObject Visual { get; set; }
+        }
+
         private sealed class MudPuddleEffect
         {
             public Vector2 Position { get; set; }
@@ -1060,6 +1327,15 @@ namespace CapySwarm.Game.Abilities
             public float EnemyTickRemaining { get; set; }
             public int FeedCount { get; set; }
             public GameObject Visual { get; set; }
+            public float PickupSpawnRemaining { get; set; }
+        }
+
+        // AddOrRefreshBotStagger/TickBotStaggers for the compose-with-MudPuddle rationale.
+        private sealed class BotStagger
+        {
+            public int BotHandleIndex { get; set; }
+            public float RemainingSeconds { get; set; }
+            public float Multiplier { get; set; }
         }
 
         // NOTE (both AddCircleEffect and CreateCircleZoneVisual below): outlineWidth is intentionally
@@ -1183,6 +1459,7 @@ namespace CapySwarm.Game.Abilities
         public AbilityDebugSnapshot(
             AbilityId id,
             int tier,
+            int stage,
             float cooldownRemaining,
             int chargeCount,
             float rechargeRemaining,
@@ -1190,6 +1467,7 @@ namespace CapySwarm.Game.Abilities
         {
             Id = id;
             Tier = tier;
+            Stage = stage;
             CooldownRemaining = cooldownRemaining;
             ChargeCount = chargeCount;
             RechargeRemaining = rechargeRemaining;
@@ -1198,6 +1476,7 @@ namespace CapySwarm.Game.Abilities
 
         public AbilityId Id { get; }
         public int Tier { get; }
+        public int Stage { get; }
         public float CooldownRemaining { get; }
         public int ChargeCount { get; }
         public float RechargeRemaining { get; }

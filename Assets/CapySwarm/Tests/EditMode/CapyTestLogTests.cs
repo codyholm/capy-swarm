@@ -143,6 +143,57 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void AbilityEvolved_WhenEnabled_LogsStageTransitionFields()
+        {
+            CapyTestLog.Enable();
+            CapyTestLog.AbilityEvolved(24, 6.5f, "SnackToss", 0, 1, 3, "threshold_overlay");
+
+            var line = CapyTestLog.LastFormattedLine;
+            AssertString(line).Contains("event=ability_evolved");
+            AssertString(line).Contains("ability_id=SnackToss");
+            AssertString(line).Contains("from_stage=0");
+            AssertString(line).Contains("to_stage=1");
+            AssertString(line).Contains("tier=3");
+            AssertString(line).Contains("source=threshold_overlay");
+
+            CapyTestLog.Disable();
+        }
+
+        [TestCase]
+        public void GoalSelected_WhenEnabled_LogsAxisAndThresholdFields_NoFrameOrTimeFields()
+        {
+            CapyTestLog.Enable();
+            CapyTestLog.GoalSelected("herd_25_any", "HerdSize", 25);
+
+            var line = CapyTestLog.LastFormattedLine;
+            AssertString(line).Contains("event=goal_selected");
+            AssertString(line).Contains("goal_id=herd_25_any");
+            AssertString(line).Contains("axis=HerdSize");
+            AssertString(line).Contains("threshold=25");
+            AssertBool(line.Contains("frame=")).IsFalse();
+            AssertBool(line.Contains("t_seconds=")).IsFalse();
+
+            CapyTestLog.Disable();
+        }
+
+        [TestCase]
+        public void GoalCompleted_WhenEnabled_LogsFrameThresholdAndBonusFields()
+        {
+            CapyTestLog.Enable();
+            CapyTestLog.GoalCompleted(42, 12.5f, "herd_25_any", 25, 25);
+
+            var line = CapyTestLog.LastFormattedLine;
+            AssertString(line).Contains("event=goal_completed");
+            AssertString(line).Contains("frame=42");
+            AssertString(line).Contains("t_seconds=");
+            AssertString(line).Contains("goal_id=herd_25_any");
+            AssertString(line).Contains("threshold=25");
+            AssertString(line).Contains("bonus=25");
+
+            CapyTestLog.Disable();
+        }
+
+        [TestCase]
         public void Summary_HasAllCounterFields()
         {
             CapyTestLog.Enable();

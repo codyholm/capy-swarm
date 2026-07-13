@@ -192,6 +192,41 @@ namespace CapySwarm.Game
                 ("source", source));
         }
 
+        /// (2-&gt;3 or 4-&gt;5) -- see AbilityChoiceSystem.DidCrossStageBoundary. Fresh grants never
+        /// reach this event.</summary>
+        public static void AbilityEvolved(int frame, float tSeconds, string abilityId, int fromStage, int toStage, int tier, string source)
+        {
+            Log("ability_evolved",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("ability_id", abilityId),
+                ("from_stage", fromStage),
+                ("to_stage", toStage),
+                ("tier", tier),
+                ("source", source));
+        }
+
+        /// (RunGoalsOrchestrator.SelectFor) -- no frame/t_seconds, since selection happens before
+        /// FixedUpdate starts ticking the round.</summary>
+        public static void GoalSelected(string goalId, string axis, int threshold)
+        {
+            Log("goal_selected",
+                ("goal_id", goalId),
+                ("axis", axis),
+                ("threshold", threshold));
+        }
+
+        /// stat first crosses its threshold -- see RunGoalsOrchestrator.Tick's completion latch.</summary>
+        public static void GoalCompleted(int frame, float tSeconds, string goalId, int threshold, int bonus)
+        {
+            Log("goal_completed",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("goal_id", goalId),
+                ("threshold", threshold),
+                ("bonus", bonus));
+        }
+
         public static void Battle(int playerSizeBefore, int playerSizeAfter, int botSizeBefore, int botSizeAfter, string result)
         {
             Log("battle",

@@ -163,7 +163,7 @@ namespace CapySwarm.UI
 
                 lines.AppendLine();
                 lines.Append(name);
-                lines.Append($" T{snapshot.Tier}");
+                lines.Append($" T{snapshot.Tier}/S{snapshot.Stage}");
                 lines.Append($" cd:{snapshot.CooldownRemaining:0.0}");
                 if (snapshot.ChargeCount > 0 || snapshot.RechargeRemaining > 0f)
                     lines.Append($" ch:{snapshot.ChargeCount} rc:{snapshot.RechargeRemaining:0.0}");

@@ -134,6 +134,8 @@ namespace CapySwarm.Tests
 
             AssertThat(system.TryConsumeBubbleGuardCharge()).IsFalse();
             AssertInt(counters.ShieldVisualRefreshes).IsEqual(2);
+            // stage 0/1 charge depletion (tier 2 here) must never reach it.
+            AssertInt(counters.TimedShieldsGranted).IsEqual(0);
         }
 
         [TestCase]
@@ -522,12 +524,21 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
-        public void ThunderLash_TierFiveFiresDelayedSecondLashFromSameDirection()
+        public void ThunderLash_TierFiveSecondLashForksFromTheFirstAndIgnoresLaterDirectionChanges()
         {
             var state = new RoundState { Mode = GameMode.Endless };
             AbilityChoiceSystem.ResetForNewRound(state);
             for (int i = 0; i < 5; i++)
                 AbilityChoiceSystem.Apply(state, AbilityId.ThunderLash);
+
+            // (20 degrees, placeholder) off the first cast's direction instead of repeating it dead-on
+            // the FIRST lash's line (player direction "right"); bot 1 sits exactly on the SECOND
+            // lash's forked line -- each lash can only ever reach its own bot, proving the fork
+            // geometrically rather than by coupling to the private constant's exact value.
+            const float forkDegrees = 20f;
+            float forkRadians = forkDegrees * Mathf.Deg2Rad;
+            var forkedDirection = new Vector2(Mathf.Cos(forkRadians), Mathf.Sin(forkRadians));
+            var secondLashBotPosition = forkedDirection * 120f;
 
             var counters = new AbilityCallbackCounters
             {
@@ -536,21 +547,23 @@ namespace CapySwarm.Tests
                 Bots =
                 {
                     new FakeBot(0, new Vector2(120f, 0f), 5, new[] { new Vector2(120f, 0f) }),
+                    new FakeBot(1, secondLashBotPosition, 5, new[] { secondLashBotPosition }),
                 }
             };
             var system = new AbilitySystem(CreateContext(counters));
             system.ResetFromState(state);
 
             system.Tick(5.2f);
-            counters.PlayerDirection = Vector2.down;
+            counters.PlayerDirection = Vector2.down; // must NOT affect the already-pending forked second lash
             system.Tick(0.17f);
             AssertInt(counters.BotDamageApplied).IsEqual(1);
+            AssertInt(counters.LastDamagedBotIndex).IsEqual(0);
 
             system.Tick(0.01f);
 
             AssertInt(counters.BotDamageApplied).IsEqual(2);
             AssertInt(counters.EffectsAdded).IsEqual(2);
-            AssertInt(counters.LastDamagedBotIndex).IsEqual(0);
+            AssertInt(counters.LastDamagedBotIndex).IsEqual(1);
         }
 
         [TestCase]

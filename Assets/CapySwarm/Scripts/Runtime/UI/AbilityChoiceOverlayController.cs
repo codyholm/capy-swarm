@@ -17,11 +17,29 @@ namespace CapySwarm.UI
         public Button Button;
         public TextMeshProUGUI Label;
         public CanvasGroup Group;
+        public Image Frame;
+        public TextMeshProUGUI Header;
 
         public void SetRevealed(bool revealed)
         {
             if (Group != null)
                 Group.alpha = revealed ? 1f : 0f;
+        }
+
+        /// <summary>Shows/tints the evolution frame and header, or hides both -- called once per
+        /// <c>ApplyCardContent</c> pass so a card that WAS an evolution pick before a reroll/reshuffle
+        /// correctly resets when its new content is a normal (non-boundary) tier.</summary>
+        public void SetEvolutionTreatment(bool isEvolution, Color frameTint)
+        {
+            if (Frame != null)
+            {
+                Frame.gameObject.SetActive(isEvolution);
+                if (isEvolution)
+                    Frame.color = frameTint;
+            }
+
+            if (Header != null)
+                Header.gameObject.SetActive(isEvolution);
         }
     }
 
@@ -29,6 +47,13 @@ namespace CapySwarm.UI
     public sealed class AbilityChoiceOverlayController : MonoBehaviour
     {
         private const float CardStaggerSeconds = 0.05f;
+
+        // (Evolution 2) pick read differently at a glance. GameSceneBuilder.BuildAbilityCard only
+        // builds the frame hidden/untinted -- these "activated" values are the runtime UI's own data,
+        // not the (Editor-only) builder's, since AbilityChoiceOverlayController.SetEvolutionTreatment
+        // is what applies them.
+        private static readonly Color Evolution1FrameTint = new Color(0.35f, 0.55f, 1f, 0.55f);
+        private static readonly Color Evolution2FrameTint = new Color(1f, 0.65f, 0.15f, 0.6f);
 
         [Header("Wiring")]
         [SerializeField] private GameController _controller;
@@ -150,6 +175,7 @@ namespace CapySwarm.UI
                 if (card.Button != null)
                     card.Button.interactable = false;
                 card.Label.text = "-";
+                card.SetEvolutionTreatment(false, default);
                 return;
             }
 
@@ -164,8 +190,29 @@ namespace CapySwarm.UI
             int currentTier = _state != null ? AbilityChoiceSystem.GetTier(_state, id) : 0;
             int nextTier = currentTier + 1;
             int maxTier = def?.MaxTier ?? 1;
-            string nextSummary = GetTierSummary(def, nextTier);
+            AbilityTierDefinition nextTierDef = GetTierDefinition(def, nextTier);
+            string nextSummary = GetTierSummary(nextTierDef);
 
+            // already owns (DidCrossStageBoundary excludes fresh grants) renders as an evolution card
+            // instead of a normal one. Guarded on StageName being populated too, so missing catalog
+            // data degrades to the normal rendering rather than a blank "EVOLVE: —" line.
+            bool isEvolution = AbilityChoiceSystem.DidCrossStageBoundary(currentTier, nextTier)
+                && !string.IsNullOrWhiteSpace(nextTierDef?.StageName);
+
+            if (isEvolution)
+            {
+                string stageName = nextTierDef.StageName;
+                int stage = AbilityChoiceSystem.GetStageForTier(nextTier);
+                Color frameTint = stage >= 2 ? Evolution2FrameTint : Evolution1FrameTint;
+                card.SetEvolutionTreatment(true, frameTint);
+
+                // ASCII-only copy (LiberationSans SDF's default atlas has caused "tofu" glyph bugs for
+                // non-ASCII punctuation before, per #47) -- a plain hyphen instead of an em dash.
+                card.Label.text = $"{stageName}\n{desc}\nEVOLVE: {stageName} - {nextSummary}";
+                return;
+            }
+
+            card.SetEvolutionTreatment(false, default);
             string tierText = currentTier <= 0
                 ? $"[0/{maxTier}] New: {nextSummary}"
                 : $"[{currentTier}/{maxTier}] Next: {nextSummary}";
@@ -173,13 +220,18 @@ namespace CapySwarm.UI
             card.Label.text = $"{name}\n{desc}\n{tierText}";
         }
 
-        private static string GetTierSummary(AbilityDefinition definition, int tier)
+        private static AbilityTierDefinition GetTierDefinition(AbilityDefinition definition, int tier)
         {
             if (definition?.Tiers == null || definition.Tiers.Count == 0)
-                return "Tier up";
+                return null;
 
             int index = Mathf.Clamp(tier, 1, definition.Tiers.Count) - 1;
-            string summary = definition.Tiers[index].Summary;
+            return definition.Tiers[index];
+        }
+
+        private static string GetTierSummary(AbilityTierDefinition tierDef)
+        {
+            string summary = tierDef?.Summary;
             return string.IsNullOrWhiteSpace(summary) ? "Tier up" : summary;
         }
 

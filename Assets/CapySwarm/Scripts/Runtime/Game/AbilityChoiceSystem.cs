@@ -16,6 +16,8 @@ namespace CapySwarm.Game
     {
         public int Tier { get; init; }
         public string Summary { get; init; }
+        // Null/empty at tiers 1-2 -- those stay the base form and keep AbilityDefinition.Name.
+        public string StageName { get; init; }
         public float CooldownSeconds { get; init; }
         public float DurationSeconds { get; init; }
         public float Radius { get; init; }
@@ -146,6 +148,28 @@ namespace CapySwarm.Game
 
             int index = Math.Min(tier, definedMaxTier) - 1;
             return def.Tiers[index];
+        }
+
+        // Evolution 1, and tier 5 is Evolution 2 -- reusing the existing tier pipeline rather than
+        // adding a second progression currency. Tier 0 (unowned) maps to base; it never surfaces as a
+        // stage transition on its own, see DidCrossStageBoundary below.
+        public static int GetStageForTier(int tier)
+        {
+            if (tier >= 5) return 2;
+            if (tier >= 3) return 1;
+            return 0;
+        }
+
+        /// <summary>True when a tier change from <paramref name="oldTier"/> to
+        /// <paramref name="newTier"/> crosses an evolution boundary (2-&gt;3 or 4-&gt;5). A fresh grant
+        /// (<paramref name="oldTier"/> &lt;= 0) never counts -- it's the ability's first pick, not an
+        /// evolution of one it already had.</summary>
+        public static bool DidCrossStageBoundary(int oldTier, int newTier)
+        {
+            if (oldTier <= 0)
+                return false;
+
+            return GetStageForTier(newTier) > GetStageForTier(oldTier);
         }
 
         private static int GetDefinedMaxTier(AbilityDefinition def)
