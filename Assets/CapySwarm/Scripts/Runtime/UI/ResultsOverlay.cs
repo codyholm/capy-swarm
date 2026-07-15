@@ -238,30 +238,24 @@ namespace CapySwarm.UI
         /// <c>MainMenuController.OnTapToStart</c> got in the same wave.</summary>
         private void OnChangeArenaPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             SceneTransition.EnsureInstance().TransitionTo(SceneNames.ArenaSelect);
         }
 
         /// through <see cref="SceneTransition"/>'s fade (Decision Log: "fades wired EVERYWHERE"),
-        /// not a raw <c>SceneManager.LoadScene</c>. Shop still stubs below (SkinsShop isn't built
-        /// yet).</summary>
+        /// not a raw <c>SceneManager.LoadScene</c>.</summary>
         private void OnHomePressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             SceneTransition.EnsureInstance().TransitionTo(SceneNames.MainMenu);
         }
 
-        private void OnShopPressed() => RequestSceneChange("Shop");
-
-        /// <summary>
-        /// per the plan; the scene-load call itself is a stub until that scene exists, matching
-        /// PauseMenu's Quit stub convention.
-        /// </summary>
-        private void RequestSceneChange(string destinationName)
+        /// scene-flow smoke suite caught. Same real-navigation pattern as
+        /// <see cref="OnHomePressed"/>/<see cref="OnChangeArenaPressed"/>.</summary>
+        private void OnShopPressed()
         {
-            Debug.Log($"[ResultsOverlay] {destinationName} → scene navigation is not wired until the earlier menu screens land (stub).");
-            if (_navStatusText != null)
-                _navStatusText.text = $"{destinationName} is not available in this build yet.";
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
+            SceneTransition.EnsureInstance().TransitionTo(SceneNames.SkinsShop);
         }
     }
 }

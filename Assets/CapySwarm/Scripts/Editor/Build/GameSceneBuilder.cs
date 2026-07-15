@@ -739,9 +739,12 @@ namespace CapySwarm.Editor.Build
             rowLayout.childForceExpandWidth = false;
             rowLayout.childForceExpandHeight = false;
 
-            Button prev = CreateButton(rowRt, "PrevButton", "<", 40f, 40f, font);
+            // 44x44, not 40x40 (touch-target audit finding, 2026-07-10): the label width below was
+            // already computed as `width - 96` = width - 2*44 - spacing(8), i.e. it always assumed a
+            // 44px button — these two were the one place in this row actually hardcoded to 40.
+            Button prev = CreateButton(rowRt, "PrevButton", "<", 44f, 44f, font);
             TextMeshProUGUI label = CreateText(rowRt, "Label", string.Empty, width - 96f, 40f, 18, font, TextAlignmentOptions.Center);
-            Button next = CreateButton(rowRt, "NextButton", ">", 40f, 40f, font);
+            Button next = CreateButton(rowRt, "NextButton", ">", 44f, 44f, font);
 
             return (label, prev, next);
         }

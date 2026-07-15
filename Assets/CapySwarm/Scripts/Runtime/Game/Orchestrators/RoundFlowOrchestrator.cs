@@ -94,7 +94,7 @@ namespace CapySwarm.Game.Orchestrators
                 Debug.LogWarning("[RoundFlow] No GlobalState — round results not persisted");
             }
 
-            AudioManager.Instance?.StopBackgroundMusic();
+            if (AudioManager.Instance != null) AudioManager.Instance.StopBackgroundMusic();
 
             Debug.Log($"[RoundFlow] Game Over — score {score}, maxHerd {state.MaxHerdSize}, botsDefeated {state.BotsDefeated}");
             RoundEnded?.Invoke(state, summary);

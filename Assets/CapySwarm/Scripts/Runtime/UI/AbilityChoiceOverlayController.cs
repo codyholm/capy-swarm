@@ -185,7 +185,6 @@ namespace CapySwarm.UI
             if (card.Button != null)
                 card.Button.interactable = true;
 
-            string name = def?.Name ?? id.ToString();
             string desc = def?.Description ?? string.Empty;
             int currentTier = _state != null ? AbilityChoiceSystem.GetTier(_state, id) : 0;
             int nextTier = currentTier + 1;
@@ -213,6 +212,7 @@ namespace CapySwarm.UI
             }
 
             card.SetEvolutionTreatment(false, default);
+            string name = def?.Name ?? id.ToString();
             string tierText = currentTier <= 0
                 ? $"[0/{maxTier}] New: {nextSummary}"
                 : $"[{currentTier}/{maxTier}] Next: {nextSummary}";
@@ -257,13 +257,13 @@ namespace CapySwarm.UI
             if (index < 0 || index >= _choices.Count)
                 return;
 
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             _controller?.PickAbility(_choices[index]);
         }
 
         private void OnRerollPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             AbilityRerollResult result = _controller?.RequestAbilityReroll();
             if (result == null)
                 return;
@@ -278,7 +278,7 @@ namespace CapySwarm.UI
                 return;
 
             AbilityId id = _choices[AbilityChoiceFlow.AutoPickIndex];
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             // Stop ticking BEFORE the pick cascades back through HideOverlay — PickAbility below calls
             // straight back into HideOverlay synchronously (re-entrancy guard, not a real race: Unity
             // is single-threaded, but this keeps AutoPick from firing twice if HideOverlay is ever

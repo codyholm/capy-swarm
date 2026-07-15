@@ -1,3 +1,4 @@
+using System.Linq;
 using CapySwarm.Game;
 using CapySwarm.Services;
 using UnityEditor;
@@ -61,9 +62,23 @@ namespace CapySwarm.Editor.Build
             loaderGo.AddComponent<BootstrapLoader>();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
+            RegisterSceneInBuildSettings();
+
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("BootstrapSceneBuilder: BuildAll complete (Bootstrap.unity).");
+        }
+
+        // ArenaSelectSceneBuilder/SkinsShopSceneBuilder, this builder never registered Bootstrap.unity
+        // in EditorBuildSettings — real builds need Bootstrap as scene 0 for the Bootstrap->MainMenu
+        // flow. Mirrors GameSceneBuilder.RegisterSceneInBuildSettings exactly (append-if-missing).
+        private static void RegisterSceneInBuildSettings()
+        {
+            var scenes = EditorBuildSettings.scenes.ToList();
+            if (scenes.Any(s => s.path == ScenePath))
+                return;
+            scenes.Add(new EditorBuildSettingsScene(ScenePath, true));
+            EditorBuildSettings.scenes = scenes.ToArray();
         }
 
         /// references via <c>SerializedObject</c> (same pattern GameSceneBuilder uses for every

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace CapySwarm.Rendering
@@ -11,11 +12,28 @@ namespace CapySwarm.Rendering
     {
         private const float PPU = ViewScale.PixelsPerUnit;
 
+        /// <summary>Safety budget for a single Tiled SpriteRenderer's per-axis tile count (D-DT-16):
+        /// Unity's tiled-mesh generator silently fails to build geometry above some undocumented
+        /// vertex/index budget rather than throwing -- observed directly in this project at 152x152
+        /// tiles (92416 vertices / 138624 indices, Mall's 64px floor tile stretched across the
+        /// 101.25-unit default arena) as the logged error "Cannot generate 9 slice most likely because
+        /// the size is too big". 32x32 (1024 quads) keeps every chunk over 20x under that observed
+        /// failure point regardless of arena size or tile texture resolution -- see
+        /// <see cref="ApplyTiled"/>.</summary>
+        private const int MaxTilesPerAxis = 32;
+
         private Rect _boundsUnits;
         private SpriteRenderer _fillRenderer;
         private SpriteRenderer _tileRenderer;
         private SpriteRenderer _gridRenderer;
         private SpriteRenderer _roadRenderer;
+
+        // Populated by ApplyTiled only when a layer's tile count exceeds MaxTilesPerAxis (Mall's floor
+        // tile today; any future arena/tile config that crosses the same budget tomorrow) -- empty
+        // otherwise, so the overwhelming majority of configs never allocate any of these.
+        private readonly List<GameObject> _tileChunks = new List<GameObject>();
+        private readonly List<GameObject> _gridChunks = new List<GameObject>();
+        private readonly List<GameObject> _roadChunks = new List<GameObject>();
 
         private Sprite _solidWhiteSprite;
 
@@ -85,6 +103,7 @@ namespace CapySwarm.Rendering
         {
             ApplyFill(fillColor);
             _tileRenderer.enabled = false;
+            DestroyChunks(_tileChunks);
         }
 
         public void ConfigureTiled(Color fillColor, Sprite tileSprite, Vector2 tileScale, Color tileModulate)
@@ -94,15 +113,11 @@ namespace CapySwarm.Rendering
             if (tileSprite == null)
             {
                 _tileRenderer.enabled = false;
+                DestroyChunks(_tileChunks);
                 return;
             }
 
-            _tileRenderer.sprite = tileSprite;
-            _tileRenderer.drawMode = SpriteDrawMode.Tiled;
-            _tileRenderer.size = _boundsUnits.size; // already Unity view units.
-            _tileRenderer.color = tileModulate;
-            _tileRenderer.transform.localPosition = _boundsUnits.center;
-            _tileRenderer.enabled = true;
+            ApplyTiled(_tileRenderer, _tileChunks, tileSprite, tileModulate);
 
             if (tileScale != Vector2.one)
                 Debug.LogWarning("ArenaFillBackground.ConfigureTiled: non-unit tileScale requested but " +
@@ -114,13 +129,16 @@ namespace CapySwarm.Rendering
         {
             _gridRenderer.enabled = enabled;
             if (!enabled)
+            {
+                DestroyChunks(_gridChunks);
                 return;
+            }
 
             Color minor = minorColorOverride ?? GetAutoGridColor(_lastFillColor, 0.08f);
             Color major = majorColorOverride ?? GetAutoGridColor(_lastFillColor, 0.14f);
 
             var tex = BuildGridTexture(Mathf.Max(8f, cellSizePx), Mathf.Max(0.5f, lineWidthPx), Mathf.Max(1, majorEvery), minor, major);
-            ApplyTiledTexture(_gridRenderer, tex, ref _gridTexture, ref _gridSprite);
+            ApplyTiledTexture(_gridRenderer, _gridChunks, tex, ref _gridTexture, ref _gridSprite);
         }
 
         public void SetRoadGrid(bool enabled, float blockSizePx, float roadWidthPx,
@@ -128,7 +146,10 @@ namespace CapySwarm.Rendering
         {
             _roadRenderer.enabled = enabled;
             if (!enabled)
+            {
+                DestroyChunks(_roadChunks);
                 return;
+            }
 
             var tex = BuildRoadTexture(
                 Mathf.Max(200f, blockSizePx),
@@ -137,7 +158,7 @@ namespace CapySwarm.Rendering
                 laneColor ?? new Color(1f, 1f, 1f, 0.35f),
                 centerLaneColor ?? new Color(1f, 0.88f, 0.25f, 0.45f),
                 crosswalkColor ?? new Color(1f, 1f, 1f, 0.55f));
-            ApplyTiledTexture(_roadRenderer, tex, ref _roadTexture, ref _roadSprite);
+            ApplyTiledTexture(_roadRenderer, _roadChunks, tex, ref _roadTexture, ref _roadSprite);
         }
 
         // ======================================================================================
@@ -162,21 +183,99 @@ namespace CapySwarm.Rendering
         /// <summary>Re-call safety: SetGrid/SetRoadGrid can run again (e.g. re-Configure), so the
         /// PREVIOUS bake tracked in <paramref name="trackedTexture"/>/<paramref name="trackedSprite"/>
         /// must be freed before the new one replaces it, or each call orphans another texture+sprite.</summary>
-        private void ApplyTiledTexture(SpriteRenderer renderer, Texture2D tex, ref Texture2D trackedTexture, ref Sprite trackedSprite)
+        private void ApplyTiledTexture(SpriteRenderer renderer, List<GameObject> chunks, Texture2D tex, ref Texture2D trackedTexture, ref Sprite trackedSprite)
         {
             DestroyRuntimeObject(trackedSprite);
             DestroyRuntimeObject(trackedTexture);
 
             var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), PPU,
                 0, SpriteMeshType.FullRect);
-            renderer.sprite = sprite;
-            renderer.drawMode = SpriteDrawMode.Tiled;
-            renderer.size = _boundsUnits.size;
-            renderer.color = Color.white;
-            renderer.transform.localPosition = _boundsUnits.center;
+            ApplyTiled(renderer, chunks, sprite, Color.white);
 
             trackedTexture = tex;
             trackedSprite = sprite;
+        }
+
+        // ======================================================================================
+        //  Chunked tiling (D-DT-16) -- shared by Tile/Grid/Road
+        // ======================================================================================
+
+        /// <summary>Assigns <paramref name="sprite"/> across the full arena bounds as a Tiled layer on
+        /// <paramref name="anchor"/>, chunking into multiple bounded child SpriteRenderers instead of
+        /// one when the naive single-renderer tile count would exceed <see cref="MaxTilesPerAxis"/>.
+        /// The common case (every arena's Grid/Road bake, and every tile sprite except Mall's undersized
+        /// floor tile) fits in one renderer and takes the same direct assignment ConfigureTiled/
+        /// ApplyTiledTexture made before this method existed -- <paramref name="chunks"/> stays empty.</summary>
+        private void ApplyTiled(SpriteRenderer anchor, List<GameObject> chunks, Sprite sprite, Color tint)
+        {
+            DestroyChunks(chunks);
+
+            Vector2 tileSize = sprite.bounds.size;
+            int tilesX = tileSize.x > 0f ? Mathf.CeilToInt(_boundsUnits.width / tileSize.x) : 1;
+            int tilesY = tileSize.y > 0f ? Mathf.CeilToInt(_boundsUnits.height / tileSize.y) : 1;
+
+            if (tilesX <= MaxTilesPerAxis && tilesY <= MaxTilesPerAxis)
+            {
+                anchor.sprite = sprite;
+                anchor.drawMode = SpriteDrawMode.Tiled;
+                anchor.size = _boundsUnits.size;
+                anchor.color = tint;
+                anchor.transform.localPosition = _boundsUnits.center;
+                anchor.enabled = true;
+                return;
+            }
+
+            // Over budget: a single renderer this size would ask Unity's tiled-mesh generator for more
+            // geometry than it can build (see MaxTilesPerAxis's doc) and silently fail to render rather
+            // than throwing. Split into a grid of child renderers, each <= MaxTilesPerAxis tiles per
+            // side, so no single Tiled mesh ever approaches that budget. Every chunk width/height is an
+            // exact tile-size multiple except the last row/column, so interior seams land exactly on a
+            // tile boundary -- only the arena's own outer edge can overhang by a partial tile, the same
+            // overhang Unity's Continuous tiling already allowed there before this fix (bounds are
+            // rarely an exact multiple of tile size). Seam-freedom verified analytically (this reasoning)
+            // and manually (real-render screenshots, both Mall's subtle floor tile and Backrooms' bolder
+            // carpet pattern, no visible discontinuity at any chunk boundary) -- not yet pinned by an
+            anchor.enabled = false;
+            anchor.sprite = null;
+
+            int chunkCols = Mathf.CeilToInt((float)tilesX / MaxTilesPerAxis);
+            int chunkRows = Mathf.CeilToInt((float)tilesY / MaxTilesPerAxis);
+            float chunkWidthUnits = MaxTilesPerAxis * tileSize.x;
+            float chunkHeightUnits = MaxTilesPerAxis * tileSize.y;
+
+            for (int row = 0; row < chunkRows; row++)
+            {
+                float chunkBottom = _boundsUnits.yMin + (row * chunkHeightUnits);
+                float chunkHeight = Mathf.Min(chunkHeightUnits, _boundsUnits.yMax - chunkBottom);
+                for (int col = 0; col < chunkCols; col++)
+                {
+                    float chunkLeft = _boundsUnits.xMin + (col * chunkWidthUnits);
+                    float chunkWidth = Mathf.Min(chunkWidthUnits, _boundsUnits.xMax - chunkLeft);
+
+                    var go = new GameObject($"{anchor.name}Chunk_{row}_{col}");
+                    go.transform.SetParent(transform, false);
+                    var sr = go.AddComponent<SpriteRenderer>();
+                    sr.sortingOrder = anchor.sortingOrder;
+                    sr.sprite = sprite;
+                    sr.drawMode = SpriteDrawMode.Tiled;
+                    sr.size = new Vector2(chunkWidth, chunkHeight);
+                    sr.color = tint;
+                    sr.transform.localPosition = new Vector3(chunkLeft + (chunkWidth * 0.5f), chunkBottom + (chunkHeight * 0.5f), 0f);
+                    sr.enabled = true; // matches the sibling "fits" branch above -- explicit, though a fresh SpriteRenderer already defaults to enabled.
+                    chunks.Add(go);
+                }
+            }
+        }
+
+        /// <summary>Destroys chunk GameObjects created by a previous over-budget ApplyTiled call (re-call
+        /// safety, same rationale as ApplyTiledTexture's tracked-sprite/texture cleanup above). Not
+        /// needed for final teardown -- chunks are ordinary children of this component's own transform,
+        /// so OnDestroy's DestroyImmediate on the root already cascades to them like any other child.</summary>
+        private static void DestroyChunks(List<GameObject> chunks)
+        {
+            for (int i = 0; i < chunks.Count; i++)
+                DestroyRuntimeObject(chunks[i]);
+            chunks.Clear();
         }
 
         // ======================================================================================

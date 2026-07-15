@@ -96,7 +96,7 @@ namespace CapySwarm.UI
 
         private void OnActionClicked()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             switch (_currentState)
             {
                 case StyleFactory.SkinVisualState.Unlocked:

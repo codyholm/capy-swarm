@@ -3,6 +3,8 @@
     "rootNamespace": "CapySwarm",
     "references": [
         "CapySwarm.Runtime",
+        "CapySwarm.Editor",
+        "CapySwarm.Core",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "UnityEngine.UI",

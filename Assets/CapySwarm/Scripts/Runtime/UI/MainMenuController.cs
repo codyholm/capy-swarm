@@ -85,7 +85,7 @@ namespace CapySwarm.UI
         /// every other real navigation call site.</summary>
         private void OnTapToStart()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             SceneTransition.EnsureInstance().TransitionTo(SceneNames.ArenaSelect);
         }
 

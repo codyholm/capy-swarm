@@ -112,13 +112,13 @@ namespace CapySwarm.UI
 
         private void OnResumeButtonPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             Close();
         }
 
         private void OnSettingsButtonPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
 
             if (_activeSettingsModal != null || _settingsModalPrefab == null)
                 return;
@@ -182,9 +182,9 @@ namespace CapySwarm.UI
 
         private void OnQuitPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
 
-            AudioManager.Instance?.StopBackgroundMusic();
+            if (AudioManager.Instance != null) AudioManager.Instance.StopBackgroundMusic();
 
             // fade (Decision Log: "fades wired EVERYWHERE"), matching ResultsOverlay.OnHomePressed.
             //

@@ -511,6 +511,41 @@ namespace CapySwarm.Game
             _ctx.BotManager.SpawnEnemyType(_ctx.State, playerPosition, _ctx.ArenaBotSpeedMultiplier, enemyType, count);
         }
 
+        private void SpawnDemoFlaggedEnemies()
+        {
+            if (!_ctx.DemoModeEnabled)
+                return;
+            if (_ctx.BotManager == null || _ctx.State?.ArenaConfig == null || _playerHerd == null)
+                return;
+
+            Vector2 playerPosition = _playerHerd.LeaderPosition;
+
+            if (DemoMode.SpawnAllEnemies())
+                _ctx.BotManager.SpawnEnemyRoster(_ctx.State, playerPosition, _ctx.ArenaBotSpeedMultiplier);
+
+            string enemyRaw = DemoMode.GetSpawnEnemyRaw();
+            if (string.IsNullOrWhiteSpace(enemyRaw))
+                return;
+
+            if (!DemoMode.TryParseEnemyType(enemyRaw, out EnemyType enemyType))
+            {
+                string message = $"Unknown enemy '{enemyRaw}'.";
+                DemoReport.AddFailure("invalid_demo_spawn_enemy", message, _ctx.DemoFrameCount);
+                Debug.LogError($"[DemoMode] {message} Skipping selected enemy spawn.");
+                return;
+            }
+
+            string countRaw = DemoMode.GetSpawnEnemyCountRaw();
+            if (!DemoMode.TryParseEnemySpawnCount(countRaw, out int count, out string error))
+            {
+                DemoReport.AddFailure("invalid_demo_spawn_enemy_count", error, _ctx.DemoFrameCount);
+                Debug.LogError($"[DemoMode] Invalid --demo_spawn_enemy_count value: {error} Skipping selected enemy spawn.");
+                return;
+            }
+
+            _ctx.BotManager.SpawnEnemyType(_ctx.State, playerPosition, _ctx.ArenaBotSpeedMultiplier, enemyType, count);
+        }
+
         private void BootstrapDemoAbilityAutomation()
         {
             if (!_ctx.DemoModeEnabled)

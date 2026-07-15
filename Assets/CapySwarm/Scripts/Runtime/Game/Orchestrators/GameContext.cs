@@ -35,6 +35,13 @@ namespace CapySwarm.Game.Orchestrators
         public float ArenaBotSpeedMultiplier = 1f;
         public bool UsePhysicsObstacles;
         public bool DemoModeEnabled;
+
+        /// <summary>Fired whenever <see cref="AbilitySystem"/> actually casts an ability (see
+        /// AbilitiesOrchestrator's RecordAbilityCast) — unconditional, every round, not just demo runs,
+        /// mirroring how CapyTestLog/DemoReport are always called and gate themselves internally on
+        /// their own Enable() flag. GameController wires this to --demo_capture_on_ability
+        /// isn't set, so leaving this always-wired costs one cheap delegate check per cast.</summary>
+        public Action<AbilityId, int, int> OnAbilityCast;
         public bool DemoHideUi;
         public int? DemoSeed;
         public int DemoRunSeconds;

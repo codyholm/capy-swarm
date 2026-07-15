@@ -20,14 +20,14 @@ namespace CapySwarm.Editor.Build
 
         private static readonly (string Header, string Body)[] Pages =
         {
-            ("Movement",
+            ("🕹️ Movement",
                 "Touch: Drag the joystick to move\nDesktop: WASD or Arrow keys\n\nYour capy follows where you lead!"),
-            ("Food & Growth",
+            ("🍎 Food & Growth",
                 "Collect food to grow your swarm\nEach food = +1 follower\n\nBigger swarm = higher score!"),
-            ("Battles & Obstacles",
-                "Collide with smaller herds to absorb them\nAvoid larger herds — you'll shrink!\n\nWatch out for obstacles."),
-            ("Modes & Power-ups",
-                "BATTLE: 3 lives, survive as long as you can\nChoose upgrades every score threshold\n\nPickups:\nShield — blocks one hit\nEnergy — restores a life (Battle only)"),
+            ("⚔️ Battles & Obstacles",
+                "Collide with smaller herds to absorb them\nAvoid larger herds — you'll shrink!\n\nWatch out for obstacles ⚠️"),
+            ("🎮 Modes & Power-ups",
+                "BATTLE: 3 lives, survive as long as you can\nChoose upgrades every score threshold\n\nPickups:\n🛡️ Shield — blocks one hit\n💚 Energy — restores a life (Battle only)"),
         };
 
         [MenuItem("CapySwarm/Rebuild Tutorial Overlay Prefab")]
@@ -68,7 +68,7 @@ namespace CapySwarm.Editor.Build
                 layout.childForceExpandWidth = true;
                 layout.childForceExpandHeight = false;
 
-                CreateRowText(content, "TitleLabel", "How to Play", 50f, palette.SizeScale.XL, font, FontStyles.Bold);
+                CreateRowText(content, "TitleLabel", "❓ How to Play", 50f, palette.SizeScale.XL, font, FontStyles.Bold);
 
                 GameObject[] pageObjects = BuildPages(content, font, palette);
                 Image[] dots = BuildPageIndicator(content, Pages.Length);
@@ -281,7 +281,7 @@ namespace CapySwarm.Editor.Build
             var tmp = go.AddComponent<TextMeshProUGUI>();
             tmp.font = font;
             tmp.fontSize = fontSize;
-            tmp.text = text;
+            EmojiTextUtil.Apply(tmp, text);
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.color = Color.white;
             tmp.fontStyle = fontStyle;

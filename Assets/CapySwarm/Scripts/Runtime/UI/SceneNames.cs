@@ -7,10 +7,11 @@ namespace CapySwarm.UI
     /// <c>MainMenuController</c>/<c>ArenaSelectController</c>/<c>ResultsOverlay</c>/<c>PauseMenu</c>/
     ///
     /// Only lists scenes that ACTUALLY EXIST — <c>SettingsModal</c> is deliberately absent (and always
-    /// will be): it's a prefab instantiated as an overlay, never a scene load (Decision Log). Any
-    /// remaining un-built screen's call sites stay on the documented log+status-text stub convention
-    /// (<see cref="ResultsOverlay"/>'s <c>RequestSceneChange</c>, <c>PauseMenu.OnQuitPressed</c>)
-    /// rather than referencing a scene name that would throw at runtime if actually loaded.
+    /// will be): it's a prefab instantiated as an overlay, never a scene load (Decision Log). Earlier
+    /// rather than reference a scene name that would throw at runtime if actually loaded
+    /// SkinsShop.unity's own <c>SceneNames.SkinsShop</c> entry below existed for it to target); as of
+    /// that wave every real screen call site is wired to a genuine destination, so that convention
+    /// has no live example left in this codebase.
     /// </summary>
     public static class SceneNames
     {

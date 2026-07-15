@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Engine-free Tier 0 tests compile the Core sources directly into this assembly. The same files
+    therefore run under both Unity and .NET without a duplicated implementation or a dependency on
+    Unity-generated project files.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CapySwarm.Tests</RootNamespace>
+    <AssemblyName>CapySwarm.Tests.Logic</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Engine-independent production sources. -->
+    <Compile Include="../../Assets/CapySwarm/Scripts/Core/**/*.cs" />
+
+    <!-- Assertion helpers shared with the Unity EditMode tests. -->
+    <Compile Include="../../Assets/CapySwarm/Tests/EditMode/TestAssertions.cs" Link="Shim/TestAssertions.cs" />
+
+    <!-- Tier 0 test cases. -->
+    <Compile Include="tests/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+  </ItemGroup>
+
+</Project>

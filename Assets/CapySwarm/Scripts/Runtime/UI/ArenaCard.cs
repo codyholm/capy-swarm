@@ -77,7 +77,7 @@ namespace CapySwarm.UI
 
         private void OnPlayClicked()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             PlayRequested?.Invoke(CurrentArenaId);
         }
     }

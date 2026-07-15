@@ -53,6 +53,7 @@ namespace CapySwarm.Tests
         {
             var ctx = BuildContext(reportPath: "memory://snapshot.json", elapsedTime: 0.5f, runSeconds: 10);
             ctx.DemoSnapshotEverySeconds = 0.5f;
+            ctx.BotManager = BuildBotManagerWithOneBot(EnemyType.Lion, out int expectedSegments);
             DemoReport.Enable(ctx.DemoReportPath);
             DemoReport.Begin("mall", "endless", seed: 42, runSeconds: ctx.DemoRunSeconds);
 
@@ -71,8 +72,43 @@ namespace CapySwarm.Tests
             Assert.AreEqual(4, snapshots[0]["pressure_level"]);
             Assert.AreEqual(1, snapshots[0]["energy_spawn_rate_level"]);
             Assert.AreEqual(1.25f, (float)snapshots[0]["speed_multiplier"], 1e-6f);
-            Assert.IsFalse(snapshots[0].ContainsKey("bot_metrics"),
-                "D-behavior-3: bot_metrics stays absent until a ComputeOverlapMetrics equivalent is implemented.");
+
+            // segments/overlap_pairs are asserted structurally rather than pinned to a specific number:
+            // SpawnBotAt rolls a random starting follower count (GameConstants.BotStartingSizeMin/Max),
+            // so the exact geometry (and therefore overlap_pairs/min_separation_ratio/max_penetration_px)
+            // is a function of that roll, not a fixed value this test should predict.
+            Assert.IsTrue(snapshots[0].ContainsKey("bot_metrics"), "bot_metrics must be present once bots exist.");
+            var botMetrics = (List<Dictionary<string, object>>)snapshots[0]["bot_metrics"];
+            Assert.AreEqual(1, botMetrics.Count, "one bot_metrics row per bot.");
+            var row = botMetrics[0];
+            Assert.AreEqual("lion", row["enemy_type"]);
+            Assert.AreEqual(expectedSegments, row["segments"], "segments must equal the bot's actual TotalSize.");
+            Assert.GreaterOrEqual((int)row["overlap_pairs"], 0);
+            Assert.GreaterOrEqual((float)row["min_separation_ratio"], 0f);
+            Assert.GreaterOrEqual((float)row["max_penetration_px"], 0f);
+        }
+
+        /// <summary>Builds a real <see cref="BotManager"/> with exactly one spawned bot — the minimum
+        /// needed to exercise <see cref="DemoOrchestrator"/>'s new bot_metrics row-building loop. Mirrors
+        /// <c>BotManagerTests</c>' own headless construction (a bare GameObject + HerdView stands in for
+        /// the bot prefab; <see cref="BotManager.SpawnBotAt"/> is proven EditMode-safe already —
+        /// <see cref="BotManager.ClearBots"/>'s doc comment notes StartRound's own EditMode tests already
+        /// spawn bots this way with no Play Mode). Returns the spawned bot's actual segment count
+        /// (<c>expectedSegments</c>) via <c>out</c> — <see cref="BotManager.SpawnBotAt"/> rolls a random
+        /// starting size, so the caller reads it back rather than assuming one.</summary>
+        private BotManager BuildBotManagerWithOneBot(EnemyType enemyType, out int expectedSegments)
+        {
+            var botPrefab = new GameObject("BotPrefab");
+            botPrefab.AddComponent<HerdView>();
+            _spawned.Add(botPrefab);
+
+            var container = new GameObject("BotsContainer").transform;
+            _spawned.Add(container.gameObject);
+
+            var botManager = new BotManager(botPrefab, container, (clearance, avoid, avoidRadius, margin) => Vector2.zero);
+            botManager.SpawnBotAt(new Vector2(50f, 50f), speedMultiplier: 1f, arenaBotSpeedMultiplier: 1f, enemyType: enemyType);
+            expectedSegments = botManager.Bots[0].TotalSize;
+            return botManager;
         }
 
         [Test]

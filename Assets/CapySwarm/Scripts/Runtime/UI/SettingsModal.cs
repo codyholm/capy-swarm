@@ -166,35 +166,35 @@ namespace CapySwarm.UI
 
         private void OnMusicToggled(bool enabled)
         {
-            AudioManager.Instance?.PlaySFX(SFX.Toggle);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Toggle);
             if (GlobalState.Instance != null) GlobalState.Instance.SetMusicEnabled(enabled);
             ApplyToggleStyle(_musicPanel, _musicLabel, _musicBaseText, enabled);
         }
 
         private void OnSoundToggled(bool enabled)
         {
-            AudioManager.Instance?.PlaySFX(SFX.Toggle);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Toggle);
             if (GlobalState.Instance != null) GlobalState.Instance.SetSoundEnabled(enabled);
             ApplyToggleStyle(_soundPanel, _soundLabel, _soundBaseText, enabled);
         }
 
         private void OnHapticsToggled(bool enabled)
         {
-            AudioManager.Instance?.PlaySFX(SFX.Toggle);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Toggle);
             if (GlobalState.Instance != null) GlobalState.Instance.SetHapticsEnabled(enabled);
             ApplyToggleStyle(_hapticsPanel, _hapticsLabel, _hapticsBaseText, enabled);
         }
 
         private void OnReducedMotionToggled(bool enabled)
         {
-            AudioManager.Instance?.PlaySFX(SFX.Toggle);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Toggle);
             if (GlobalState.Instance != null) GlobalState.Instance.SetReducedMotionMode(enabled);
             ApplyToggleStyle(_reducedMotionPanel, _reducedMotionLabel, _reducedMotionBaseText, enabled);
         }
 
         private void OnHighContrastToggled(bool enabled)
         {
-            AudioManager.Instance?.PlaySFX(SFX.Toggle);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Toggle);
             if (GlobalState.Instance != null) GlobalState.Instance.SetHighContrastMode(enabled);
             ApplyToggleStyle(_highContrastPanel, _highContrastLabel, _highContrastBaseText, enabled);
         }
@@ -230,14 +230,14 @@ namespace CapySwarm.UI
 
         private void OnJoystickModeChanged(int index)
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             if (GlobalState.Instance != null)
                 GlobalState.Instance.SetJoystickMode((VirtualJoystickMode)index);
         }
 
         private void OnUnlockAllArenasPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             if (GlobalState.Instance == null) return;
             foreach (ArenaId arenaId in Enum.GetValues(typeof(ArenaId)))
                 GlobalState.Instance.UnlockArena(arenaId);
@@ -245,14 +245,14 @@ namespace CapySwarm.UI
 
         private void OnAddCoinsPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             if (GlobalState.Instance != null)
                 GlobalState.Instance.AddCoins(DevAddCoinsAmount);
         }
 
         private void OnShowSpriteShowcasePressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             if (GlobalState.Instance == null) return;
             GlobalState.Instance.ShowSpriteShowcase = !GlobalState.Instance.ShowSpriteShowcase;
             UpdateShowSpriteShowcaseLabel();
@@ -269,7 +269,7 @@ namespace CapySwarm.UI
         /// trigger — see class doc.</summary>
         private void OnHowToPlayPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             if (_activeTutorialOverlay != null || _tutorialOverlayPrefab == null)
                 return;
 
@@ -342,7 +342,7 @@ namespace CapySwarm.UI
                 return;
             }
 
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             Closed?.Invoke();
 
             // Application.isPlaying guard (same fix every other self-managing MonoBehaviour in this

@@ -146,8 +146,9 @@ namespace CapySwarm.Editor.Build
 
         private static TextMeshProUGUI BuildTitleText(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
         {
-            var text = CreateText(contentRt, "TitleText", "SKINS SHOP", 800f, 70f, palette.SizeScale.XL, font, TextAlignmentOptions.Center);
+            var text = CreateText(contentRt, "TitleText", string.Empty, 800f, 70f, palette.SizeScale.XL, font, TextAlignmentOptions.Center);
             text.fontStyle = FontStyles.Bold;
+            EmojiTextUtil.Apply(text, "👗 SKINS SHOP");
             var rt = text.rectTransform;
             rt.anchorMin = new Vector2(0.5f, 1f);
             rt.anchorMax = new Vector2(0.5f, 1f);
@@ -158,7 +159,12 @@ namespace CapySwarm.Editor.Build
 
         private static TextMeshProUGUI BuildCoinsLabel(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
         {
-            var text = CreateText(contentRt, "CoinsLabel", "💰 0", 400f, 50f, palette.SizeScale.LG, font, TextAlignmentOptions.Center);
+            var text = CreateText(contentRt, "CoinsLabel", string.Empty, 400f, 50f, palette.SizeScale.LG, font, TextAlignmentOptions.Center);
+            // Baked through EmojiTextUtil.Apply rather than a raw literal (real tofu bug, QA-20): this
+            // design-time text ships in the scene file as-is until SkinsShopController.OnEnable ever
+            // runs, which never happens under Edit-Mode-only tooling — a raw "💰 0" literal on the base
+            // font (no emoji glyphs) rendered as a missing-glyph tofu box in exactly that capture.
+            EmojiTextUtil.Apply(text, "💰 0");
             var rt = text.rectTransform;
             rt.anchorMin = new Vector2(0.5f, 1f);
             rt.anchorMax = new Vector2(0.5f, 1f);

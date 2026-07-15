@@ -17,8 +17,8 @@ namespace CapySwarm.Editor.Capture
     /// </summary>
     public static class SceneScreenshotTool
     {
-        private const string OutputDir = "reports/earlier-mainmenu";
-        private const string ArenaSelectOutputDir = "reports/earlier-arenaselect";
+        private const string OutputDir = ".artifacts/shots/main-menu";
+        private const string ArenaSelectOutputDir = ".artifacts/shots/arena-select";
 
         [MenuItem("CapySwarm/Theme/Capture Main Menu Screenshot")]
         public static void CaptureMainMenuMenu()

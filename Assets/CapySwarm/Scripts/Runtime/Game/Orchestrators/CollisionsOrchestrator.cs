@@ -67,14 +67,14 @@ namespace CapySwarm.Game.Orchestrators
         {
             var state = ctx.State;
             ctx.PlayerHerd.PulseLeader();
-            AudioManager.Instance?.PlaySFX(SFX.FoodPickup);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.FoodPickup);
 
             ctx.FoodEatenThisRound++;
             if (ctx.FoodEatenThisRound >= GameConstants.FoodPerSegment)
             {
                 ctx.PlayerHerd.Grow(GameConstants.FoodGrowthAmount);
                 ctx.FoodEatenThisRound = 0;
-                AudioManager.Instance?.PlaySFX(SFX.Grow);
+                if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Grow);
 
                 if (ctx.PlayerHerd.TotalSize > state.MaxHerdSize)
                     state.MaxHerdSize = ctx.PlayerHerd.TotalSize;
@@ -101,7 +101,7 @@ namespace CapySwarm.Game.Orchestrators
 
                 CapyTestLog.Pickup("coin", "player", ctx.PlayerHerd.TotalSize);
                 DemoReport.Inc("total_pickups");
-                AudioManager.Instance?.PlaySFX(SFX.CoinPickup);
+                if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.CoinPickup);
                 break;
             }
         }
@@ -139,7 +139,7 @@ namespace CapySwarm.Game.Orchestrators
 
                 GrantShield(ctx, GameConstants.ShieldDuration);
                 ctx.Pickups.Release(s);
-                AudioManager.Instance?.PlaySFX(SFX.ShieldPickup);
+                if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ShieldPickup);
 
                 CapyTestLog.Pickup("shield", "player", ctx.PlayerHerd.TotalSize);
                 DemoReport.Inc("total_pickups");
@@ -187,7 +187,7 @@ namespace CapySwarm.Game.Orchestrators
                     ctx.PlayerHerd.Shrink(GameConstants.ObstacleCollisionPenalty);
                     ctx.PlayerHerd.FlashDamage();
                     ctx.PlayerHerd.StartDamageFlicker(GameConstants.DamageFlickerDuration);
-                    AudioManager.Instance?.PlaySFX(SFX.HitObstacle);
+                    if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.HitObstacle);
 
                     if (state.Mode == GameMode.Endless && ctx.PlayerHerd.TotalSize <= 1)
                     {
@@ -282,7 +282,7 @@ namespace CapySwarm.Game.Orchestrators
                             ctx.PlayerHerd.Shrink(actualLoss);
                             ctx.PlayerHerd.FlashDamage();
                             ctx.PlayerHerd.StartDamageFlicker(GameConstants.DamageFlickerDuration);
-                            AudioManager.Instance?.PlaySFX(SFX.Damage);
+                            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Damage);
                         }
                     }
                 }

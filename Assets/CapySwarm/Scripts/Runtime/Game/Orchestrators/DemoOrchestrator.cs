@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using CapySwarm.Types;
 
@@ -69,6 +70,30 @@ namespace CapySwarm.Game.Orchestrators
             int energySpawnRateLevel = ctx.State != null ? ctx.State.EnergySpawnRateLevel : 0;
             float speedMultiplier = ctx.State != null ? ctx.State.CurrentSpeedMultiplier : 1.0f;
 
+            object botMetrics = null;
+            if (ctx.BotManager != null && ctx.BotManager.Bots.Count > 0)
+            {
+                var bots = ctx.BotManager.Bots;
+                var rows = new List<Dictionary<string, object>>(bots.Count);
+                for (int i = 0; i < bots.Count; i++)
+                {
+                    HerdView bot = bots[i];
+                    if (bot == null)
+                        continue;
+
+                    HerdState.OverlapMetrics metrics = bot.ComputeOverlapMetrics(radiusMultiplier: 1.0f);
+                    rows.Add(new Dictionary<string, object>
+                    {
+                        ["enemy_type"] = bot.EnemyType.HasValue ? bot.EnemyType.Value.ToString().ToLowerInvariant() : "unknown",
+                        ["segments"] = metrics.SegmentCount,
+                        ["overlap_pairs"] = metrics.OverlapPairs,
+                        ["min_separation_ratio"] = metrics.MinSeparationRatio,
+                        ["max_penetration_px"] = metrics.MaxPenetrationPx,
+                    });
+                }
+                botMetrics = rows;
+            }
+
             DemoReport.AddSnapshot(
                 ctx.DemoFrameCount,
                 tSeconds,
@@ -82,7 +107,7 @@ namespace CapySwarm.Game.Orchestrators
                 pressureLevel,
                 energySpawnRateLevel,
                 speedMultiplier,
-                botMetrics: null);
+                botMetrics: botMetrics);
         }
     }
 }

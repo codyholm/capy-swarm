@@ -112,14 +112,14 @@ namespace CapySwarm.UI
 
         private void OnPrevClicked()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             _currentIndex = ArenaSelectFlow.PreviousIndex(_currentIndex, ProgressionHelper.ArenaOrder.Length);
             RefreshCard();
         }
 
         private void OnNextClicked()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             _currentIndex = ArenaSelectFlow.NextIndex(_currentIndex, ProgressionHelper.ArenaOrder.Length);
             RefreshCard();
         }

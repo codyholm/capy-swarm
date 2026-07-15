@@ -130,6 +130,14 @@ __pycache__/
 # *.csproj ignore above, which targets Unity's auto-regenerated root-level project files.
 !/devtools/dotnet/*.csproj
 
+# dotnet Tier-0 build output (devtools/dotnet/CapySwarm.Tests.Logic.csproj)
+/devtools/dotnet/bin/
+/devtools/dotnet/obj/
+
+# devtools/dotnet's csproj is hand-authored (not Unity-generated) - exempt it from the blanket
+# *.csproj ignore above, which targets Unity's auto-regenerated root-level project files.
+!/devtools/dotnet/*.csproj
+
 # ---- IDE / OS ----
 .vscode/
 .idea/

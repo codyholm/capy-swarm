@@ -673,6 +673,7 @@ namespace CapySwarm.Game.Orchestrators
             CapyTestLog.AbilityCast(frame, t, id.ToString(), tier, count);
             DemoReport.AddAbilityEvent(frame, t, "ability_cast", id.ToString(),
                 new Dictionary<string, object> { ["tier"] = tier, ["count"] = count });
+            ctx?.OnAbilityCast?.Invoke(id, tier, count);
         }
 
         private static void RecordAbilityHit(GameContext ctx, AbilityId id, int damage, bool defeated)

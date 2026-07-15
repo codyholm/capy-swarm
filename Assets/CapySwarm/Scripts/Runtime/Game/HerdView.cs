@@ -319,6 +319,12 @@ namespace CapySwarm.Game
         public bool LeaderCollidesWith(Vector2 positionPx, float radiusPx)
             => _state != null && _state.LeaderCollidesWith(positionPx, radiusPx);
 
+        /// metric (demo/autotest bot_metrics telemetry) — delegates to <see cref="HerdState.ComputeOverlapMetrics"/>.</summary>
+        public HerdState.OverlapMetrics ComputeOverlapMetrics(float radiusMultiplier = 1.0f)
+            => _state != null
+                ? _state.ComputeOverlapMetrics(radiusMultiplier)
+                : new HerdState.OverlapMetrics(1, 0, 1.0f, 0f);
+
         // ---- size / scale forwarders ----
 
         public void SetEnemyType(EnemyType type)

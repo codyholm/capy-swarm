@@ -55,7 +55,7 @@ namespace CapySwarm.UI
 
         private void OnTabPressed(int tabIndex)
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             SetActiveTab(tabIndex);
             TabSelected?.Invoke(tabIndex);
         }

@@ -35,6 +35,10 @@ namespace CapySwarm.Game
         private int[] _followerColBuffer = System.Array.Empty<int>();
         private readonly Dictionary<int, int> _followerIndexByGridKey = new Dictionary<int, int>();
 
+        // across calls the same way the three-pass buffers above are (demo/autotest diagnostics only,
+        // called once per bot per snapshot -- not a hot path, but no reason to allocate every call).
+        private readonly List<Vector2> _overlapMetricsScratch = new List<Vector2>();
+
         // Size layers (shared by herd simulation and presentation): Layer 2 category scales + Layer 3 multiplier.
         private float _leaderCategoryScale = 1.0f;
         private float _followerCategoryScale = 1.0f;
@@ -190,6 +194,74 @@ namespace CapySwarm.Game
 
         public bool LeaderCollidesWith(Vector2 positionPx, float radiusPx)
             => Vector2.Distance(_leaderPosition, positionPx) < GetEffectiveLeaderRadius() + radiusPx;
+
+        public readonly struct OverlapMetrics
+        {
+            public readonly int SegmentCount;
+            public readonly int OverlapPairs;
+            public readonly float MinSeparationRatio;
+            public readonly float MaxPenetrationPx;
+
+            public OverlapMetrics(int segmentCount, int overlapPairs, float minSeparationRatio, float maxPenetrationPx)
+            {
+                SegmentCount = segmentCount;
+                OverlapPairs = overlapPairs;
+                MinSeparationRatio = minSeparationRatio;
+                MaxPenetrationPx = maxPenetrationPx;
+            }
+        }
+
+        public OverlapMetrics ComputeOverlapMetrics(float radiusMultiplier = 1.0f)
+        {
+            // If we don't know footprints yet, fall back to a neutral baseline rather than a zero radius.
+            float followerWidth = HerdFormationMath.GetRenderedWidthPxOrFallback(_followerRenderedFootprintPx, _collisionScale);
+            float leaderWidth = HerdFormationMath.GetRenderedWidthPxOrFallback(_leaderRenderedFootprintPx, _collisionScale);
+
+            float followerRadius = (followerWidth * 0.5f) * GameConstants.FollowerSeparationMultiplier * radiusMultiplier;
+            float leaderRadius = (leaderWidth * 0.5f) * GameConstants.HeroSeparationMultiplier * radiusMultiplier;
+
+            int n = 1 + _followerCount;
+            if (n <= 1)
+                return new OverlapMetrics(n, 0, 1.0f, 0f);
+
+            GetSegmentPositions(_overlapMetricsScratch); // index 0 = leader, rest = followers.
+
+            int overlaps = 0;
+            float minRatio = float.PositiveInfinity;
+            float maxPenetration = 0f;
+
+            for (int i = 0; i < n; i++)
+            {
+                float ri = (i == 0) ? leaderRadius : followerRadius;
+                for (int j = i + 1; j < n; j++)
+                {
+                    float rj = followerRadius;
+                    float required = ri + rj;
+
+                    float dist = Vector2.Distance(_overlapMetricsScratch[i], _overlapMetricsScratch[j]);
+
+                    if (required > 0.0001f)
+                    {
+                        float ratio = dist / required;
+                        if (ratio < minRatio)
+                            minRatio = ratio;
+                    }
+
+                    if (dist < required)
+                    {
+                        overlaps++;
+                        float penetration = required - dist;
+                        if (penetration > maxPenetration)
+                            maxPenetration = penetration;
+                    }
+                }
+            }
+
+            if (!float.IsFinite(minRatio))
+                minRatio = 1.0f;
+
+            return new OverlapMetrics(n, overlaps, minRatio, maxPenetration);
+        }
 
         // ==================== SIZE / SCALE SETTERS ====================
 

@@ -38,7 +38,7 @@ namespace CapySwarm.Editor.Import
             ApplyAstcOverride(importer, "Android");
         }
 
-        private static void ApplyAstcOverride(TextureImporter importer, string platform)
+        internal static void ApplyAstcOverride(TextureImporter importer, string platform)
         {
             var ps = importer.GetPlatformTextureSettings(platform);
             ps.overridden = true;

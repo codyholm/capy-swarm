@@ -1,0 +1,33 @@
+name: test
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  logic-tests:
+    name: Tier 0 logic tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.416'
+
+      - run: dotnet test CapySwarm.Tests.Logic.csproj -- NUnit.TestOutputXml=$GITHUB_WORKSPACE/reports/dotnet
+        working-directory: devtools/dotnet
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: dotnet-test-reports
+          path: reports/dotnet/**
+          if-no-files-found: warn

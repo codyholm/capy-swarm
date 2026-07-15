@@ -3,13 +3,19 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using CapySwarm.Config;
+using CapySwarm.Game;
+using CapySwarm.Types;
 
 namespace CapySwarm.Validation
 {
     public static class AssetAudit
     {
         private const string ScriptsRoot = "Assets/Scripts";
+        private const string ScenesRoot = "Assets/Scenes";
         private static readonly string[] ForbiddenSegments = { "assetlib", "_RawSource" };
 
         // Matches Resources.Load("path") and Resources.Load<Type>("path"),
@@ -117,6 +123,19 @@ namespace CapySwarm.Validation
                 }
             }
 
+            // (3) ArtCatalog key resolution.
+            var catalogGaps = AuditArtCatalog();
+
+            // (4) Registry completeness: every base arena has a prefab, every enemy species has an
+            // animation set.
+            var registryGaps = AuditRegistryCompleteness();
+
+            // (5) Missing object references across every scene and every project prefab.
+            var missingRefs = AuditMissingReferences();
+
+            // (6) Touch-target size across every scene and every project prefab.
+            var touchTargetResult = TouchTargetAudit.Validate();
+
             foreach (string m in missing)
             {
                 Debug.LogError($"asset_audit: missing Resources ref -> {m}");
@@ -125,12 +144,239 @@ namespace CapySwarm.Validation
             {
                 Debug.LogError($"asset_audit: forbidden asset path -> {f}");
             }
+            foreach (string c in catalogGaps)
+            {
+                Debug.LogError($"asset_audit: catalog gap -> {c}");
+            }
+            foreach (string r in registryGaps)
+            {
+                Debug.LogError($"asset_audit: registry gap -> {r}");
+            }
+            foreach (string mr in missingRefs)
+            {
+                Debug.LogError($"asset_audit: missing object reference -> {mr}");
+            }
+            foreach (var tt in touchTargetResult.Violations)
+            {
+                Debug.LogError($"asset_audit: touch target undersized -> {tt}");
+            }
 
-            string summary = $"asset_audit: scanned {scanned} refs, missing={missing.Count}, forbidden={forbidden.Count}";
+            string summary = $"asset_audit: scanned {scanned} refs, missing={missing.Count}, forbidden={forbidden.Count}, " +
+                              $"catalog_gaps={catalogGaps.Count}, registry_gaps={registryGaps.Count}, missing_refs={missingRefs.Count}, " +
+                              $"touch_target_violations={touchTargetResult.Violations.Count}";
             Console.WriteLine(summary);
             Debug.Log(summary);
 
-            return (missing.Count == 0 && forbidden.Count == 0) ? 0 : 1;
+            bool clean = missing.Count == 0 && forbidden.Count == 0 && catalogGaps.Count == 0
+                         && registryGaps.Count == 0 && missingRefs.Count == 0
+                         && touchTargetResult.Violations.Count == 0;
+            return clean ? 0 : 1;
+        }
+
+        /// <summary>Flags any ArtCatalog entry with a Key but no AnimationSet (dangling — resolves
+        /// to null for every caller, silently) or an AnimationSet but no Key (orphaned — unreachable
+        /// through GetCharacterAnimationSet). ArtCatalog.EnsureLookup() skips both kinds silently at
+        /// runtime; this audit is the only thing that ever catches them.</summary>
+        private static List<string> AuditArtCatalog()
+        {
+            var gaps = new List<string>();
+            foreach (string guid in AssetDatabase.FindAssets("t:ArtCatalog"))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var catalog = AssetDatabase.LoadAssetAtPath<ArtCatalog>(path);
+                if (catalog == null)
+                    continue;
+
+                for (int i = 0; i < catalog.CharacterAnimationSets.Count; i++)
+                {
+                    var entry = catalog.CharacterAnimationSets[i];
+                    if (string.IsNullOrEmpty(entry.Key) && entry.AnimationSet == null)
+                        gaps.Add($"{path}[{i}]: entry has neither a Key nor an AnimationSet");
+                    else if (string.IsNullOrEmpty(entry.Key))
+                        gaps.Add($"{path}[{i}]: entry has an AnimationSet but no Key (unreachable)");
+                    else if (entry.AnimationSet == null)
+                        gaps.Add($"{path}[{i}]: key '{entry.Key}' has no AnimationSet (resolves to null)");
+                }
+            }
+            return gaps;
+        }
+
+        /// <summary>Every ArenaId in Arenas.BaseArenas must resolve through ArenaRegistry; every
+        /// EnemyType in EnemyTypes.Configs must resolve through EnemyAnimationCatalog.</summary>
+        private static List<string> AuditRegistryCompleteness()
+        {
+            var gaps = new List<string>();
+
+            ArenaRegistry arenaRegistry = LoadSingleAsset<ArenaRegistry>("t:ArenaRegistry", gaps, "ArenaRegistry");
+            if (arenaRegistry != null)
+            {
+                foreach (ArenaId id in Arenas.BaseArenas.Keys)
+                {
+                    if (!arenaRegistry.Contains(id))
+                        gaps.Add($"ArenaRegistry: no prefab registered for ArenaId.{id}");
+                }
+            }
+
+            EnemyAnimationCatalog enemyCatalog = LoadSingleAsset<EnemyAnimationCatalog>(
+                "t:EnemyAnimationCatalog", gaps, "EnemyAnimationCatalog");
+            if (enemyCatalog != null)
+            {
+                foreach (EnemyType type in EnemyTypes.Configs.Keys)
+                {
+                    if (!enemyCatalog.Contains(type))
+                        gaps.Add($"EnemyAnimationCatalog: no animation set registered for EnemyType.{type}");
+                }
+            }
+
+            return gaps;
+        }
+
+        /// <summary>Loads the single project asset of type T, recording a gap if none (or more than
+        /// one) exists rather than throwing -- an audit should report a problem, not crash the whole
+        /// run over a missing/duplicated registry asset.</summary>
+        private static T LoadSingleAsset<T>(string filter, List<string> gaps, string label) where T : UnityEngine.Object
+        {
+            string[] guids = AssetDatabase.FindAssets(filter);
+            if (guids.Length == 0)
+            {
+                gaps.Add($"{label}: no asset found in the project (filter '{filter}')");
+                return null;
+            }
+            if (guids.Length > 1)
+            {
+                gaps.Add($"{label}: {guids.Length} assets found, expected exactly 1 (filter '{filter}')");
+            }
+            return AssetDatabase.LoadAssetAtPath<T>(AssetDatabase.GUIDToAssetPath(guids[0]));
+        }
+
+        /// <summary>Walks every scene under Assets/CapySwarm/Content/Scenes/ and every prefab under Assets/ via
+        /// SerializedObject, flagging a property only when it was assigned and the target has since
+        /// been deleted/moved (objectReferenceEntityIdValue != 0 but objectReferenceValue == null)
+        /// — an always-empty optional field (entity id 0) is not a violation.</summary>
+        private static List<string> AuditMissingReferences()
+        {
+            var violations = new List<string>();
+
+            if (Directory.Exists(ScenesRoot))
+            {
+                foreach (string scenePath in Directory.GetFiles(ScenesRoot, "*.unity", SearchOption.AllDirectories))
+                {
+                    string normalizedPath = scenePath.Replace('\\', '/');
+                    Scene scene = default;
+                    try
+                    {
+                        scene = EditorSceneManager.OpenScene(normalizedPath, OpenSceneMode.Additive);
+                        if (!scene.IsValid())
+                            continue;
+
+                        foreach (var root in scene.GetRootGameObjects())
+                            WalkForMissingReferences(root, normalizedPath, violations);
+                    }
+                    finally
+                    {
+                        if (scene.IsValid())
+                            EditorSceneManager.CloseScene(scene, removeScene: true);
+                    }
+                }
+            }
+
+            foreach (string guid in AssetDatabase.FindAssets("t:Prefab"))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!path.StartsWith("Assets/", StringComparison.Ordinal))
+                    continue; // ignore Packages/ prefabs -- not this project's code to fix
+
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (prefab != null)
+                    WalkForMissingReferences(prefab, path, violations);
+            }
+
+            return violations;
+        }
+
+        // Fields deliberately null in ONE SPECIFIC authored scene/prefab, wired programmatically
+        // at runtime instead -- documented at each source site, not an audit gap. Scoped by the
+        // full (assetPath, hierarchy path, component.field) tuple, not just component+field name
+        // (lens fix cycle, HIGH finding): HerdView._enemyAnimationCatalog is null-by-design on the
+        // PLAYER instance in Game.unity, but load-bearing on Bot.prefab -- a global exclusion keyed
+        // on component+field alone would have silently swallowed a genuinely dangling reference on
+        // Bot.prefab too. Verified empirically that both hits still reproduce on a freshly merged,
+        // clean-rebuilt tree (they are real, not stale-compilation artifacts): re-emptying this set
+        // and re-running the audit reported both exactly as before merging.
+        private static readonly HashSet<string> KnownRuntimeWiredFields = new HashSet<string>
+        {
+            // HerdView._enemyAnimationCatalog is wired on the Bot prefab only; the player HerdView
+            // never calls SetEnemyType (HerdView.cs's own field doc comment).
+            "Assets/CapySwarm/Content/Scenes/Game.unity::World/PlayerHerd::HerdView._enemyAnimationCatalog",
+            // FollowCamera._target is set via SetTarget(...) at round start
+            // (GameController.cs: _camera.SetTarget(_playerHerd.HeroTransform)), never authored in
+            // the scene (FollowCamera.cs:69's SetTarget is the only assignment site).
+            "Assets/CapySwarm/Content/Scenes/Game.unity::Camera::FollowCamera._target",
+        };
+
+        private static void WalkForMissingReferences(GameObject root, string assetPath, List<string> violations)
+        {
+            foreach (var transform in root.GetComponentsInChildren<Transform>(true))
+            {
+                foreach (var component in transform.gameObject.GetComponents<Component>())
+                {
+                    if (component == null)
+                        continue; // a missing SCRIPT, not a missing reference -- UiSceneValidator's own check owns this
+
+                    // Scoped to project-authored scripts only (D-DT-17): built-in UnityEngine/TMPro
+                    // component types (Camera, Canvas, Image, TextMeshProUGUI, ...) serialize many
+                    // legitimately-unassigned internal fields (default material, font asset
+                    // overrides, linked-component backreferences) with a nonzero
+                    // objectReferenceEntityIdValue even when never authored -- verified empirically
+                    // (an unscoped walk of this project's real scenes/prefabs flagged 4087 "gaps,"
+                    // every single one a built-in-type field that was never actually assigned).
+                    // objectReferenceEntityIdValue does not reliably distinguish "assigned, now
+                    // deleted" from "never assigned" for those types on this Unity version, so
+                    // there is no safe generic technique for them here; this audit's actionable
+                    // scope is our own code's serialized references going stale, not the engine's.
+                    Type componentType = component.GetType();
+                    if (componentType.Namespace == null || !componentType.Namespace.StartsWith("CapySwarm", StringComparison.Ordinal))
+                        continue;
+
+                    var so = new SerializedObject(component);
+                    var prop = so.GetIterator();
+                    bool enterChildren = true;
+                    while (prop.NextVisible(enterChildren))
+                    {
+                        enterChildren = true;
+                        if (prop.propertyType != SerializedPropertyType.ObjectReference
+                            || prop.objectReferenceValue != null
+                            || prop.objectReferenceEntityIdValue == 0)
+                        {
+                            continue;
+                        }
+
+                        // Uses prop.name, not prop.propertyPath (the violation message below does).
+                        // Identical for today's simple top-level fields; if a new allowlist entry
+                        // is built by copying a violation message for a nested/array field,
+                        // substitute propertyPath -> name.
+                        string fieldKey = $"{assetPath}::{GetHierarchyPath(transform)}::{componentType.Name}.{prop.name}";
+                        if (KnownRuntimeWiredFields.Contains(fieldKey))
+                            continue;
+
+                        violations.Add($"{assetPath} :: {GetHierarchyPath(transform)} " +
+                                       $"({componentType.Name}.{prop.propertyPath})");
+                    }
+                }
+            }
+        }
+
+        // Identical to UiSceneValidator.GetPath; not unified since neither is public and
+        // there's no shared call site today. Unify if either evolves.
+        private static string GetHierarchyPath(Transform t)
+        {
+            string path = t.name;
+            while (t.parent != null)
+            {
+                t = t.parent;
+                path = t.name + "/" + path;
+            }
+            return path;
         }
 
         /// <summary>Maps every `const string Name = "value";` declaration found in a file's source to

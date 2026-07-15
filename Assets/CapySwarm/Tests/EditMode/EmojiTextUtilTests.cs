@@ -34,6 +34,18 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void Sanitize_HandlesTutorialParityGlyphs_IncludingBmpDingbatVariationSelectorSequences()
+        {
+            // Parity-restoration additions (2026-07-10): 🕹️/⚠️ are also two-codepoint sequences (base
+            // + U+FE0F), same class of risk as 🛡️ above — and ⚠️'s base (U+26A0) sits in the same BMP
+            // dingbat range EmojiTextUtil's defensive strip deliberately leaves alone (see
+            // Sanitize_DifficultyStars_SurviveUntouched), so this also proves the catalogued
+            // substitution still fires correctly for a BMP-range glyph before that strip ever runs.
+            AssertString(EmojiTextUtil.Sanitize("🕹️ Movement")).IsEqual("<sprite name=\"emoji_joystick\"> Movement");
+            AssertString(EmojiTextUtil.Sanitize("Watch out for obstacles ⚠️")).IsEqual("Watch out for obstacles <sprite name=\"emoji_warning\">");
+        }
+
+        [TestCase]
         public void Sanitize_ReplacesEveryCatalogueEntry_LeavesNoRawEmojiBehind()
         {
             foreach (var entry in EmojiIconAtlas.Entries)

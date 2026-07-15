@@ -115,8 +115,8 @@ namespace CapySwarm.Game
 
             _state = SaveService.Load();
 
-            AudioManager.Instance?.SetMusicEnabled(_state.MusicEnabled);
-            AudioManager.Instance?.SetSoundsEnabled(_state.SoundEnabled);
+            if (AudioManager.Instance != null) AudioManager.Instance.SetMusicEnabled(_state.MusicEnabled);
+            if (AudioManager.Instance != null) AudioManager.Instance.SetSoundsEnabled(_state.SoundEnabled);
         }
 
         private void OnDestroy()
@@ -290,7 +290,7 @@ namespace CapySwarm.Game
         {
             State.MusicEnabled = enabled;
             SaveService.Save(State);
-            AudioManager.Instance?.SetMusicEnabled(enabled);
+            if (AudioManager.Instance != null) AudioManager.Instance.SetMusicEnabled(enabled);
             SettingsChanged?.Invoke();
         }
 
@@ -298,7 +298,7 @@ namespace CapySwarm.Game
         {
             State.SoundEnabled = enabled;
             SaveService.Save(State);
-            AudioManager.Instance?.SetSoundsEnabled(enabled);
+            if (AudioManager.Instance != null) AudioManager.Instance.SetSoundsEnabled(enabled);
             SettingsChanged?.Invoke();
         }
 

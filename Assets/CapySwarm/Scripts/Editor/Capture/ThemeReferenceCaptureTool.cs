@@ -9,24 +9,9 @@ using UnityEngine.UI;
 
 namespace CapySwarm.Editor.Capture
 {
-    /// <summary>
-    /// button, modal — the plan's "get user sign-off on these three BEFORE mass-producing screens"
-    /// screenshots. Standalone editor-only capture (builds its own throwaway Canvas/Camera/RenderTexture
-    /// per style and tears it down immediately) rather than reusing <c>DemoCaptureController</c> —
-    /// that controller is wired to a live gameplay camera/round context (GameController owns it,
-    /// AttachContext needs round metadata); there is no gameplay round or camera to attach to here,
-    /// this is pure UI-in-isolation rendering, so a minimal purpose-built capture path is the more
-    /// direct fit than bending gameplay capture infrastructure around a menu-less scenario.
-    ///
-    /// Requires <see cref="ThemePalette"/> + its generated font/emoji-sprite assets to already exist
-    /// (<c>ThemePaletteGenerator.GenerateFoundationAssets</c> run first).
-    ///
-    /// Headless entry point:
-    ///   Unity -batchmode -quit -executeMethod CapySwarm.Editor.Capture.ThemeReferenceCaptureTool.CaptureAll
-    /// </summary>
     public static class ThemeReferenceCaptureTool
     {
-        private const string OutputDir = "reports/earlier-theme";
+        private const string OutputDir = ".artifacts/shots/theme-reference";
 
         [MenuItem("CapySwarm/Theme/Capture Reference Styles")]
         public static void CaptureMenu()

@@ -32,8 +32,8 @@ namespace CapySwarm.Editor.Import
 
             importer.SetTextureSettings(settings);
 
-            ApplyAstcOverride(importer, "iPhone");
-            ApplyAstcOverride(importer, "Android");
+            CharacterSpriteImporter.ApplyAstcOverride(importer, "iPhone");
+            CharacterSpriteImporter.ApplyAstcOverride(importer, "Android");
         }
 
         private static bool IsTilingFloor(string path)
@@ -41,15 +41,6 @@ namespace CapySwarm.Editor.Import
             string fileName = System.IO.Path.GetFileName(path);
             return fileName.IndexOf("floor_tile", System.StringComparison.OrdinalIgnoreCase) >= 0
                    || fileName.IndexOf("roadTexture", System.StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
-        private static void ApplyAstcOverride(TextureImporter importer, string platform)
-        {
-            var ps = importer.GetPlatformTextureSettings(platform);
-            ps.overridden = true;
-            ps.format = TextureImporterFormat.ASTC_6x6;
-            ps.textureCompression = TextureImporterCompression.Compressed;
-            importer.SetPlatformTextureSettings(ps);
         }
     }
 }

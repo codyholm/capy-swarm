@@ -42,13 +42,13 @@ namespace CapySwarm.UI
 
         private void OnArcadeClicked()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             SetMode(GameMode.Arcade);
         }
 
         private void OnEndlessClicked()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             SetMode(GameMode.Endless);
         }
 

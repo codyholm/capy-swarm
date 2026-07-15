@@ -3,6 +3,7 @@
     "rootNamespace": "CapySwarm",
     "references": [
         "CapySwarm.Runtime",
+        "CapySwarm.Core",
         "UnityEngine.UI",
         "Unity.TextMeshPro",
         "Unity.InputSystem"

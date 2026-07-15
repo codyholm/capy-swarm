@@ -43,14 +43,14 @@ namespace CapySwarm.UI
 
         private void OnConfirmPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             Confirmed?.Invoke();
             Close();
         }
 
         private void OnCancelPressed()
         {
-            AudioManager.Instance?.PlaySFX(SFX.ButtonClick);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             Cancelled?.Invoke();
             Close();
         }

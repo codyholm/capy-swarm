@@ -35,7 +35,7 @@ namespace CapySwarm.Editor.Import
         private const int Columns = 5;
 
         // Placeholder swatch tint per sprite name — thematically chosen (medal metals, diamond cyan,
-        // gold star/crown, etc.) purely so the 17 icons are visually distinguishable from each other
+        // gold star/crown, etc.) purely so the 24 icons are visually distinguishable from each other
         // in the sign-off/manual-QA pass; NOT meant to read as final art (see class doc).
         private static readonly Dictionary<string, Color32> SwatchColors = new Dictionary<string, Color32>
         {
@@ -56,6 +56,14 @@ namespace CapySwarm.Editor.Import
             ["emoji_money_bag"] = new Color32(0x44, 0xAA, 0x44, 0xFF),
             ["emoji_lightning"] = new Color32(0xFF, 0xE8, 0x00, 0xFF),
             ["emoji_tent"] = new Color32(0xEB, 0x75, 0x24, 0xFF),
+            // Screen-copy coverage (SkinsShop title + Tutorial pages).
+            ["emoji_dress"] = new Color32(0xFF, 0x8A, 0xC4, 0xFF),
+            ["emoji_question"] = new Color32(0xFF, 0xFF, 0xFF, 0xFF),
+            ["emoji_joystick"] = new Color32(0x55, 0x55, 0xDD, 0xFF),
+            ["emoji_apple"] = new Color32(0xDD, 0x33, 0x33, 0xFF),
+            ["emoji_warning"] = new Color32(0xFF, 0xB3, 0x00, 0xFF),
+            ["emoji_video_game"] = new Color32(0x8A, 0x2B, 0xE2, 0xFF),
+            ["emoji_green_heart"] = new Color32(0x33, 0xCC, 0x66, 0xFF),
         };
 
         [MenuItem("CapySwarm/Theme/Generate Emoji Sprite Asset")]
@@ -159,6 +167,14 @@ namespace CapySwarm.Editor.Import
             if (!Directory.Exists(AtlasDir))
                 Directory.CreateDirectory(AtlasDir);
 
+            // DeleteAsset before rewriting, not just an overwrite+ForceUpdate reimport (confirmed via a
+            // icons changed its row count/pixel height, and an in-place reimport silently kept
+            // reconciling the NEW 24-entry spritesheet metadata back down to the OLD 17-entry list —
+            // TextureImporter.spritesheet read 24 right after assignment, but re-fetching the importer
+            // immediately after SaveAndReimport() showed 17 again, and every downstream sprite/character
+            // count inherited that stale 17. Deleting the asset first forces a genuinely fresh import
+            // with no previous-import sprite-identity data left to reconcile against.
+            AssetDatabase.DeleteAsset(AtlasPath);
             File.WriteAllBytes(AtlasPath, atlas.EncodeToPNG());
             UnityEngine.Object.DestroyImmediate(atlas);
             AssetDatabase.ImportAsset(AtlasPath, ImportAssetOptions.ForceUpdate);

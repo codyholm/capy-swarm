@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace CapySwarm.Game
 {
@@ -24,6 +25,7 @@ namespace CapySwarm.Game
         private int _captureIndex;
         private bool _busy;
         private bool _warnedUnsupported;
+        private bool _loggedGraphicsDeviceType;
 
         // Stored context for async frame sync and metadata generation
         private GameObject _nodeContext;
@@ -46,6 +48,7 @@ namespace CapySwarm.Game
             _periodicCaptureCount = 0;
             _captureIndex = 0;
             _warnedUnsupported = false;
+            _loggedGraphicsDeviceType = false;
 
             if (string.IsNullOrWhiteSpace(captureDir))
                 return;
@@ -153,7 +156,7 @@ namespace CapySwarm.Game
             return Path.Combine(_captureDir, filename);
         }
 
-        private void CaptureFrame(Camera viewport, string capturePath, int captureIndex, CaptureMetadata metadata, GameObject nodeContext)
+        private void CaptureFrame(Camera viewport, string capturePath, int captureIndex, CaptureMetadata metadata, GameObject nodeContext, int renderWidth = 0, int renderHeight = 0)
         {
             if (_busy || nodeContext == null)
                 return;
@@ -167,23 +170,25 @@ namespace CapySwarm.Game
                     return;
                 }
 
-                byte[] png = TryRenderToPng(viewport);
-                if (png == null || png.Length == 0)
+                // graphics device, and calling Camera.Render() with no device is a native SIGSEGV on
+                // this Unity version -- not a catchable .NET exception. The actual skip lives in the
+                // primitive below; this pre-check only owns the once-per-run diagnostic + warn (both
+                // read instance state a static primitive cannot).
+                GraphicsDeviceType deviceType = SystemInfo.graphicsDeviceType;
+                if (!_loggedGraphicsDeviceType)
                 {
-                    WarnUnsupportedOnce("no pixel data (renderer may not support captures, e.g. -nographics)");
+                    _loggedGraphicsDeviceType = true;
+                    Debug.Log($"Demo capture: SystemInfo.graphicsDeviceType={deviceType}");
+                }
+                if (deviceType == GraphicsDeviceType.Null)
+                {
+                    WarnUnsupportedOnce($"no graphics device ({deviceType}) -- likely -nographics batchmode");
                     return;
                 }
 
-                try
+                if (!TryCaptureCameraToPng(viewport, capturePath, renderWidth, renderHeight))
                 {
-                    string directory = Path.GetDirectoryName(capturePath);
-                    if (!string.IsNullOrEmpty(directory))
-                        Directory.CreateDirectory(directory);
-                    File.WriteAllBytes(capturePath, png);
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogError($"Demo capture: failed to save PNG to '{capturePath}': {ex.Message}");
+                    WarnUnsupportedOnce("no pixel data (renderer may not support captures, e.g. -nographics)");
                     return;
                 }
 
@@ -198,20 +203,76 @@ namespace CapySwarm.Game
             }
         }
 
-        private static byte[] TryRenderToPng(Camera camera)
+        /// <summary>
+        /// The stateless synchronous capture primitive: render <paramref name="camera"/> to a
+        /// RenderTexture, read it back, and write a PNG to <paramref name="capturePath"/>. Returns
+        /// <c>true</c> iff a PNG was written; returns <c>false</c> (no throw) when a real frame cannot
+        /// be produced — a null camera, no graphics device (<c>-nographics</c> batchmode, D-DT-16), no
+        /// pixels, or a write failure. This is the ONE camera→PNG render path in the repo: the demo
+        /// capture flow reaches it through <see cref="CaptureFrame"/> (with all its <c>_busy</c>/budget/
+        /// metadata bookkeeping), and the UI capture harness (<c>UiCaptureHarness</c>) calls it directly.
+        /// Being static and returning a bool is deliberate: the harness has no demo session to
+        /// impersonate (no <c>Initialize</c>, no async-frame-sync node context), and a returned failure
+        /// is asserted at the call site instead of degrading silently.
+        ///
+        /// <paramref name="width"/>/<paramref name="height"/> (both &gt; 0) fix the RenderTexture size
+        /// AND the camera aspect, decoupling the capture from <c>Screen.*</c> — batchmode PlayMode
+        /// reports a small landscape Screen (e.g. 640x480) that <c>-screen-width/-height</c> do NOT
+        /// override, and the UI capture contract is a fixed 1080x1920 portrait for cross-engine
+        /// diffing. Pass 0 for either to keep the demo path's Screen-derived size and the camera's own
+        /// automatic aspect (byte-for-byte the historical behavior for every demo caller).
+        /// </summary>
+        internal static bool TryCaptureCameraToPng(Camera camera, string capturePath, int width, int height)
         {
-            int width = Mathf.Max(1, Screen.width);
-            int height = Mathf.Max(1, Screen.height);
+            if (camera == null || string.IsNullOrEmpty(capturePath))
+                return false;
+
+            // Skip BEFORE touching the camera: Camera.Render() with no device is a native SIGSEGV, not
+            // a catchable exception, so the render's own try/catch below never gets to run (D-DT-16).
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                return false;
+
+            byte[] png = RenderCameraToPngBytes(camera, width, height);
+            if (png == null || png.Length == 0)
+                return false;
+
+            try
+            {
+                string directory = Path.GetDirectoryName(capturePath);
+                if (!string.IsNullOrEmpty(directory))
+                    Directory.CreateDirectory(directory);
+                File.WriteAllBytes(capturePath, png);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"Demo capture: failed to save PNG to '{capturePath}': {ex.Message}");
+                return false;
+            }
+
+            return true;
+        }
+
+        private static byte[] RenderCameraToPngBytes(Camera camera, int requestedWidth, int requestedHeight)
+        {
+            bool explicitSize = requestedWidth > 0 && requestedHeight > 0;
+            int width = Mathf.Max(1, explicitSize ? requestedWidth : Screen.width);
+            int height = Mathf.Max(1, explicitSize ? requestedHeight : Screen.height);
 
             RenderTexture renderTexture = null;
             RenderTexture previousActive = RenderTexture.active;
             RenderTexture previousTarget = camera.targetTexture;
             Texture2D frame = null;
+            bool aspectOverridden = false;
 
             try
             {
                 renderTexture = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
                 camera.targetTexture = renderTexture;
+                if (explicitSize)
+                {
+                    camera.aspect = (float)width / height;
+                    aspectOverridden = true;
+                }
                 camera.Render();
                 RenderTexture.active = renderTexture;
 
@@ -229,6 +290,12 @@ namespace CapySwarm.Game
             finally
             {
                 camera.targetTexture = previousTarget;
+                // ResetAspect (not "restore the previous value"): reading camera.aspect returns the
+                // auto-computed value, and re-assigning it would PIN what was automatic. These capture
+                // cameras use automatic aspect, so ResetAspect returns them to that — only touched when
+                // this method overrode it.
+                if (aspectOverridden)
+                    camera.ResetAspect();
                 RenderTexture.active = previousActive;
                 if (renderTexture != null)
                     RenderTexture.ReleaseTemporary(renderTexture);

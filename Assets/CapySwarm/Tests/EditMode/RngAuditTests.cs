@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using NUnit.Framework;
 using CapySwarm.Game;
+using CapySwarm.Types;
 
 namespace CapySwarm.Tests
 {
@@ -76,7 +77,7 @@ namespace CapySwarm.Tests
             const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
                                        BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-            foreach (Type type in typeof(GameRng).Assembly.GetTypes())
+            foreach (Type type in RuntimeAndCoreTypes())
             {
                 if (TypeReferences(type.BaseType, target))
                     yield return $"{type.FullName} base type references {target.FullName}";
@@ -110,10 +111,30 @@ namespace CapySwarm.Tests
 
         private static IEnumerable<MethodBase> RuntimeMethods()
         {
-            foreach (Type type in typeof(GameRng).Assembly.GetTypes())
+            foreach (Type type in RuntimeAndCoreTypes())
             {
                 foreach (MethodBase method in MethodsForType(type))
                     yield return method;
+            }
+        }
+
+        // GameRng anchors CapySwarm.Runtime; RuntimeMarker anchors CapySwarm.Core, where
+        // most of the engine-free deterministic logic now lives. The audit must cover both
+        // so a stray System.Random/UnityEngine.Random in Core can't evade it.
+        private static IEnumerable<Type> RuntimeAndCoreTypes()
+        {
+            var seen = new HashSet<Type>();
+
+            foreach (Type type in typeof(GameRng).Assembly.GetTypes())
+            {
+                if (seen.Add(type))
+                    yield return type;
+            }
+
+            foreach (Type type in typeof(RuntimeMarker).Assembly.GetTypes())
+            {
+                if (seen.Add(type))
+                    yield return type;
             }
         }
 
