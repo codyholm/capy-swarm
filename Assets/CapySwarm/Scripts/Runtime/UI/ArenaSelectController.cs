@@ -17,22 +17,12 @@ namespace CapySwarm.UI
     /// SINGLE recycled card in place on every Prev/Next press (<c>ArenaCard.Configure</c> re-applies
     /// full display state; there is no current design-side multi-card scroll view either) — this implementation's ONE
     /// <see cref="ArenaCard"/> instance, re-applied via <c>ArenaCard.SetData</c>'s idempotent full-
-    /// refresh, MATCHES that shape exactly. The real, documented scope cut is narrower: mapping 04
-    /// §1's "swipe/arrow carousel" loses the swipe-gesture half — arrows only, matching the
-    /// MainMenuController particles-cut convention for "real but incomplete input" cuts.
+    /// refresh, MATCHES that shape exactly. Arrow presses and horizontal swipes both reuse the same
+    /// guarded navigation methods so wrapping, audio, and card refresh behavior stay identical.
     ///
     /// ModeToggle stays HIDDEN — Battle/Endless is force-set here regardless of whether that component
     /// only via the future dev menu today) re-evaluates the visible card immediately via
     /// than leaving stale unlock/Play state under the previous mode's progression rules.
-    ///
-    /// row (<c>ArenaSelectController.CoinsLabel</c> "💰 {coins}" + <c>RankLabel</c> "{emoji} {rank}",
-    /// live-updated off <c>GlobalState.CoinsChanged</c>/<c>BestScoreChanged</c>) is NOT built here —
-    /// this screen currently surfaces neither the player's coin balance nor their rank while choosing
-    /// an arena. Deliberately deferred (not silently dropped): Results already shows rank via
-    /// only ever needed the coins half, not rank, and its own coin label is one <c>CoinsChanged</c>-
-    /// bound TMP text update (<c>SkinsShopController.UpdateCoinsDisplay</c>) — too small to justify
-    /// extracting a shared header component neither this screen nor the plan document actually calls
-    /// for; this screen's own coins/rank header stays deferred, unbuilt, as originally scoped here.
     ///
     /// bonus <c>SpriteShowcase</c> entry in its arena list when the dev-only
     /// <c>GlobalState.ShowSpriteShowcase</c> flag is on; this implementation's carousel iterates
@@ -52,6 +42,8 @@ namespace CapySwarm.UI
         [SerializeField] private Button _nextButton;
         [SerializeField] private TextMeshProUGUI _indexText;
         [SerializeField] private TextMeshProUGUI _statusText;
+        [SerializeField] private TextMeshProUGUI _coinsLabel;
+        [SerializeField] private TextMeshProUGUI _rankLabel;
         [SerializeField] private BottomNavBar _bottomNav;
         [SerializeField] private ModeToggle _modeToggle;
 
@@ -61,6 +53,7 @@ namespace CapySwarm.UI
 
         private int _currentIndex;
         private GameObject _activeSettingsModal;
+        private bool _transitionLocked;
 
         private void Awake()
         {
@@ -84,14 +77,21 @@ namespace CapySwarm.UI
 
         private void OnEnable()
         {
+            _transitionLocked = false;
+
             if (GlobalState.Instance != null)
+            {
                 GlobalState.Instance.SelectedMode = GameMode.Endless;
+                GlobalState.Instance.CoinsChanged += OnProgressionChanged;
+                GlobalState.Instance.BestScoreChanged += OnProgressionChanged;
+            }
 
             if (_modeToggle != null)
                 _modeToggle.SetMode(GameMode.Endless);
 
             _currentIndex = ResolveInitialIndex();
             RefreshCard();
+            RefreshHeader();
 
             // Explicit != null, not ?. (established convention — see MainMenuController's identical
             // note): the null-conditional operator does not route through UnityEngine.Object's
@@ -103,6 +103,15 @@ namespace CapySwarm.UI
             // default, none-selected state).
         }
 
+        private void OnDisable()
+        {
+            if (GlobalState.Instance != null)
+            {
+                GlobalState.Instance.CoinsChanged -= OnProgressionChanged;
+                GlobalState.Instance.BestScoreChanged -= OnProgressionChanged;
+            }
+        }
+
         private int ResolveInitialIndex()
         {
             if (GlobalState.Instance != null)
@@ -112,6 +121,9 @@ namespace CapySwarm.UI
 
         private void OnPrevClicked()
         {
+            if (_transitionLocked)
+                return;
+
             if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             _currentIndex = ArenaSelectFlow.PreviousIndex(_currentIndex, ProgressionHelper.ArenaOrder.Length);
             RefreshCard();
@@ -119,9 +131,25 @@ namespace CapySwarm.UI
 
         private void OnNextClicked()
         {
+            if (_transitionLocked)
+                return;
+
             if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             _currentIndex = ArenaSelectFlow.NextIndex(_currentIndex, ProgressionHelper.ArenaOrder.Length);
             RefreshCard();
+        }
+
+        public void HandleSwipe(Vector2 delta)
+        {
+            switch (ArenaSelectFlow.GetSwipeDirection(delta.x, delta.y))
+            {
+                case ArenaSwipeDirection.Previous:
+                    OnPrevClicked();
+                    break;
+                case ArenaSwipeDirection.Next:
+                    OnNextClicked();
+                    break;
+            }
         }
 
         private void RefreshCard()
@@ -144,6 +172,19 @@ namespace CapySwarm.UI
                 _indexText.text = $"{_currentIndex + 1} / {ProgressionHelper.ArenaOrder.Length}";
         }
 
+        private void RefreshHeader()
+        {
+            GamePersistentState state = GlobalState.Instance != null ? GlobalState.Instance.State : null;
+            int coins = state != null ? state.Coins : 0;
+            int bestScore = state != null ? state.BestScore : 0;
+            RankInfo rank = RankHelper.GetRankFromScore(bestScore);
+
+            EmojiTextUtil.Apply(_coinsLabel, $"💰 {coins}");
+            EmojiTextUtil.Apply(_rankLabel, $"{rank.Emoji} {rank.Label}");
+        }
+
+        private void OnProgressionChanged(int _) => RefreshHeader();
+
         /// currently-visible card (Arcade vs Battle/Endless have independent unlock state), so the
         /// card must re-evaluate immediately rather than showing stale unlock/Play state until the
         /// next carousel press.</summary>
@@ -151,6 +192,11 @@ namespace CapySwarm.UI
 
         private void OnPlayRequested(ArenaId arenaId)
         {
+            if (_transitionLocked)
+                return;
+
+            _transitionLocked = true;
+
             if (GlobalState.Instance != null)
                 GlobalState.Instance.SelectedArenaId = arenaId;
 

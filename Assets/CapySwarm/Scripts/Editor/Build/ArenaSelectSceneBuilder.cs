@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using TMPro;
+using CapySwarm.Game;
 using CapySwarm.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -19,7 +20,8 @@ namespace CapySwarm.Editor.Build
     ///   Camera        — orthographic + AudioListener (standalone scene loaded Single)
     ///   Canvas        — Screen-Space Overlay, CanvasScaler 1080x1920 match 0.5
     ///     Background  — full-rect BackgroundGradient (ThemePalette.ArenaSelectGradientTop/Bottom)
-    ///     Content     — SafeAreaFitter root
+    ///     Content     — SafeAreaFitter + transparent swipe surface
+    ///       PlayerStatusHeader — fixed coins/rank row
     ///       ArenaCard       — GlowPanel-backed card (name/difficulty/lock overlay/Play button)
     ///       PrevButton/NextButton — arrow carousel navigation
     ///       IndexText       — "N / 6"
@@ -62,12 +64,17 @@ namespace CapySwarm.Editor.Build
             RectTransform canvasRt = BuildCanvas();
             BuildBackground(canvasRt, palette);
 
-            var contentGo = new GameObject("Content", typeof(RectTransform));
+            var contentGo = new GameObject("Content", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             contentGo.transform.SetParent(canvasRt, false);
             var contentRt = (RectTransform)contentGo.transform;
             StretchFull(contentRt);
+            var swipeSurface = contentGo.GetComponent<Image>();
+            swipeSurface.color = Color.clear;
+            swipeSurface.raycastTarget = true;
             contentGo.AddComponent<SafeAreaFitter>();
+            var swipeHandler = contentGo.AddComponent<ArenaSwipeHandler>();
 
+            (TextMeshProUGUI coinsLabel, TextMeshProUGUI rankLabel) = BuildPlayerStatusHeader(contentRt, font, palette);
             ArenaCard arenaCard = BuildArenaCard(contentRt, font, palette);
             (Button prevButton, Button nextButton) = BuildArrows(contentRt, font);
             TextMeshProUGUI indexText = BuildIndexText(contentRt, font);
@@ -97,8 +104,15 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_modeToggle").objectReferenceValue = modeToggle;
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = settingsModalPrefab;
             so.FindProperty("_modalRoot").objectReferenceValue = canvasRt;
+            so.FindProperty("_coinsLabel").objectReferenceValue = coinsLabel;
+            so.FindProperty("_rankLabel").objectReferenceValue = rankLabel;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(controller);
+
+            var swipeSo = new SerializedObject(swipeHandler);
+            swipeSo.FindProperty("_controller").objectReferenceValue = controller;
+            swipeSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(swipeHandler);
 
             RegisterSceneInBuildSettings();
 
@@ -148,7 +162,35 @@ namespace CapySwarm.Editor.Build
             gradient.Apply(palette.ArenaSelectGradientTop, palette.ArenaSelectGradientBottom);
         }
 
-        // ==================== arena card ====================
+        // ==================== player status / arena card ====================
+
+        private static (TextMeshProUGUI coins, TextMeshProUGUI rank) BuildPlayerStatusHeader(
+            Transform contentRt, TMP_FontAsset font, ThemePalette palette)
+        {
+            var rootGo = new GameObject("PlayerStatusHeader", typeof(RectTransform));
+            rootGo.transform.SetParent(contentRt, false);
+            var rootRt = (RectTransform)rootGo.transform;
+            rootRt.anchorMin = new Vector2(0.5f, 1f);
+            rootRt.anchorMax = new Vector2(0.5f, 1f);
+            rootRt.pivot = new Vector2(0.5f, 1f);
+            rootRt.sizeDelta = new Vector2(920f, 80f);
+            rootRt.anchoredPosition = new Vector2(0f, -32f);
+
+            var coins = CreateText(rootRt, "CoinsLabel", string.Empty, 0f, 0f, 34f, font, TextAlignmentOptions.MidlineLeft);
+            StretchHalf(coins.rectTransform, Vector2.zero, new Vector2(0.5f, 1f));
+            coins.color = palette.CoinGold;
+            coins.textWrappingMode = TextWrappingModes.NoWrap;
+            EmojiTextUtil.Apply(coins, "💰 0");
+
+            var rank = CreateText(rootRt, "RankLabel", string.Empty, 0f, 0f, 28f, font, TextAlignmentOptions.MidlineRight);
+            StretchHalf(rank.rectTransform, new Vector2(0.5f, 0f), Vector2.one);
+            rank.color = Color.white;
+            rank.textWrappingMode = TextWrappingModes.NoWrap;
+            RankInfo initialRank = RankHelper.GetRankFromScore(0);
+            EmojiTextUtil.Apply(rank, $"{initialRank.Emoji} {initialRank.Label}");
+
+            return (coins, rank);
+        }
 
         private static ArenaCard BuildArenaCard(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
         {
@@ -459,6 +501,14 @@ namespace CapySwarm.Editor.Build
         {
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
+        private static void StretchHalf(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax)
+        {
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
         }

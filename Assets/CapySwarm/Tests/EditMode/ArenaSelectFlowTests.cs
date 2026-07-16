@@ -112,6 +112,45 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void GetSwipeDirection_LeftAndRight_MapToNextAndPrevious()
+        {
+            AssertThat(ArenaSelectFlow.GetSwipeDirection(-100f, 0f)).IsEqual(ArenaSwipeDirection.Next);
+            AssertThat(ArenaSelectFlow.GetSwipeDirection(100f, 0f)).IsEqual(ArenaSwipeDirection.Previous);
+        }
+
+        [TestCase]
+        public void GetSwipeDirection_ExactlyAtHorizontalThreshold_IsAccepted()
+        {
+            AssertFloat(ArenaSelectFlow.SwipeThresholdPx).IsEqual(60f);
+            AssertThat(ArenaSelectFlow.GetSwipeDirection(-60f, 0f)).IsEqual(ArenaSwipeDirection.Next);
+        }
+
+        [TestCase]
+        public void GetSwipeDirection_JustBelowHorizontalThreshold_IsRejected()
+        {
+            AssertThat(ArenaSelectFlow.GetSwipeDirection(59.999f, 0f)).IsEqual(ArenaSwipeDirection.None);
+        }
+
+        [TestCase]
+        public void GetSwipeDirection_VerticalDominantMotion_IsRejected()
+        {
+            AssertThat(ArenaSelectFlow.GetSwipeDirection(100f, 60f)).IsEqual(ArenaSwipeDirection.None);
+        }
+
+        [TestCase]
+        public void GetSwipeDirection_ExactlyTwoToOneHorizontalDominance_IsRejected()
+        {
+            AssertFloat(ArenaSelectFlow.SwipeHorizontalDominance).IsEqual(2f);
+            AssertThat(ArenaSelectFlow.GetSwipeDirection(120f, 60f)).IsEqual(ArenaSwipeDirection.None);
+        }
+
+        [TestCase]
+        public void GetSwipeDirection_ZeroDelta_IsRejected()
+        {
+            AssertThat(ArenaSelectFlow.GetSwipeDirection(0f, 0f)).IsEqual(ArenaSwipeDirection.None);
+        }
+
+        [TestCase]
         public void NextAndPreviousIndex_ZeroCount_DefendsAgainstDivideByZero()
         {
             AssertInt(ArenaSelectFlow.NextIndex(0, 0)).IsEqual(0);

@@ -3,6 +3,13 @@ using CapySwarm.Types;
 
 namespace CapySwarm.Game
 {
+    public enum ArenaSwipeDirection
+    {
+        None,
+        Previous,
+        Next,
+    }
+
     /// <summary>
     /// "engine-agnostic, portable as-is" helpers mapping 04 §6 calls out for <c>ArenaCard.cs</c>:
     /// difficulty-star text and the unlocked/locked decision (which mode's progression rules apply).
@@ -12,6 +19,9 @@ namespace CapySwarm.Game
     /// </summary>
     public static class ArenaSelectFlow
     {
+        public const float SwipeThresholdPx = 60f;
+        public const float SwipeHorizontalDominance = 2f;
+
         public static string GetDifficultyText(ArenaDifficulty difficulty)
         {
             return difficulty switch
@@ -59,6 +69,7 @@ namespace CapySwarm.Game
             return 0;
         }
 
+        /// <summary>Wrapping "next" index shared by arrow and swipe carousel navigation.</summary>
         public static int NextIndex(int currentIndex, int count)
         {
             if (count <= 0) return 0;
@@ -70,6 +81,23 @@ namespace CapySwarm.Game
         {
             if (count <= 0) return 0;
             return (currentIndex - 1 + count) % count;
+        }
+
+        /// <summary>Classifies a release delta in screen pixels. Horizontal movement must meet the
+        /// threshold and be strictly more than twice the vertical movement.</summary>
+        public static ArenaSwipeDirection GetSwipeDirection(float deltaX, float deltaY)
+        {
+            float absoluteX = System.Math.Abs(deltaX);
+            float absoluteY = System.Math.Abs(deltaY);
+            if (absoluteX < SwipeThresholdPx ||
+                absoluteX <= absoluteY * SwipeHorizontalDominance)
+            {
+                return ArenaSwipeDirection.None;
+            }
+
+            return deltaX < 0f
+                ? ArenaSwipeDirection.Next
+                : ArenaSwipeDirection.Previous;
         }
     }
 }

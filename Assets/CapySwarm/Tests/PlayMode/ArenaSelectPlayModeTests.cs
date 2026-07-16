@@ -1,12 +1,21 @@
 namespace CapySwarm.Tests
 {
     using System.Collections;
+    using System.IO;
     using System.Reflection;
     using NUnit.Framework;
+    using TMPro;
     using UnityEngine;
+    using UnityEngine.EventSystems;
+    using UnityEngine.InputSystem;
+    using UnityEngine.InputSystem.LowLevel;
+    using UnityEngine.InputSystem.UI;
     using UnityEngine.SceneManagement;
     using UnityEngine.TestTools;
     using UnityEngine.UI;
+    using CapySwarm.Game;
+    using CapySwarm.Services;
+    using CapySwarm.Types;
     using CapySwarm.UI;
 
     /// <summary>
@@ -30,13 +39,57 @@ namespace CapySwarm.Tests
         private const string MainMenuScenePath = "Assets/CapySwarm/Content/Scenes/MainMenu.unity";
         private const string SkinsShopScenePath = "Assets/CapySwarm/Content/Scenes/SkinsShop.unity";
 
+        private Mouse _mouse;
+        private Mouse _previousMouse;
+        private InputSettings.BackgroundBehavior _previousBackgroundBehavior;
+        private InputSettings.EditorInputBehaviorInPlayMode _previousEditorInputBehaviorInPlayMode;
+        private string _tempDir;
+
+        [UnitySetUp]
+        public IEnumerator UnitySetUp()
+        {
+            _previousBackgroundBehavior = InputSystem.settings.backgroundBehavior;
+            _previousEditorInputBehaviorInPlayMode = InputSystem.settings.editorInputBehaviorInPlayMode;
+            InputSystem.settings.editorInputBehaviorInPlayMode =
+                InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+
+            _previousMouse = Mouse.current;
+            _mouse = InputSystem.AddDevice<Mouse>();
+            _mouse.MakeCurrent();
+
+            _tempDir = Path.Combine(Path.GetTempPath(), "capy_arenaselect_playmode_" + System.Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_tempDir);
+            SavePathProvider.SetOverrideDirectoryForTests(_tempDir);
+            yield break;
+        }
+
         [UnityTearDown]
         public IEnumerator UnityTearDown()
         {
+            if (_mouse != null && _mouse.added)
+            {
+                InputSystem.ResetDevice(_mouse);
+                InputSystem.RemoveDevice(_mouse);
+            }
+            if (_previousMouse != null && _previousMouse.added)
+                _previousMouse.MakeCurrent();
+
+            _mouse = null;
+            _previousMouse = null;
+            InputSystem.settings.backgroundBehavior = _previousBackgroundBehavior;
+            InputSystem.settings.editorInputBehaviorInPlayMode = _previousEditorInputBehaviorInPlayMode;
+
             if (SceneTransition.Instance != null)
                 Object.Destroy(SceneTransition.Instance.gameObject);
+            if (GlobalState.Instance != null)
+                Object.Destroy(GlobalState.Instance.gameObject);
             yield return null;
             SceneTransition.ResetForTests();
+            GlobalState.ResetForTests();
+            SavePathProvider.ResetForTests();
+            if (Directory.Exists(_tempDir))
+                Directory.Delete(_tempDir, recursive: true);
 
             // ArenaSelect/Game/MainMenu/SkinsShop are loaded Single below (each replaces the other) —
             // whichever is resident when this test ends is the sole loaded scene, so unloading it
@@ -149,6 +202,127 @@ namespace CapySwarm.Tests
 
             Assert.AreEqual(SceneNames.SkinsShop, SceneManager.GetActiveScene().name,
                 "tapping ArenaSelect's Skins tab should have navigated to SkinsShop.unity for real (earlier SkinsShop task), not stayed on ArenaSelect or shown a stub.");
+        }
+
+        [UnityTest]
+        public IEnumerator PointerInput_DragAndTapHandOff_WrapsAndLocksSelectionDuringPlayTransition()
+        {
+            yield return LoadArenaSelect();
+            yield return null;
+
+            var controller = Object.FindFirstObjectByType<ArenaSelectController>();
+            Assert.IsNotNull(controller, "ArenaSelect.unity must contain an ArenaSelectController.");
+
+            InputSystemUIInputModule inputModule = EventSystem.current?.currentInputModule as InputSystemUIInputModule;
+            Assert.IsNotNull(inputModule, "ArenaSelect.unity must drive uGUI through an active InputSystemUIInputModule.");
+
+            GameObject content = GameObject.Find("Content");
+            Assert.IsNotNull(content, "ArenaSelect.unity must contain its real safe-area Content root.");
+            var swipeHandler = content.GetComponent<ArenaSwipeHandler>();
+            Assert.IsNotNull(swipeHandler, "ArenaSelect.unity Content must carry its serialized swipe relay.");
+            Assert.AreSame(controller, GetPrivateField<ArenaSelectController>(swipeHandler, "_controller"),
+                "the scene-authored swipe relay must reference the scene controller.");
+
+            ArenaCard card = GetPrivateField<ArenaCard>(controller, "_arenaCard");
+            Button nextButton = GetPrivateField<Button>(controller, "_nextButton");
+            TextMeshProUGUI indexText = GetPrivateField<TextMeshProUGUI>(controller, "_indexText");
+            Assert.AreSame(content, ExecuteEvents.GetEventHandler<IDragHandler>(nextButton.gameObject),
+                "a drag beginning over the real Next Button must resolve to the Content relay through uGUI hierarchy handoff.");
+
+            yield return SendDrag(nextButton.gameObject, new Vector2(-100f, 0f));
+
+            Assert.AreEqual(ProgressionHelper.ArenaOrder[1], card.CurrentArenaId,
+                "a real leftward pointer drag beginning over a Button must navigate Next once.");
+            Assert.AreEqual($"2 / {ProgressionHelper.ArenaOrder.Length}", indexText.text);
+
+            yield return SendTap(nextButton.gameObject);
+
+            Assert.AreEqual(ProgressionHelper.ArenaOrder[2], card.CurrentArenaId,
+                "a true tap must remain the real Next Button action instead of being consumed as a swipe.");
+
+            int currentIndex = ArenaSelectFlow.IndexOfArena(card.CurrentArenaId);
+            for (int i = currentIndex; i < ProgressionHelper.ArenaOrder.Length - 1; i++)
+                yield return SendDrag(nextButton.gameObject, new Vector2(-100f, 0f));
+
+            Assert.AreEqual(ProgressionHelper.ArenaOrder[ProgressionHelper.ArenaOrder.Length - 1], card.CurrentArenaId);
+
+            yield return SendDrag(nextButton.gameObject, new Vector2(-100f, 0f));
+            Assert.AreEqual(ProgressionHelper.ArenaOrder[0], card.CurrentArenaId,
+                "leftward Next swipe must wrap from the last arena to the first.");
+
+            yield return SendDrag(nextButton.gameObject, new Vector2(100f, 0f));
+            Assert.AreEqual(ProgressionHelper.ArenaOrder[ProgressionHelper.ArenaOrder.Length - 1], card.CurrentArenaId,
+                "rightward Previous swipe must wrap from the first arena to the last.");
+
+            yield return SendDrag(nextButton.gameObject, new Vector2(-100f, 0f));
+            Assert.AreEqual(ProgressionHelper.ArenaOrder[0], card.CurrentArenaId);
+
+            var globalStateGo = new GameObject("ArenaSelectPlayModeTests_GlobalState");
+            var globalState = globalStateGo.AddComponent<GlobalState>();
+            _ = globalState.State;
+            Button playButton = GetPrivateField<Button>(card, "_playButton");
+            Assert.IsTrue(playButton.interactable, "the first arena must be playable before transition locking is exercised.");
+
+            yield return SendTap(playButton.gameObject);
+
+            int indexAtTransition = GetPrivateField<int>(controller, "_currentIndex");
+            ArenaId displayedAtTransition = card.CurrentArenaId;
+            ArenaId selectedForTransition = globalState.SelectedArenaId;
+
+            yield return SendDrag(nextButton.gameObject, new Vector2(-100f, 0f));
+
+            Assert.AreEqual(indexAtTransition, GetPrivateField<int>(controller, "_currentIndex"),
+                "swipe input after Play must not mutate the controller's current arena during the transition.");
+            Assert.AreEqual(displayedAtTransition, card.CurrentArenaId,
+                "swipe input after Play must not mutate the displayed recycled card during the transition.");
+            Assert.AreEqual(selectedForTransition, globalState.SelectedArenaId,
+                "swipe input after Play must not overwrite the arena already selected for the transition.");
+        }
+
+        private IEnumerator SendTap(GameObject target)
+        {
+            Vector2 position = GetScreenCenter(target);
+            QueueMouse(position, pressed: false);
+            yield return null;
+            QueueMouse(position, pressed: true);
+            yield return null;
+            QueueMouse(position, pressed: false);
+            yield return null;
+        }
+
+        private IEnumerator SendDrag(GameObject target, Vector2 delta)
+        {
+            Vector2 pressPosition = GetScreenCenter(target);
+            QueueMouse(pressPosition, pressed: false);
+            yield return null;
+            QueueMouse(pressPosition, pressed: true);
+            yield return null;
+            QueueMouse(pressPosition + delta, pressed: true);
+            yield return null;
+            QueueMouse(pressPosition + delta, pressed: false);
+            yield return null;
+        }
+
+        private void QueueMouse(Vector2 position, bool pressed)
+        {
+            var state = new MouseState { position = position };
+            if (pressed)
+                state = state.WithButton(MouseButton.Left);
+            InputSystem.QueueStateEvent(_mouse, state);
+        }
+
+        private static Vector2 GetScreenCenter(GameObject target)
+        {
+            var rectTransform = target.GetComponent<RectTransform>();
+            Assert.IsNotNull(rectTransform, $"{target.name} must have a RectTransform for pointer input.");
+            return RectTransformUtility.WorldToScreenPoint(null, rectTransform.TransformPoint(rectTransform.rect.center));
+        }
+
+        private static T GetPrivateField<T>(object target, string fieldName)
+        {
+            FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(field, $"{target.GetType().Name}.{fieldName} must exist.");
+            return (T)field.GetValue(target);
         }
     }
 }
