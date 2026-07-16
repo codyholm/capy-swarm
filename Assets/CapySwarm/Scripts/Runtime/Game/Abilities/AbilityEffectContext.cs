@@ -30,6 +30,13 @@ namespace CapySwarm.Game.Abilities
         public int HerdSize { get; }
     }
 
+    public enum AbilityPickupSpawnAttemptResult
+    {
+        Spawned,
+        InvalidPlacement,
+        AtCapacity,
+    }
+
     /// <summary>
     /// Narrow bridge from ability runtime code back into round/gameplay services.
     /// </summary>
@@ -60,8 +67,8 @@ namespace CapySwarm.Game.Abilities
             Func<GameObject, Vector2, float, GameObject> acquireEffectVisual = null,
             Action<GameObject, Vector2> repositionEffectVisual = null,
             Func<Sprite> getFoodIconSprite = null,
-            Action<Vector2, PickupType> spawnPickup = null,
-            Action<float, float> grantTimedPlayerSpeedBuff = null,
+            Func<Vector2, PickupType, AbilityPickupSpawnAttemptResult> trySpawnPickup = null,
+            Action<AbilityId, float, float> grantTimedPlayerSpeedBuff = null,
             Action<AbilityBotHandle, float, float> grantTimedBotStagger = null)
         {
             // wave) used to mint a FRESH, unseeded System.Random per context instance here — breaking
@@ -101,8 +108,8 @@ namespace CapySwarm.Game.Abilities
             GetFoodIconSprite = getFoodIconSprite ?? (() => null);
 
             // callback above. PicnicPatch's Garden Patch/Grand Picnic and HerdRoar's Battle Cry/
-            SpawnPickup = spawnPickup ?? ((_, _) => { });
-            GrantTimedPlayerSpeedBuff = grantTimedPlayerSpeedBuff ?? ((_, _) => { });
+            TrySpawnPickup = trySpawnPickup ?? ((_, _) => AbilityPickupSpawnAttemptResult.AtCapacity);
+            GrantTimedPlayerSpeedBuff = grantTimedPlayerSpeedBuff ?? ((_, _, _) => { });
             GrantTimedBotStagger = grantTimedBotStagger ?? ((_, _, _) => { });
         }
 
@@ -142,18 +149,15 @@ namespace CapySwarm.Game.Abilities
         /// a procedurally-baked stand-in; null when unwired/unavailable (procedural fallback).</summary>
         public Func<Sprite> GetFoodIconSprite { get; }
 
-        /// position, subject to whatever per-type cap the caller's spawning machinery already
-        /// enforces (e.g. <c>ArenaConfig.MaxFoodCount</c>) -- a no-op past the cap, same contract as
-        /// every existing spawn path. First caller: PicnicPatch's Garden Patch (stage &gt;= 1), which
-        /// occasionally sprouts a food pickup inside its own radius.</summary>
-        public Action<Vector2, PickupType> SpawnPickup { get; }
+        /// position. The result lets Garden Patch retry geometry failures while stopping immediately
+        /// after a successful spawn or when the arena's pickup cap is full.</summary>
+        public Func<Vector2, PickupType, AbilityPickupSpawnAttemptResult> TrySpawnPickup { get; }
 
-        /// multiplier, refreshing (not stacking) if already active -- mirrors <see cref="GrantTimedShield"/>'s
-        /// one-shot-grant contract (the receiving side owns the expiry timer). A caller that wants a
-        /// continuous while-present aura (PicnicPatch's Grand Picnic) simply re-grants every tick the
-        /// player stays in range with a short duration; a caller that wants a one-shot surge (HerdRoar's
-        /// Stampede Roar) grants once per cast with a longer duration.</summary>
-        public Action<float, float> GrantTimedPlayerSpeedBuff { get; }
+        /// move-speed multiplier. Re-granting the same source refreshes that source, while independently
+        /// timed sources can overlap and the receiver chooses the strongest active multiplier. A caller
+        /// that wants a continuous while-present aura (PicnicPatch's Grand Picnic) re-grants every tick
+        /// the player stays in range; a one-shot surge (HerdRoar's Stampede Roar) grants once per cast.</summary>
+        public Action<AbilityId, float, float> GrantTimedPlayerSpeedBuff { get; }
 
         /// one bot as part of an active stagger effect. Unlike <see cref="SetBotSpeedMultiplier"/> (a
         /// plain, one-off set with no notion of duration), the caller re-invokes this every tick for the stagger's remaining

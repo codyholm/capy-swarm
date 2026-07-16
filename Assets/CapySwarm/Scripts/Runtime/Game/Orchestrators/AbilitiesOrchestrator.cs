@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using CapySwarm.Types;
 using CapySwarm.Game.Abilities;
 using CapySwarm.Rendering;
@@ -8,14 +9,25 @@ using CapySwarm.Rendering;
 namespace CapySwarm.Game.Orchestrators
 {
     /// <summary>
-    /// <see cref="AbilityEffectContext"/> against live gameplay objects — every one of the 19
-    /// stub's "16 callbacks" undercount; scout report §2 confirms 21 ctor params = Rng + 19 delegates +
-    /// the CreateVisualEffectNodes flag). Visual-effect nodes stay DISABLED
-    /// (<c>createVisualEffectNodes: false</c>) — the per-ability Create*Visual bodies that would RENT
-    /// only builds the shared pool/lifetime/popup plumbing those visuals will use, plus the callback
+    /// Frame step 11 (pinned order): tick the battle-ability runtime. Wires
+    /// <see cref="AbilityEffectContext"/> against live gameplay objects and owns the pooled
+    /// visual-effect plumbing used by ability casts.
     /// </summary>
     public sealed class AbilitiesOrchestrator
     {
+        private readonly Func<GraphicsDeviceType> _graphicsDeviceType;
+
+        public AbilitiesOrchestrator()
+            : this(() => SystemInfo.graphicsDeviceType)
+        {
+        }
+
+        internal AbilitiesOrchestrator(Func<GraphicsDeviceType> graphicsDeviceType)
+        {
+            _graphicsDeviceType = graphicsDeviceType
+                ?? throw new ArgumentNullException(nameof(graphicsDeviceType));
+        }
+
         // Not scene-serialized — both are created/reset purely in code, so no scene wiring is needed.
         private readonly AbilityEffectPool _effectPool = new AbilityEffectPool();
         private Transform _effectsContainer;
@@ -30,12 +42,8 @@ namespace CapySwarm.Game.Orchestrators
         private AbilityChoiceOverlayOptions _currentOptions = AbilityChoiceOverlayOptions.Default;
         private int _rerollCount;
 
-        // for the same reason _isChoosingAbility etc. are (round-transient effect-flow bookkeeping, not
-        // round-persistent gameplay data) -- mirrors CollisionsOrchestrator.GrantShield's own
-        // grant-once/expire-later split, just against these orchestrator-local fields instead of
-        // RoundState, since nothing else in the codebase needs to query "is a speed buff active".
-        private bool _hasActivePlayerSpeedBuff;
-        private float _playerSpeedBuffExpiresAt;
+        // Source-local durations are round-transient orchestration state, not persisted RoundState data.
+        private readonly PlayerSpeedEffectArbiter _playerSpeedEffects = new PlayerSpeedEffectArbiter();
 
         /// <summary>True while a 3-card choice is open and the round is paused for it.</summary>
         public bool IsChoosingAbility => _isChoosingAbility;
@@ -70,17 +78,8 @@ namespace CapySwarm.Game.Orchestrators
             _currentChoices = new List<AbilityId>();
             _currentOptions = AbilityChoiceOverlayOptions.Default;
             _rerollCount = 0;
-            _hasActivePlayerSpeedBuff = false;
-            _playerSpeedBuffExpiresAt = 0f;
-            // is not enough on its own -- ctx.PlayerHerd is a REUSED scene HerdView (StartRound assigns
-            // the same serialized field every round, GameController.cs:326), and its own multiplier
-            // (HerdState._speedMultiplier) is untouched by ResetToStartingSize (size/direction only).
-            // Dying mid-buff skips TickPlayerSpeedBuffExpiry entirely (GameController's top-of-frame
-            // IsGameOver guard stops ticking), so without this line the multiplier would carry over
-            // into the new round while the flag above reports no buff active -- permanently faster,
-            // with no path back to 1x. Mirrors AbilitySystem.ResetFromState's identical fix for the bot
-            // side (_botStaggers.Clear()).
-            ctx.PlayerHerd?.SetSpeedMultiplier(1f);
+            // The HerdView is reused across restarts, so both policy state and its applied value must reset.
+            ResetPlayerSpeedEffects(ctx);
 
             if (ctx.State != null)
                 AbilityChoiceSystem.ResetForNewRound(ctx.State);
@@ -101,16 +100,13 @@ namespace CapySwarm.Game.Orchestrators
                 spawnPopup: (positionPx, text, color) => SpawnPopup(ctx, positionPx, text, color),
                 applyPlayerFoodTick: (positionPx, source) => ApplyPlayerFoodTick(ctx, collisions, positionPx, source),
                 damageBotHerd: (handle, damage, source, hitPositionPx) => DamageBotHerd(ctx, collisions, handle, damage, source, hitPositionPx),
-                nudgeBotHerd: (handle, targetPositionPx) => ResolveBot(ctx, handle)?.NudgeLeaderTo(targetPositionPx),
+                nudgeBotHerd: (handle, targetPositionPx) => ResolveUnprotectedBot(ctx, handle)?.NudgeLeaderTo(targetPositionPx),
                 grantTimedShield: durationSeconds => collisions?.GrantShield(ctx, durationSeconds),
                 refreshShieldVisual: () => CollisionsOrchestrator.RefreshShieldVisual(ctx),
-                // ON for normal interactive play (no --demo flag). EditMode/PlayMode tests that go
-                // through BuildFor also run without --demo, so they see visuals ON too — harmless,
-                // since none of them assert a specific ability's visual stays null; the 29 rules tests
-                // construct their own AbilityEffectContext directly with createVisualEffectNodes:false
-                // and never go through BuildFor at all, so they are unaffected either way.
-                createVisualEffectNodes: !DemoMode.IsEnabled(),
-                setBotSpeedMultiplier: (handle, multiplier) => ResolveBot(ctx, handle)?.SetSpeedMultiplier(multiplier),
+                // Demo and batch execution can still render captures. Only a truly null graphics
+                // device suppresses nodes built through the production context.
+                createVisualEffectNodes: _graphicsDeviceType() != GraphicsDeviceType.Null,
+                setBotSpeedMultiplier: (handle, multiplier) => ResolveUnprotectedBot(ctx, handle)?.SetSpeedMultiplier(multiplier),
                 setAllBotSpeedMultipliers: multiplier => SetAllBotSpeedMultipliers(ctx, multiplier),
                 clampArenaPosition: (position, margin) => ClampToArenaBounds(ctx, position, margin),
                 recordAbilityCast: (id, tier, count) => RecordAbilityCast(ctx, id, tier, count),
@@ -119,9 +115,9 @@ namespace CapySwarm.Game.Orchestrators
                 acquireEffectVisual: (template, positionPx, lifetimeSeconds) => AcquireEffectVisual(ctx, template, positionPx, lifetimeSeconds),
                 repositionEffectVisual: (instance, positionPx) => RepositionEffectVisual(ctx, instance, positionPx),
                 getFoodIconSprite: () => ctx.Pickups != null ? ctx.Pickups.GetIconSprite(PickupType.Food) : null,
-                spawnPickup: (positionPx, type) => SpawnPickup(ctx, positionPx, type),
-                grantTimedPlayerSpeedBuff: (multiplier, durationSeconds) => GrantTimedPlayerSpeedBuff(ctx, multiplier, durationSeconds),
-                grantTimedBotStagger: (handle, multiplier, _) => ResolveBot(ctx, handle)?.SetSpeedMultiplier(multiplier));
+                trySpawnPickup: (positionPx, type) => TrySpawnPickup(ctx, positionPx, type),
+                grantTimedPlayerSpeedBuff: (source, multiplier, durationSeconds) => GrantTimedPlayerSpeedBuff(source, multiplier, durationSeconds),
+                grantTimedBotStagger: (handle, multiplier, _) => ResolveUnprotectedBot(ctx, handle)?.SetSpeedMultiplier(multiplier));
 
             ctx.Abilities = new AbilitySystem(context);
             if (ctx.State != null)
@@ -132,23 +128,31 @@ namespace CapySwarm.Game.Orchestrators
         {
             if (ctx?.State == null || ctx.State.Mode != GameMode.Endless)
                 return;
+            if (ctx.State.IsGameOver)
+            {
+                ResetPlayerSpeedEffects(ctx);
+                return;
+            }
 
+            _playerSpeedEffects.Tick(dt);
             ctx.Abilities?.Tick(dt);
-            TickPlayerSpeedBuffExpiry(ctx);
+            ApplyPlayerSpeedEffects(ctx);
         }
 
-        /// grant-once/expire-later contract -- mirrors <see cref="CollisionsOrchestrator.GrantShield"/>/
-        /// <see cref="SpawningOrchestrator.UpdateShield"/>'s identical split, just against this
-        /// orchestrator's own fields instead of RoundState (see the field doc comment above).</summary>
-        private void TickPlayerSpeedBuffExpiry(GameContext ctx)
+        /// <summary>Clear every temporary player-speed source and immediately restore a live herd to
+        /// its baseline multiplier. Lifecycle owners call this at boundaries where no later frame is
+        /// guaranteed.</summary>
+        public void ResetPlayerSpeedEffects(GameContext ctx)
         {
-            if (!_hasActivePlayerSpeedBuff || ctx?.State == null)
-                return;
-            if (ctx.State.ElapsedTime < _playerSpeedBuffExpiresAt)
-                return;
+            _playerSpeedEffects.Reset();
+            if (ctx?.PlayerHerd != null)
+                ctx.PlayerHerd.SetSpeedMultiplier(1f);
+        }
 
-            _hasActivePlayerSpeedBuff = false;
-            ctx.PlayerHerd?.SetSpeedMultiplier(1f);
+        private void ApplyPlayerSpeedEffects(GameContext ctx)
+        {
+            if (ctx?.PlayerHerd != null)
+                ctx.PlayerHerd.SetSpeedMultiplier(_playerSpeedEffects.CurrentMultiplier);
         }
 
 
@@ -465,6 +469,12 @@ namespace CapySwarm.Game.Orchestrators
             return bots[index];
         }
 
+        private static HerdView ResolveUnprotectedBot(GameContext ctx, AbilityBotHandle handle)
+        {
+            var bot = ResolveBot(ctx, handle);
+            return bot != null && !bot.IsSpawnProtected ? bot : null;
+        }
+
         private IReadOnlyList<AbilityBotSnapshot> GetBotSnapshots(GameContext ctx)
         {
             _botSnapshotScratch.Clear();
@@ -476,7 +486,7 @@ namespace CapySwarm.Game.Orchestrators
             for (int i = 0; i < bots.Count; i++)
             {
                 var bot = bots[i];
-                if (bot == null || !bot.Visible)
+                if (bot == null || !bot.Visible || bot.IsSpawnProtected)
                     continue;
 
                 _botSnapshotScratch.Add(new AbilityBotSnapshot(new AbilityBotHandle(i), bot.LeaderPosition, bot.TotalSize));
@@ -573,7 +583,7 @@ namespace CapySwarm.Game.Orchestrators
             if (damage <= 0)
                 return false;
 
-            var bot = ResolveBot(ctx, handle);
+            var bot = ResolveUnprotectedBot(ctx, handle);
             if (bot == null || !bot.Visible)
                 return false;
 
@@ -596,55 +606,39 @@ namespace CapySwarm.Game.Orchestrators
                 bots[i]?.SetSpeedMultiplier(multiplier);
         }
 
-        /// (grant half) -- sets/refreshes the timer and immediately applies the multiplier; expiry is
-        /// checked every frame by <see cref="TickPlayerSpeedBuffExpiry"/>. Refresh-not-stack: a second
-        /// grant while one is already active simply overwrites both the expiry and the multiplier
-        /// (PicnicPatch's Grand Picnic re-grants every tick the player stays inside; HerdRoar's
-        /// Stampede Roar grants once per cast -- either can win depending on which fired more recently).</summary>
-        private void GrantTimedPlayerSpeedBuff(GameContext ctx, float multiplier, float durationSeconds)
+        /// <summary>Record or refresh one source. Application stays centralized after the current
+        /// <see cref="AbilitySystem.Tick"/> so all grants made during that tick compose before the herd
+        /// receives its effective multiplier.</summary>
+        private void GrantTimedPlayerSpeedBuff(AbilityId source, float multiplier, float durationSeconds)
         {
-            if (ctx?.State == null || ctx.PlayerHerd == null)
-                return;
-
-            _hasActivePlayerSpeedBuff = true;
-            _playerSpeedBuffExpiresAt = ctx.State.ElapsedTime + Math.Max(0f, durationSeconds);
-            ctx.PlayerHerd.SetSpeedMultiplier(Math.Max(0f, multiplier));
+            _playerSpeedEffects.Grant(source, multiplier, durationSeconds);
         }
 
-        /// the SAME <see cref="SpawnController"/> statics + per-type cap checks
-        /// <see cref="SpawningOrchestrator"/> already uses for its own periodic spawns, so a
-        /// Garden-Patch-sprouted pickup counts against (and is blocked by) the exact same caps an
-        /// ordinarily-spawned one would be. First/only caller today spawns <see cref="PickupType.Food"/>;
-        /// the other three cases exist so the seam is genuinely "type + position", not a Food-only
-        /// hack, without inventing any new cap policy.</summary>
-        private static void SpawnPickup(GameContext ctx, Vector2 positionPx, PickupType type)
+        /// <summary>Validates a Garden Patch candidate through the shared arena placement policy,
+        /// then delegates a successful food request to the existing pooled spawn path.</summary>
+        private static AbilityPickupSpawnAttemptResult TrySpawnPickup(
+            GameContext ctx,
+            Vector2 positionPx,
+            PickupType type)
         {
-            if (ctx?.Pickups == null || ctx.State?.ArenaConfig == null)
-                return;
+            if (type != PickupType.Food || ctx?.Pickups == null || ctx.State?.ArenaConfig == null)
+                return AbilityPickupSpawnAttemptResult.AtCapacity;
 
-            switch (type)
+            if (ctx.ActiveCount(PickupType.Food) >= ctx.State.ArenaConfig.MaxFoodCount)
+                return AbilityPickupSpawnAttemptResult.AtCapacity;
+
+            float foodClearance = GameConstants.FoodRadius + 6f;
+            if (!SpawningOrchestrator.IsSpawnCandidateValid(
+                    ctx,
+                    positionPx,
+                    clearanceRadius: foodClearance,
+                    arenaInset: foodClearance))
             {
-                case PickupType.Food:
-                    if (ctx.ActiveCount(PickupType.Food) >= ctx.State.ArenaConfig.MaxFoodCount)
-                        return;
-                    SpawnController.SpawnFood(ctx.Pickups, positionPx);
-                    return;
-                case PickupType.Shield:
-                    if (ctx.ActiveCount(PickupType.Shield) >= GameConstants.ShieldMaxCount)
-                        return;
-                    SpawnController.SpawnShield(ctx.Pickups, positionPx);
-                    return;
-                case PickupType.Energy:
-                    if (ctx.ActiveCount(PickupType.Energy) >= GameConstants.EnergyMaxCount)
-                        return;
-                    SpawnController.SpawnEnergy(ctx.Pickups, positionPx);
-                    return;
-                case PickupType.Coin:
-                    SpawnController.SpawnCoinAt(ctx.Pickups, positionPx, GameConstants.CoinMaxCount, () => ctx.ActiveCount(PickupType.Coin));
-                    return;
-                default:
-                    return;
+                return AbilityPickupSpawnAttemptResult.InvalidPlacement;
             }
+
+            SpawnController.SpawnFood(ctx.Pickups, positionPx);
+            return AbilityPickupSpawnAttemptResult.Spawned;
         }
 
         private static Vector2 ClampToArenaBounds(GameContext ctx, Vector2 position, float margin)

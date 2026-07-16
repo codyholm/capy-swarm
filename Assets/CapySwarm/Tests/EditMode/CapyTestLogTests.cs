@@ -194,6 +194,21 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void RespawnScheduled_WithFrameAndTime_EmitsBothFields()
+        {
+            const int frame = 864;
+            const float tSeconds = 14.4f;
+            CapyTestLog.Enable();
+
+            CapyTestLog.RespawnScheduled("hedgehog", 3.23f, frame, tSeconds);
+
+            var line = CapyTestLog.LastFormattedLine;
+            AssertString(line).Contains("event=respawn_scheduled");
+            AssertString(line).Contains($"frame={frame}");
+            AssertString(line).Contains($"t_seconds={tSeconds}");
+        }
+
+        [TestCase]
         public void Summary_HasAllCounterFields()
         {
             CapyTestLog.Enable();

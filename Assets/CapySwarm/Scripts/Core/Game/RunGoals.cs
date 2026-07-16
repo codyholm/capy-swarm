@@ -36,7 +36,7 @@ namespace CapySwarm.Game
             MissionType.Score => GameConstants.CalculateScore(state.MaxHerdSize, state.BotsDefeated),
             MissionType.BotsDefeated => state.BotsDefeated,
             MissionType.HerdSize => state.MaxHerdSize,
-            MissionType.Coins => state.CoinsCollected,
+            MissionType.Coins => state.CoinPickupsCollected,
             MissionType.TimeSurvived => (int)state.ElapsedTime,
             _ => 0
         };
@@ -49,10 +49,9 @@ namespace CapySwarm.Game
     }
 
     /// <summary>
-    /// MonoBehaviour/frame-order dependency (see <c>Orchestrators.RunGoalsOrchestrator</c> for the
-    /// frame-step wiring, coin-bonus application, and telemetry -- kept in a separate file so the
-    /// selection/latch rules stay independently unit-testable headless). See
-    /// selection rule and bonus-mechanism rationale.
+    /// Pure seeded selection, progress, and completion-latch logic with no MonoBehaviour or
+    /// frame-order dependency. Runtime owns the shared random stream, coin-bonus application, and
+    /// telemetry so these rules remain independently testable headless.
     /// </summary>
     public static class RunGoals
     {
@@ -64,29 +63,36 @@ namespace CapySwarm.Game
         public const int MaxActiveGoals = 3;
 
         /// <summary>
-        /// Deterministic, RNG-free goal selection (settled rule, plan Decision Log 2026-07-11): walk
-        /// <see cref="Missions.All"/> in order, filtered by <paramref name="state"/>'s Mode/ArenaId
-        /// exactly like <see cref="Missions.GetCompletedMissions"/> does, and take the first
-        /// uncompleted mission per distinct <see cref="MissionType"/> axis, stopping once
-        /// <paramref name="maxGoals"/> goals are chosen. Same (Mode, ArenaId, stat) inputs always
-        /// produce the same goals -- no RNG draw, zero harness-determinism surface.
+        /// Builds one eligible, unmet candidate per <see cref="MissionType"/> in catalog order, then
+        /// selects distinct axes without replacement from the caller's deterministic random stream.
+        /// Mode and arena eligibility match <see cref="Missions.GetCompletedMissions"/>.
         /// </summary>
-        public static List<RunGoal> SelectGoals(RoundState state, int maxGoals = MaxActiveGoals)
+        public static List<RunGoal> SelectGoals(
+            RoundState state,
+            System.Random rng,
+            int maxGoals = MaxActiveGoals)
+        {
+            return SelectGoalsFromCatalog(state, rng, Missions.All, maxGoals);
+        }
+
+        internal static List<RunGoal> SelectGoalsFromCatalog(
+            RoundState state,
+            System.Random rng,
+            IReadOnlyList<Mission> missions,
+            int maxGoals)
         {
             var goals = new List<RunGoal>();
-            if (state == null)
+            if (state == null || maxGoals <= 0)
                 return goals;
 
+            var candidates = new List<Mission>();
             var usedAxes = new HashSet<MissionType>();
 
-            foreach (var mission in Missions.All)
+            foreach (var mission in missions)
             {
-                if (goals.Count >= maxGoals)
-                    break;
                 if (usedAxes.Contains(mission.Type))
                     continue;
 
-                // Same mode/arena filter Missions.GetCompletedMissions uses.
                 if (mission.Mode.HasValue && mission.Mode.Value != state.Mode)
                     continue;
                 if (mission.ArenaId.HasValue && mission.ArenaId.Value != state.ArenaId)
@@ -97,7 +103,17 @@ namespace CapySwarm.Game
                     continue; // this axis's first candidate is already met -- try the next mission of the SAME axis, not skipped entirely.
 
                 usedAxes.Add(mission.Type);
-                goals.Add(goal);
+                candidates.Add(mission);
+            }
+
+            int selectedCount = System.Math.Min(maxGoals, candidates.Count);
+            for (int i = 0; i < selectedCount; i++)
+            {
+                int j = rng.Next(i, candidates.Count);
+                Mission selected = candidates[j];
+                candidates[j] = candidates[i];
+                candidates[i] = selected;
+                goals.Add(new RunGoal(candidates[i]));
             }
 
             return goals;

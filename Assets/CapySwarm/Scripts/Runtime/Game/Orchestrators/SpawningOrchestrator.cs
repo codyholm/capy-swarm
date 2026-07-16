@@ -133,6 +133,28 @@ namespace CapySwarm.Game.Orchestrators
             return FindValidPoint(ctx, arena, clearanceRadius, avoidPoints, avoidRadius, margin, maxAttempts);
         }
 
+        public static bool IsSpawnCandidateValid(
+            GameContext ctx,
+            Vector2 candidate,
+            float clearanceRadius,
+            float arenaInset)
+        {
+            if (ctx?.State?.ArenaConfig == null)
+                return false;
+
+            Rect arena = ctx.ArenaBoundsPx;
+            if (candidate.x < arena.xMin + arenaInset || candidate.x > arena.xMax - arenaInset ||
+                candidate.y < arena.yMin + arenaInset || candidate.y > arena.yMax - arenaInset)
+            {
+                return false;
+            }
+
+            if (ctx.UsePhysicsObstacles)
+                return SpawnHelper.IsPointClearConfig(ctx.State.ArenaConfig, candidate, clearanceRadius);
+
+            return SpawnHelper.IsPointClearRects(ctx.ObstacleRects, candidate);
+        }
+
         private static Vector2? FindValidPoint(
             GameContext ctx,
             Rect bounds,

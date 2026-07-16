@@ -42,6 +42,7 @@ namespace CapySwarm.Tests
             Assert.IsNotNull(_controller, "the loaded Game scene must contain a GameController.");
             _ctx = _controller.Context;
             Assert.IsNotNull(_ctx?.Abilities, "AbilitiesOrchestrator.BuildFor must wire an AbilitySystem by Start().");
+            _ctx.BotManager.TickSpawnProtections(GameConstants.EnemyActivationProtectionSeconds);
             _context = _ctx.Abilities.EffectContext;
             Assert.IsNotNull(_context, "AbilitySystem must expose the AbilityEffectContext it was built with.");
 

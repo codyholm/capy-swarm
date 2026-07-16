@@ -67,6 +67,7 @@ namespace CapySwarm.Game.Abilities
         // matching stage>=1/stage>=2 gate, so tiers 1-2 never evaluate any of these.
         private const float PicnicGardenPatchPickupCadenceSeconds = 6f;    // Garden Patch (PicnicPatch stage 1): placeholder sprout interval
         private const float PicnicGardenPatchPickupRadiusFactor = 0.82f;  // keep the sprout comfortably inside the patch's own footprint
+        private const int PicnicGardenPatchMaxSpawnAttempts = 30;
         private const float PicnicGrandPicnicSpeedMultiplier = 1.15f;     // Grand Picnic (PicnicPatch stage 2): gentle aura while inside
         private const float PicnicGrandPicnicAuraRefreshSeconds = 0.4f;   // re-granted every tick the player stays inside (refresh-not-stack)
         private const float HerdRoarStampedeSpeedMultiplier = 1.4f;       // Stampede Roar (HerdRoar tier 5): brief surge on cast
@@ -556,7 +557,7 @@ namespace CapySwarm.Game.Abilities
 
             // inside -- re-granted every tick they're here (refresh-not-stack via GrantTimedPlayerSpeedBuff).
             if (AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier) >= 2)
-                _context.GrantTimedPlayerSpeedBuff(PicnicGrandPicnicSpeedMultiplier, PicnicGrandPicnicAuraRefreshSeconds);
+                _context.GrantTimedPlayerSpeedBuff(AbilityId.PicnicPatch, PicnicGrandPicnicSpeedMultiplier, PicnicGrandPicnicAuraRefreshSeconds);
 
             _picnicPatch.PlayerFeedRemaining -= dt;
             if (_picnicPatch.PlayerFeedRemaining > 0f)
@@ -605,7 +606,13 @@ namespace CapySwarm.Game.Abilities
                 return;
 
             _picnicPatch.PickupSpawnRemaining = Math.Max(0.5f, PicnicGardenPatchPickupCadenceSeconds);
-            _context.SpawnPickup(GetRandomPositionInsidePicnicPatch(), PickupType.Food);
+            for (int attempt = 0; attempt < PicnicGardenPatchMaxSpawnAttempts; attempt++)
+            {
+                AbilityPickupSpawnAttemptResult result =
+                    _context.TrySpawnPickup(GetRandomPositionInsidePicnicPatch(), PickupType.Food);
+                if (result != AbilityPickupSpawnAttemptResult.InvalidPlacement)
+                    return;
+            }
         }
 
         private Vector2 GetRandomPositionInsidePicnicPatch()
@@ -732,7 +739,7 @@ namespace CapySwarm.Game.Abilities
             if (stage >= 1)
                 AddBattleCryStaggers(center, tierDefinition.Radius); // Battle Cry: fear-stagger every bot the roar reaches
             if (stage >= 2)
-                _context.GrantTimedPlayerSpeedBuff(HerdRoarStampedeSpeedMultiplier, HerdRoarStampedeSpeedDurationSeconds); // Stampede Roar: brief speed surge
+                _context.GrantTimedPlayerSpeedBuff(AbilityId.HerdRoar, HerdRoarStampedeSpeedMultiplier, HerdRoarStampedeSpeedDurationSeconds); // Stampede Roar: brief speed surge
         }
 
         /// brief fear-stagger registered in <see cref="_botStaggers"/> -- a SEPARATE scan from

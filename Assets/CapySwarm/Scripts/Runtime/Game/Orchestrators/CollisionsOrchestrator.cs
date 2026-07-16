@@ -95,6 +95,7 @@ namespace CapySwarm.Game.Orchestrators
                 if (!AnySegmentWithin(ctx.PlayerSegments, c.PositionPx, pickupRadius))
                     continue;
 
+                ctx.State.CoinPickupsCollected++;
                 ctx.State.CoinsCollected++;
                 ctx.PlayerHerd.PulseLeader();
                 ctx.Pickups.Release(c);
@@ -234,6 +235,9 @@ namespace CapySwarm.Game.Orchestrators
                 // Always separate on contact so herds don't "meld" while overlapping.
                 ApplyPlayerBotBattleKnockback(ctx, closestBotSegmentPos);
 
+                if (bot.IsSpawnProtected)
+                    break;
+
                 if (!canResolveBattle)
                     break;
 
@@ -336,7 +340,7 @@ namespace CapySwarm.Game.Orchestrators
                 ctx.PendingBotRespawns.Add((bot, respawnTime));
 
                 string enemyTypeStr = (bot.EnemyType?.ToString() ?? "none").ToLowerInvariant();
-                CapyTestLog.RespawnScheduled(enemyTypeStr, delaySeconds, null, state.ElapsedTime);
+                CapyTestLog.RespawnScheduled(enemyTypeStr, delaySeconds, ctx.DemoFrameCount, state.ElapsedTime);
             }
         }
 

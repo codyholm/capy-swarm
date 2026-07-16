@@ -1,7 +1,9 @@
 namespace CapySwarm.Tests
 {
+    using System.Collections.Generic;
     using System.Reflection;
     using UnityEngine;
+    using UnityEngine.Rendering;
     using CapySwarm.Testing;
     using CapySwarm.Game;
     using CapySwarm.Game.Abilities;
@@ -57,6 +59,45 @@ namespace CapySwarm.Tests
                 AssertThat(ctx.Abilities).IsNotNull();
                 AssertThat(ctx.Abilities.EffectContext.GetBotSnapshots()).IsNotNull();
                 AssertVector2(ctx.Abilities.EffectContext.GetPlayerLeaderPosition()).IsEqual(Vector2.zero);
+            }
+            finally
+            {
+                CleanUpEffectsContainer();
+            }
+        }
+
+        [TestCase]
+        public void BuildFor_DemoModeWithGraphicsDevice_EnablesVisualNodes()
+        {
+            try
+            {
+                DemoMode.ArgsProvider = new CapyDemoArgsProvider(() => "--demo");
+                var ctx = new GameContext { State = new RoundState() };
+                var orchestrator = new AbilitiesOrchestrator(() => GraphicsDeviceType.Metal);
+                AssertThat(DemoMode.IsEnabled()).IsTrue();
+
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+
+                AssertThat(ctx.Abilities.EffectContext.CreateVisualEffectNodes).IsTrue();
+            }
+            finally
+            {
+                DemoMode.ArgsProvider = null;
+                CleanUpEffectsContainer();
+            }
+        }
+
+        [TestCase]
+        public void BuildFor_NullGraphicsDevice_DisablesVisualNodes()
+        {
+            var ctx = new GameContext { State = new RoundState() };
+            var orchestrator = new AbilitiesOrchestrator(() => GraphicsDeviceType.Null);
+
+            try
+            {
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+
+                AssertThat(ctx.Abilities.EffectContext.CreateVisualEffectNodes).IsFalse();
             }
             finally
             {
@@ -163,14 +204,10 @@ namespace CapySwarm.Tests
             }
         }
 
-        // AbilityEvolutionBehaviorsTests exercises AbilitySystem's PURE side (the grant call fires at
-        // the right stage/gate); these three prove the ORCHESTRATOR half -- the actual HerdView
-        // multiplier -- since that's exactly where the round-restart leak lived (BuildFor reset its
-        // own _hasActivePlayerSpeedBuff/_playerSpeedBuffExpiresAt flags but never the herd's own
-        // multiplier, which survives as a reused scene object across restarts).
+        // ==================== composable player-speed effects ====================
 
         [TestCase]
-        public void GrantTimedPlayerSpeedBuff_AppliesTheMultiplierToThePlayerHerd()
+        public void GrantTimedPlayerSpeedBuff_DoesNotApplyUntilOrchestratorTick()
         {
             var playerHerd = BuildPlayerHerd();
             var ctx = new GameContext { State = new RoundState { Mode = GameMode.Endless }, PlayerHerd = playerHerd };
@@ -179,9 +216,52 @@ namespace CapySwarm.Tests
             {
                 orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
 
-                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(1.4f, 2f);
+                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.PicnicPatch, 1.15f, 4f);
 
-                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(140f); // 100 base * 1.4 multiplier
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(100f);
+
+                orchestrator.Tick(ctx, 0f);
+
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(115f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerHerd.gameObject);
+                CleanUpEffectsContainer();
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void OverlappingPlayerSpeedEffects_StrongestWinsThenWeakerResumesInEitherGrantOrder(
+            bool picnicFirst)
+        {
+            var playerHerd = BuildPlayerHerd();
+            var ctx = new GameContext { State = new RoundState { Mode = GameMode.Endless }, PlayerHerd = playerHerd };
+            var orchestrator = new AbilitiesOrchestrator();
+            try
+            {
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+
+                if (picnicFirst)
+                {
+                    ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.PicnicPatch, 1.15f, 4f);
+                    ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.HerdRoar, 1.4f, 2f);
+                }
+                else
+                {
+                    ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.HerdRoar, 1.4f, 2f);
+                    ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.PicnicPatch, 1.15f, 4f);
+                }
+
+                orchestrator.Tick(ctx, 0f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(140f);
+
+                orchestrator.Tick(ctx, 2f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(115f);
+
+                orchestrator.Tick(ctx, 2f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(100f);
             }
             finally
             {
@@ -191,7 +271,7 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
-        public void GrantTimedPlayerSpeedBuff_ExpiresBackToOneAfterItsDuration()
+        public void RefreshingPicnicSource_DoesNotExtendHerdRoarSource()
         {
             var playerHerd = BuildPlayerHerd();
             var ctx = new GameContext { State = new RoundState { Mode = GameMode.Endless }, PlayerHerd = playerHerd };
@@ -199,12 +279,102 @@ namespace CapySwarm.Tests
             try
             {
                 orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.PicnicPatch, 1.15f, 4f);
+                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.HerdRoar, 1.4f, 2f);
+                orchestrator.Tick(ctx, 0f);
+                orchestrator.Tick(ctx, 1f);
 
-                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(1.4f, 2f);
-                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(140f); // precondition: buff is live
+                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.PicnicPatch, 1.2f, 4f);
+                orchestrator.Tick(ctx, 1f);
 
-                ctx.State.ElapsedTime = 2.1f; // simulate the 2s duration having elapsed
-                orchestrator.Tick(ctx, 0.1f); // TickPlayerSpeedBuffExpiry runs inside Tick, after ctx.Abilities?.Tick
+                NUnit.Framework.Assert.That(
+                    playerHerd.EffectiveMoveSpeedPx,
+                    NUnit.Framework.Is.EqualTo(120f).Within(0.001f));
+                orchestrator.Tick(ctx, 2.5f);
+                NUnit.Framework.Assert.That(
+                    playerHerd.EffectiveMoveSpeedPx,
+                    NUnit.Framework.Is.EqualTo(120f).Within(0.001f));
+                orchestrator.Tick(ctx, 0.5f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(100f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerHerd.gameObject);
+                CleanUpEffectsContainer();
+            }
+        }
+
+        [TestCase]
+        public void TierFiveHerdRoar_GrantDuringAbilityTick_ReceivesItsFullTwoSecondDuration()
+        {
+            var playerHerd = BuildPlayerHerd();
+            var ctx = new GameContext { State = new RoundState { Mode = GameMode.Endless }, PlayerHerd = playerHerd };
+            var orchestrator = new AbilitiesOrchestrator(() => GraphicsDeviceType.Null);
+            try
+            {
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+                AbilityRuntimeState runtimeState = EquipTierFiveHerdRoar(ctx);
+                runtimeState.CooldownRemaining = 0f;
+
+                orchestrator.Tick(ctx, 0.25f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(140f);
+
+                orchestrator.Tick(ctx, 1.75f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(140f);
+
+                orchestrator.Tick(ctx, 0.25f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(100f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerHerd.gameObject);
+                CleanUpEffectsContainer();
+            }
+        }
+
+        [TestCase]
+        public void Tick_GameOver_ResetsEffectsWithoutCastingAReadyHerdRoar()
+        {
+            var playerHerd = BuildPlayerHerd();
+            var ctx = new GameContext { State = new RoundState { Mode = GameMode.Endless }, PlayerHerd = playerHerd };
+            var orchestrator = new AbilitiesOrchestrator(() => GraphicsDeviceType.Null);
+            try
+            {
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.PicnicPatch, 1.15f, 10f);
+                orchestrator.Tick(ctx, 0f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(115f);
+
+                AbilityRuntimeState runtimeState = EquipTierFiveHerdRoar(ctx);
+                runtimeState.CooldownRemaining = 0f;
+                ctx.State.IsGameOver = true;
+
+                orchestrator.Tick(ctx, 0.25f);
+
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(100f);
+                AssertFloat(runtimeState.CooldownRemaining).IsEqual(0f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerHerd.gameObject);
+                CleanUpEffectsContainer();
+            }
+        }
+
+        [TestCase]
+        public void BuildFor_SecondRound_ClearsAPlayerSpeedEffectFromTheReusedHerd()
+        {
+            var playerHerd = BuildPlayerHerd();
+            var ctx = new GameContext { State = new RoundState { Mode = GameMode.Endless }, PlayerHerd = playerHerd };
+            var orchestrator = new AbilitiesOrchestrator();
+            try
+            {
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(AbilityId.HerdRoar, 1.4f, 2f);
+                orchestrator.Tick(ctx, 0f);
+                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(140f);
+
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
 
                 AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(100f);
             }
@@ -216,33 +386,98 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
-        public void BuildFor_SecondRound_ClearsAPlayerSpeedBuffThatLeakedFromRoundOne()
+        public void BuildFor_GardenSpawn_ClearCandidateSpawnsFood()
         {
-            // Regression for the bot-review blocker: dying mid-buff skips TickPlayerSpeedBuffExpiry
-            // entirely (GameController's top-of-frame IsGameOver guard stops all ticking, so the
-            // expiry check above never runs), so BuildFor's own reset -- not natural expiry -- is the
-            // ONLY thing that can clear a leaked buff before round 2 starts. ctx.PlayerHerd is a
-            // REUSED scene object across restarts (StartRound assigns the same serialized field every
-            // round), so this simulates that reuse by calling BuildFor a second time against the SAME
-            // playerHerd instance without ever letting the buff expire naturally.
-            var playerHerd = BuildPlayerHerd();
-            var ctx = new GameContext { State = new RoundState { Mode = GameMode.Endless }, PlayerHerd = playerHerd };
-            var orchestrator = new AbilitiesOrchestrator();
+            var candidate = new Vector2(500f, 500f);
+            GameObject poolObject = null;
             try
             {
+                var ctx = BuildGardenContext(maxFoodCount: 10, out poolObject);
+                var orchestrator = new AbilitiesOrchestrator(() => GraphicsDeviceType.Null);
                 orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
-                ctx.Abilities.EffectContext.GrantTimedPlayerSpeedBuff(1.4f, 2f);
-                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(140f); // precondition: buff is live, nowhere near expiry
 
-                orchestrator.BuildFor(ctx, new CollisionsOrchestrator()); // round 2's bootstrap, same reused PlayerHerd
+                AbilityPickupSpawnAttemptResult result =
+                    ctx.Abilities.EffectContext.TrySpawnPickup(candidate, PickupType.Food);
 
-                AssertFloat(playerHerd.EffectiveMoveSpeedPx).IsEqual(100f); // must not carry the leaked multiplier into round 2
+                AssertThat(result).IsEqual(AbilityPickupSpawnAttemptResult.Spawned);
+                AssertInt(ctx.Pickups.ActiveCount(PickupType.Food)).IsEqual(1);
+                AssertVector2(ctx.Pickups.Active[0].PositionPx).IsEqual(candidate);
             }
             finally
             {
-                Object.DestroyImmediate(playerHerd.gameObject);
+                if (poolObject != null)
+                    Object.DestroyImmediate(poolObject);
                 CleanUpEffectsContainer();
             }
+        }
+
+        [TestCase]
+        public void BuildFor_GardenSpawn_InvalidCandidateDoesNotSpawn()
+        {
+            var candidate = new Vector2(500f, 500f);
+            GameObject poolObject = null;
+            try
+            {
+                var ctx = BuildGardenContext(
+                    maxFoodCount: 10,
+                    out poolObject,
+                    new ObstacleConfig { X = candidate.x, Y = candidate.y, Radius = 100f });
+                var orchestrator = new AbilitiesOrchestrator(() => GraphicsDeviceType.Null);
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+
+                AbilityPickupSpawnAttemptResult result =
+                    ctx.Abilities.EffectContext.TrySpawnPickup(candidate, PickupType.Food);
+
+                AssertThat(result).IsEqual(AbilityPickupSpawnAttemptResult.InvalidPlacement);
+                AssertInt(ctx.Pickups.ActiveCount(PickupType.Food)).IsEqual(0);
+            }
+            finally
+            {
+                if (poolObject != null)
+                    Object.DestroyImmediate(poolObject);
+                CleanUpEffectsContainer();
+            }
+        }
+
+        [TestCase]
+        public void BuildFor_GardenSpawn_AtCapacitySkipsValidationAndSpawn()
+        {
+            var candidate = new Vector2(500f, 500f);
+            GameObject poolObject = null;
+            try
+            {
+                // The candidate is deliberately blocked. AtCapacity therefore proves the receiver
+                // checks the cap before geometry; InvalidPlacement would expose reversed ordering.
+                var ctx = BuildGardenContext(
+                    maxFoodCount: 0,
+                    out poolObject,
+                    new ObstacleConfig { X = candidate.x, Y = candidate.y, Radius = 100f });
+                var orchestrator = new AbilitiesOrchestrator(() => GraphicsDeviceType.Null);
+                orchestrator.BuildFor(ctx, new CollisionsOrchestrator());
+
+                AbilityPickupSpawnAttemptResult result =
+                    ctx.Abilities.EffectContext.TrySpawnPickup(candidate, PickupType.Food);
+
+                AssertThat(result).IsEqual(AbilityPickupSpawnAttemptResult.AtCapacity);
+                AssertInt(ctx.Pickups.ActiveCount(PickupType.Food)).IsEqual(0);
+            }
+            finally
+            {
+                if (poolObject != null)
+                    Object.DestroyImmediate(poolObject);
+                CleanUpEffectsContainer();
+            }
+        }
+
+        private static AbilityRuntimeState EquipTierFiveHerdRoar(GameContext ctx)
+        {
+            for (int i = 0; i < 5; i++)
+                AbilityChoiceSystem.Apply(ctx.State, AbilityId.HerdRoar);
+
+            int tier = AbilityChoiceSystem.GetTier(ctx.State, AbilityId.HerdRoar);
+            ctx.Abilities.OnAbilityTierChanged(AbilityId.HerdRoar, tier);
+            AssertThat(ctx.Abilities.TryGetRuntimeState(AbilityId.HerdRoar, out var runtimeState)).IsTrue();
+            return runtimeState;
         }
 
         private static HerdView BuildPlayerHerd()
@@ -251,6 +486,42 @@ namespace CapySwarm.Tests
             var view = go.AddComponent<HerdView>();
             view.SetMoveSpeedPx(100f); // forces EnsureInitialized + gives EffectiveMoveSpeedPx a known base to assert the multiplier against
             return view;
+        }
+
+        private static GameContext BuildGardenContext(
+            int maxFoodCount,
+            out GameObject poolObject,
+            params ObstacleConfig[] obstacles)
+        {
+            poolObject = new GameObject("GardenSpawnTestPool");
+            var pool = poolObject.AddComponent<PickupPool>();
+
+            var foodTemplateObject = new GameObject("FoodTemplate");
+            foodTemplateObject.transform.SetParent(poolObject.transform);
+            var foodTemplate = foodTemplateObject.AddComponent<Pickup>();
+            foodTemplateObject.SetActive(false);
+            pool.Configure(foodTemplate, coinPrefab: null, shieldPrefab: null, energyPrefab: null);
+
+            var arenaConfig = new ArenaConfig
+            {
+                Id = ArenaId.Mall,
+                Width = 1000f,
+                Height = 1000f,
+                MaxFoodCount = maxFoodCount,
+                ObstacleConfigs = new List<ObstacleConfig>(obstacles),
+            };
+
+            return new GameContext
+            {
+                Pickups = pool,
+                UsePhysicsObstacles = true,
+                State = new RoundState
+                {
+                    ArenaId = ArenaId.Mall,
+                    Mode = GameMode.Endless,
+                    ArenaConfig = arenaConfig,
+                },
+            };
         }
 
         private static AbilityEffectPool GetEffectPool(AbilitiesOrchestrator orchestrator)

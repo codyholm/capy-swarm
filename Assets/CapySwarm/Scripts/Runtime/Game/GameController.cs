@@ -152,6 +152,8 @@ namespace CapySwarm.Game
         private void Awake()
         {
             ProgressionHelper.DevFlags = (IDevFlags)GlobalState.Instance ?? new DefaultDevFlags();
+
+            _roundFlow.RoundEnded += HandleRoundEnded;
         }
 
         private void Start()
@@ -167,10 +169,18 @@ namespace CapySwarm.Game
 
         private void OnDestroy()
         {
+            _roundFlow.RoundEnded -= HandleRoundEnded;
+            _abilities.ResetPlayerSpeedEffects(_ctx);
+
             if (_playerHerd != null)
                 _playerHerd.ObstacleBumped -= OnPlayerObstacleBumped;
 
             if (AudioManager.Instance != null) AudioManager.Instance.StopBackgroundMusic();
+        }
+
+        private void HandleRoundEnded(RoundState _, RoundResultSummary __)
+        {
+            _abilities.ResetPlayerSpeedEffects(_ctx);
         }
 
         // ==================== the pinned frame loop ====================
@@ -200,6 +210,7 @@ namespace CapySwarm.Game
 
             _input.Tick(_ctx, dt);                      // 1  input
             _ctx.State.ElapsedTime += dt;               // 2  elapsed time
+            _ctx.BotManager?.TickSpawnProtections(dt);  // 2b enemy activation protection
             _hud.Tick(_ctx);                            // 3  HUD projection
             _runGoals.Tick(_ctx);
             _botAI.UpdateBotAI(_ctx);                   // 4  bot AI

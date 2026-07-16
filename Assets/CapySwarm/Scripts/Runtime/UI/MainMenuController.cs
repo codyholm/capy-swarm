@@ -1,8 +1,12 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using CapySwarm.Game;
 using CapySwarm.Services;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace CapySwarm.UI
 {
@@ -64,29 +68,68 @@ namespace CapySwarm.UI
 
         private void Update()
         {
-            if (_tapPrompt == null)
+            if (_tapPrompt != null)
+            {
+                if (AnimationSettings.IdleAnimationsEnabled)
+                {
+                    _pulseTime += Time.unscaledDeltaTime * PulseSpeed;
+                    float alpha = 0.6f + 0.4f * Mathf.Sin(_pulseTime);
+                    Color c = _tapPrompt.color;
+                    _tapPrompt.color = new Color(c.r, c.g, c.b, alpha);
+                }
+                else
+                {
+                    Color c = _tapPrompt.color;
+                    if (!Mathf.Approximately(c.a, 1f))
+                        _tapPrompt.color = new Color(c.r, c.g, c.b, 1f);
+                }
+            }
+
+            if (SubmitPressedThisFrame() && !SelectedSubmitHandlerOwnsSubmit())
+                TryStartGame();
+        }
+
+        private static bool SelectedSubmitHandlerOwnsSubmit()
+        {
+            EventSystem eventSystem = EventSystem.current;
+            GameObject selected = eventSystem != null ? eventSystem.currentSelectedGameObject : null;
+            return selected != null && ExecuteEvents.GetEventHandler<ISubmitHandler>(selected) != null;
+        }
+
+        private static bool SubmitPressedThisFrame()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var keyboard = Keyboard.current;
+            if (keyboard != null &&
+                (keyboard.enterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame))
+                return true;
+
+            var gamepad = Gamepad.current;
+            return gamepad != null && gamepad.buttonSouth.wasPressedThisFrame;
+#else
+            return false;
+#endif
+        }
+
+        /// <summary>Routes every start input through the modal and transition guards before producing
+        /// click feedback or requesting ArenaSelect.</summary>
+        private void TryStartGame()
+        {
+            if (_activeSettingsModal != null)
                 return;
 
-            if (AnimationSettings.IdleAnimationsEnabled)
-            {
-                _pulseTime += Time.unscaledDeltaTime * PulseSpeed;
-                float alpha = 0.6f + 0.4f * Mathf.Sin(_pulseTime);
-                Color c = _tapPrompt.color;
-                _tapPrompt.color = new Color(c.r, c.g, c.b, alpha);
-            }
-            else
-            {
-                Color c = _tapPrompt.color;
-                if (!Mathf.Approximately(c.a, 1f))
-                    _tapPrompt.color = new Color(c.r, c.g, c.b, 1f);
-            }
+            SceneTransition transition = SceneTransition.EnsureInstance();
+            if (transition.IsTransitioning)
+                return;
+
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
+            transition.TransitionTo(SceneNames.ArenaSelect);
         }
 
         /// every other real navigation call site.</summary>
         private void OnTapToStart()
         {
-            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
-            SceneTransition.EnsureInstance().TransitionTo(SceneNames.ArenaSelect);
+            TryStartGame();
         }
 
         private void OnBottomNavTabSelected(int tabIndex)

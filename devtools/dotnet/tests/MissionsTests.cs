@@ -19,6 +19,7 @@ namespace CapySwarm.Tests
                 MaxHerdSize = 100,
                 BotsDefeated = 100,
                 CoinsCollected = 100,
+                CoinPickupsCollected = 100,
                 ElapsedTime = 999
             };
 
@@ -49,6 +50,29 @@ namespace CapySwarm.Tests
             var completed = Missions.GetCompletedMissions(state);
             AssertBool(completed.Exists(m => m.Id == "score_300_arcade")).IsFalse();
             AssertBool(completed.Exists(m => m.Id == "score_500_any")).IsFalse();
+        }
+
+        [TestCase]
+        public void GetCompletedMissions_CoinsUsePickupCount_NotBankableCoinTotal()
+        {
+            var state = new RoundState
+            {
+                Mode = GameMode.Endless,
+                ArenaId = ArenaId.Mall,
+                CoinsCollected = 100,
+                CoinPickupsCollected = 39,
+            };
+
+            var beforePickupTarget = Missions.GetCompletedMissions(state);
+
+            AssertBool(beforePickupTarget.Exists(m => m.Id == "coins_40_any")).IsFalse();
+            AssertBool(beforePickupTarget.Exists(m => m.Id == "coins_100_any")).IsFalse();
+
+            state.CoinPickupsCollected = 40;
+            var atPickupTarget = Missions.GetCompletedMissions(state);
+
+            AssertBool(atPickupTarget.Exists(m => m.Id == "coins_40_any")).IsTrue();
+            AssertBool(atPickupTarget.Exists(m => m.Id == "coins_100_any")).IsFalse();
         }
     }
 }

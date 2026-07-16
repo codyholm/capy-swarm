@@ -43,6 +43,9 @@ namespace CapySwarm.Game
         // ---- pure brain ----
         private HerdState _state;
 
+        [NonSerialized]
+        private readonly EnemyActivationProtection _spawnProtection = new EnemyActivationProtection();
+
         // ---- view-space movement direction (Unity +Y up; drives the Rigidbody velocity) ----
         private Vector2 _viewDirection = Vector2.zero;
 
@@ -61,6 +64,7 @@ namespace CapySwarm.Game
 
         private Coroutine _flashRoutine;
         private Coroutine _flickerRoutine;
+        private Coroutine _fadeRoutine;
         private Coroutine _pulseRoutine;
 
         private const int HeroBodySortingOrder = 2;
@@ -105,6 +109,8 @@ namespace CapySwarm.Game
         /// <summary>Enemy type of this herd (null for the player) — mirrors HerdController.EnemyType.</summary>
         public EnemyType? EnemyType => _state?.EnemyType;
 
+        public bool IsSpawnProtected => _spawnProtection.IsProtected;
+
         /// <summary>The moving hero body transform (VIEW units) — the FollowCamera target. The HerdView
         /// root itself does not move; the Rigidbody2D lives on the "HeroBody" child.</summary>
         public Transform HeroTransform => _heroRb != null ? _heroRb.transform : transform;
@@ -121,6 +127,16 @@ namespace CapySwarm.Game
                 foreach (var sr in GetComponentsInChildren<SpriteRenderer>(true))
                     sr.enabled = value;
             }
+        }
+
+        public void BeginSpawnProtection()
+        {
+            _spawnProtection.Activate();
+        }
+
+        public void TickSpawnProtection(float dt)
+        {
+            _spawnProtection.Tick(dt);
         }
 
         // ==================== LIFECYCLE ====================
@@ -435,9 +451,23 @@ namespace CapySwarm.Game
         {
             EnsureInitialized();
             Visible = true;
-            if (!Application.isPlaying || durationSeconds <= 0f) return;
-            if (_flickerRoutine != null) StopCoroutine(_flickerRoutine);
-            _flickerRoutine = StartCoroutine(FadeInRoutine(durationSeconds));
+            if (_flickerRoutine != null)
+            {
+                StopCoroutine(_flickerRoutine);
+                _flickerRoutine = null;
+            }
+            if (_fadeRoutine != null)
+                StopCoroutine(_fadeRoutine);
+
+            SetHerdAlpha(0f);
+            if (!Application.isPlaying || durationSeconds <= 0f)
+            {
+                SetHerdAlpha(1f);
+                _fadeRoutine = null;
+                return;
+            }
+
+            _fadeRoutine = StartCoroutine(FadeInRoutine(durationSeconds));
         }
 
         private IEnumerator FadeInRoutine(float durationSeconds)
@@ -445,11 +475,12 @@ namespace CapySwarm.Game
             float t = 0f;
             while (t < durationSeconds)
             {
+                yield return null;
                 t += Time.deltaTime;
                 SetHerdAlpha(Mathf.Clamp01(t / durationSeconds));
-                yield return null;
             }
             SetHerdAlpha(1f);
+            _fadeRoutine = null;
         }
 
         public void PulseLeader()

@@ -194,6 +194,7 @@ namespace CapySwarm.Game
                 bot.Grow(targetSize - 1);
 
             _bots.Add(bot);
+            ActivateBot(bot);
         }
 
         public void SpawnAdditionalBot(RoundState state, Vector2 playerPos, float arenaBotSpeedMultiplier)
@@ -241,7 +242,6 @@ namespace CapySwarm.Game
             if (pos.HasValue)
             {
                 bot.SetLeaderPosition(pos.Value);
-                bot.SetSpeedMultiplier(1f);
                 // Reset bot size to a random range for variety.
                 // (BotManager.cs:227); the old Range dropped the top value 8.
                 int targetSize = GameRng.RangeInclusive(GameConstants.BotStartingSizeMin, GameConstants.BotStartingSizeMax + 1);
@@ -254,6 +254,19 @@ namespace CapySwarm.Game
                 while (bot.TotalSize < targetSize)
                     bot.Grow(1);
             }
+
+            bot.SetSpeedMultiplier(1f);
+            ActivateBot(bot);
+        }
+
+        public void TickSpawnProtections(float dt)
+        {
+            for (int i = 0; i < _bots.Count; i++)
+            {
+                HerdView bot = _bots[i];
+                if (bot != null)
+                    bot.TickSpawnProtection(dt);
+            }
         }
 
         public void ApplySpeedMultiplier(float baseSpeed, float multiplier, float arenaMult)
@@ -264,6 +277,13 @@ namespace CapySwarm.Game
                 if (bot != null)
                     bot.SetMoveSpeedPx(newSpeed);
             }
+        }
+
+        private static void ActivateBot(HerdView bot)
+        {
+            bot.Visible = true;
+            bot.BeginSpawnProtection();
+            bot.FadeIn(GameConstants.EnemyActivationProtectionSeconds);
         }
     }
 }

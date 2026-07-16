@@ -23,6 +23,7 @@ namespace CapySwarm.Tests
     {
         private const string FoodPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Food.prefab";
         private const string CoinPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Coin.prefab";
+        private const string BotPrefabPath = "Assets/CapySwarm/Content/Prefabs/Herd/Bot.prefab";
 
         private const float LeaderX = 200f;
         private const float YLine = 500f;
@@ -67,6 +68,10 @@ namespace CapySwarm.Tests
             Assert.IsFalse(IsActive(pool, coin),
                 "the coin at the NEW follower's slot must be collected the same tick — the segment cache " +
                 "was refreshed after food growth (mapping 02 §7)");
+            Assert.AreEqual(1, ctx.State.CoinPickupsCollected,
+                "the real coin collision must advance pickup-only mission progress.");
+            Assert.AreEqual(1, ctx.State.CoinsCollected,
+                "the same real coin collision must also advance the bankable round total.");
         }
 
         [Test]
@@ -83,6 +88,26 @@ namespace CapySwarm.Tests
             Assert.AreEqual(4, herd.TotalSize, "no food present → herd stays at size 4 (hero + 3)");
             Assert.IsTrue(IsActive(pool, coin),
                 "without food-driven growth, the coin at the unborn follower's slot is unreachable");
+        }
+
+        [Test]
+        public void ProtectedBot_FoodOverlapStillConsumesAndGrowsBot()
+        {
+            var ctx = BuildContext(out _, out PickupPool pool);
+            var botManager = BuildBotManager();
+            botManager.SpawnBotAt(new Vector2(600f, 600f), 1f, 1f, EnemyType.Hedgehog);
+            HerdView bot = botManager.Bots[0];
+            ctx.BotManager = botManager;
+            int sizeBefore = bot.TotalSize;
+            Pickup food = pool.Acquire(PickupType.Food, bot.LeaderPosition);
+
+            Assert.IsTrue(bot.IsSpawnProtected, "the fixture must exercise food during activation protection");
+
+            new CollisionsOrchestrator().CheckBotFoodCollisions(ctx);
+
+            Assert.IsFalse(IsActive(pool, food), "spawn protection must not suppress ordinary bot food pickup");
+            Assert.AreEqual(sizeBefore + GameConstants.FoodGrowthAmount, bot.TotalSize,
+                "the protected bot must keep its normal food-growth behavior");
         }
 
         // ==================== setup helpers ====================
@@ -143,6 +168,17 @@ namespace CapySwarm.Tests
             Assert.IsNotNull(coin, $"missing {CoinPrefabPath}");
             pool.Configure(food, coin, null, null);
             return pool;
+        }
+
+        private BotManager BuildBotManager()
+        {
+            var botPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(BotPrefabPath);
+            Assert.IsNotNull(botPrefab, $"missing {BotPrefabPath}");
+            var container = new GameObject("Bots");
+            _spawned.Add(container);
+            var manager = new BotManager(botPrefab, container.transform, (_, _, _, _) => null);
+            manager.SetBoundsUnits(ArenaDefinition.DefaultWorldBoundsUnits);
+            return manager;
         }
 
         private static bool IsActive(PickupPool pool, Pickup pickup)

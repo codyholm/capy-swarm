@@ -135,7 +135,7 @@ namespace CapySwarm.Config
                     MissionType.Score => GameConstants.CalculateScore(state.MaxHerdSize, state.BotsDefeated) >= mission.Target,
                     MissionType.BotsDefeated => state.BotsDefeated >= mission.Target,
                     MissionType.HerdSize => state.MaxHerdSize >= mission.Target,
-                    MissionType.Coins => state.CoinsCollected >= mission.Target,
+                    MissionType.Coins => state.CoinPickupsCollected >= mission.Target,
                     MissionType.TimeSurvived => state.ElapsedTime >= mission.Target,
                     _ => false
                 };

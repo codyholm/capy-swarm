@@ -200,6 +200,7 @@ public static class GameConstants
     public const float BotSpeed = 180f;               // Units per second (slower than player)
     public const float BaseEnemySpeedMultiplier = 0.95f;
     public const float BotRespawnDelaySeconds = 3f;
+    public const float EnemyActivationProtectionSeconds = 0.5f;
 
     // ==================== ARCADE SCALING ====================
     public const int ArcadeBaseBotCount = 3;

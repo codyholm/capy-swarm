@@ -30,7 +30,7 @@ namespace CapySwarm.Game.Orchestrators
             if (ctx?.State == null || ctx.State.Mode != GameMode.Endless)
                 return;
 
-            _activeGoals.AddRange(RunGoals.SelectGoals(ctx.State));
+            _activeGoals.AddRange(RunGoals.SelectGoals(ctx.State, GameRng.Shared));
 
             foreach (var goal in _activeGoals)
                 CapyTestLog.GoalSelected(goal.Id, goal.Type.ToString(), goal.Target);

@@ -65,7 +65,7 @@ namespace CapySwarm.Game.Orchestrators
         /// the List is insertion-ordered so respawn processing is deterministic + reproducible.</summary>
         public void ProcessPendingBotRespawns(GameContext ctx)
         {
-            if (ctx.PendingBotRespawns.Count == 0) return;
+            if (ctx.PendingBotRespawns.Count == 0 || ctx.BotManager == null) return;
 
             float currentTime = ctx.State?.ElapsedTime ?? 0f;
             var playerPos = ctx.PlayerHerd != null ? ctx.PlayerHerd.LeaderPosition : Vector2.zero;
@@ -92,9 +92,7 @@ namespace CapySwarm.Game.Orchestrators
                 var bot = entry.bot;
                 if (bot == null) continue;
 
-                ctx.BotManager?.RespawnBot(bot, playerPos);
-                bot.Visible = true;
-                bot.FadeIn(0.5f);
+                ctx.BotManager.RespawnBot(bot, playerPos);
 
                 string enemyTypeStr = (bot.EnemyType?.ToString() ?? "none").ToLowerInvariant();
                 var pos = bot.LeaderPosition;

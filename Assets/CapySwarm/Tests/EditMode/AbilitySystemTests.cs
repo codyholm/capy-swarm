@@ -791,7 +791,34 @@ namespace CapySwarm.Tests
             AssertThat(counters.LastDamageSource).IsEqual(AbilityId.PicnicPatch);
         }
 
-        private static AbilityEffectContext CreateContext(AbilityCallbackCounters counters = null)
+        [TestCase]
+        public void PicnicPatch_ExplicitlyDisabledVisualNodes_DoesNotAcquireOrAddGameObject()
+        {
+            var state = new RoundState { Mode = GameMode.Endless };
+            AbilityChoiceSystem.ResetForNewRound(state);
+            AbilityChoiceSystem.Apply(state, AbilityId.PicnicPatch);
+
+            int acquireCalls = 0;
+            var counters = new AbilityCallbackCounters();
+            var system = new AbilitySystem(CreateContext(
+                counters,
+                acquireEffectVisual: (_, _, _) =>
+                {
+                    acquireCalls++;
+                    return null;
+                }));
+            system.ResetFromState(state);
+
+            system.Tick(0.1f);
+
+            AssertInt(acquireCalls).IsEqual(0);
+            AssertInt(counters.EffectsAdded).IsEqual(1);
+            AssertThat(counters.LastEffectNode == null).IsTrue();
+        }
+
+        private static AbilityEffectContext CreateContext(
+            AbilityCallbackCounters counters = null,
+            Func<GameObject, Vector2, float, GameObject> acquireEffectVisual = null)
         {
             counters ??= new AbilityCallbackCounters();
 
@@ -824,6 +851,7 @@ namespace CapySwarm.Tests
                 addEffectNode: effectNode =>
                 {
                     counters.EffectsAdded++;
+                    counters.LastEffectNode = effectNode;
                     // stubbed behind CreateVisualEffectNodes=false), so there is nothing to destroy.
                 },
                 spawnPopup: (_, _, _) => counters.PopupsSpawned++,
@@ -869,7 +897,8 @@ namespace CapySwarm.Tests
                         Mathf.Clamp(position.y, margin, counters.ClampMax.y - margin));
                     counters.LastClampedPosition = clamped;
                     return clamped;
-                });
+                },
+                acquireEffectVisual: acquireEffectVisual);
         }
 
         private sealed class AbilityCallbackCounters
@@ -878,6 +907,7 @@ namespace CapySwarm.Tests
             public Vector2 PlayerDirection { get; set; } = Vector2.zero;
             public List<FakeBot> Bots { get; } = new();
             public int EffectsAdded { get; set; }
+            public GameObject LastEffectNode { get; set; }
             public int PopupsSpawned { get; set; }
             public int PlayerFoodTicksApplied { get; set; }
             public int BotDamageApplied { get; set; }

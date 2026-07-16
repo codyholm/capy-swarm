@@ -34,6 +34,12 @@ namespace CapySwarm.Tests
                 UnityEngine.Object.DestroyImmediate(GlobalState.Instance.gameObject);
             GlobalState.ResetForTests();
 
+            DemoRng.SeedAction = _ => { };
+            DemoRng.PrintAction = _ => { };
+            DemoRng.WarnAction = _ => { };
+            DemoRng.Reset();
+            DemoRng.Initialize(42);
+
             _tempDir = Path.Combine(Path.GetTempPath(), "capy_rungoals_reconciliation_tests_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_tempDir);
             SavePathProvider.SetOverrideDirectoryForTests(_tempDir);
@@ -47,6 +53,8 @@ namespace CapySwarm.Tests
                 UnityEngine.Object.DestroyImmediate(GlobalState.Instance.gameObject);
             GlobalState.ResetForTests();
             SavePathProvider.ResetForTests();
+            DemoRng.Reset();
+            DemoRng.ResetDelegates();
             if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true);
         }
 
@@ -58,23 +66,67 @@ namespace CapySwarm.Tests
             return _state;
         }
 
+        private static RunGoal PrepareExactlyOneGoalForCompletion(
+            GameContext ctx,
+            RunGoalsOrchestrator orchestrator)
+        {
+            ctx.State.MaxHerdSize = 0;
+            ctx.State.BotsDefeated = 0;
+            ctx.State.ElapsedTime = 0f;
+
+            RunGoal selected = orchestrator.ActiveGoals.FirstOrDefault(g => g.Type == MissionType.HerdSize)
+                ?? orchestrator.ActiveGoals.FirstOrDefault(g => g.Type == MissionType.BotsDefeated)
+                ?? orchestrator.ActiveGoals.FirstOrDefault(g => g.Type == MissionType.TimeSurvived);
+            Assert.IsNotNull(selected,
+                "three distinct selections from five axes must include HerdSize, BotsDefeated, or TimeSurvived.");
+
+            switch (selected.Type)
+            {
+                case MissionType.HerdSize:
+                    ctx.State.MaxHerdSize = selected.Target;
+                    break;
+                case MissionType.BotsDefeated:
+                    ctx.State.BotsDefeated = selected.Target;
+                    break;
+                case MissionType.TimeSurvived:
+                    ctx.State.ElapsedTime = selected.Target;
+                    break;
+            }
+
+            Assert.IsTrue(selected.IsMet(ctx.State), "the intended goal must cross its threshold.");
+            foreach (var other in orchestrator.ActiveGoals.Where(g => !ReferenceEquals(g, selected)))
+            {
+                Assert.Less(other.CurrentValue(ctx.State), other.Target,
+                    $"test setup must hold selected {other.Type} goal '{other.Id}' below threshold.");
+            }
+
+            return selected;
+        }
+
         [Test]
         public void ApplyRoundResults_BanksTheGoalCompletionBonusExactlyOnce_NoDoubleCount()
         {
             var gs = CreateGlobalState();
             var ctx = new GameContext
             {
-                State = new RoundState { Mode = GameMode.Endless, ArenaId = ArenaId.Mall, CoinsCollected = 10 },
+                State = new RoundState
+                {
+                    Mode = GameMode.Endless,
+                    ArenaId = ArenaId.Mall,
+                    CoinPickupsCollected = 10,
+                    CoinsCollected = 10,
+                },
             };
             var orchestrator = new RunGoalsOrchestrator();
             orchestrator.SelectFor(ctx);
 
-            ctx.State.MaxHerdSize = 25; // completes herd_25_any mid-run
+            PrepareExactlyOneGoalForCompletion(ctx, orchestrator);
             orchestrator.Tick(ctx);
 
             int expectedCoins = 10 + RunGoals.CompletionCoinBonus;
             Assert.AreEqual(expectedCoins, ctx.State.CoinsCollected,
                 "test setup assumption: the bonus lands directly in RoundState.CoinsCollected.");
+            Assert.AreEqual(1, orchestrator.ActiveGoals.Count(g => g.Completed));
 
             gs.ApplyRoundResults(ctx.State);
 
@@ -94,16 +146,23 @@ namespace CapySwarm.Tests
             var gs = CreateGlobalState();
             var ctx = new GameContext
             {
-                State = new RoundState { Mode = GameMode.Endless, ArenaId = ArenaId.Mall, CoinsCollected = 0 },
+                State = new RoundState
+                {
+                    Mode = GameMode.Endless,
+                    ArenaId = ArenaId.Mall,
+                    CoinPickupsCollected = 0,
+                    CoinsCollected = 0,
+                },
             };
             var orchestrator = new RunGoalsOrchestrator();
             orchestrator.SelectFor(ctx);
-            ctx.State.MaxHerdSize = 25;
+            PrepareExactlyOneGoalForCompletion(ctx, orchestrator);
             orchestrator.Tick(ctx);
 
             orchestrator.Tick(ctx); // second frame, stat still above threshold -- latch must hold
             Assert.AreEqual(RunGoals.CompletionCoinBonus, ctx.State.CoinsCollected,
                 "the latch (not ApplyRoundResults) is what prevents the bonus itself from ever being counted twice.");
+            Assert.AreEqual(1, orchestrator.ActiveGoals.Count(g => g.Completed));
 
             gs.ApplyRoundResults(ctx.State);
             Assert.AreEqual(RunGoals.CompletionCoinBonus, gs.State.Coins);
@@ -112,24 +171,29 @@ namespace CapySwarm.Tests
         [Test]
         public void GoalCompletion_AndItsSourceMissionCompletion_DoNotDoubleAwardAnything()
         {
-            // "One system, not two" (plan Decision Log): a goal and the mission it was derived from
-            // completing in the same run must not produce two coin awards. Missions carry no reward
-            // field, so RunGoalsOrchestrator's bonus is the ONLY coin path -- this pins that the
-            // results-screen's independent mission scan still reports the mission complete (for its
-            // title-line display) with zero additional coin effect.
+            // A live goal and the mission it wraps must not produce two coin awards. Missions carry
+            // no reward field, so the orchestrator's bonus is the only coin path; the independent
+            // results scan still reports the same source mission for display.
             var gs = CreateGlobalState();
             var ctx = new GameContext
             {
-                State = new RoundState { Mode = GameMode.Endless, ArenaId = ArenaId.Mall, CoinsCollected = 0 },
+                State = new RoundState
+                {
+                    Mode = GameMode.Endless,
+                    ArenaId = ArenaId.Mall,
+                    CoinPickupsCollected = 0,
+                    CoinsCollected = 0,
+                },
             };
             var orchestrator = new RunGoalsOrchestrator();
             orchestrator.SelectFor(ctx);
-            ctx.State.MaxHerdSize = 25;
+            RunGoal completedGoal = PrepareExactlyOneGoalForCompletion(ctx, orchestrator);
             orchestrator.Tick(ctx);
 
             var completedMissions = Missions.GetCompletedMissions(ctx.State);
-            Assert.IsTrue(completedMissions.Any(m => m.Id == "herd_25_any"),
-                "the results screen's OWN mission scan must independently see the same mission complete.");
+            Assert.IsTrue(completedMissions.Any(m => ReferenceEquals(m, completedGoal.Mission)),
+                "the results scan must report the exact Mission instance wrapped by the selected goal.");
+            Assert.AreEqual(1, orchestrator.ActiveGoals.Count(g => g.Completed));
 
             gs.ApplyRoundResults(ctx.State);
 

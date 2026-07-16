@@ -22,6 +22,7 @@ namespace CapySwarm.Game
                 FinalScore = null,
                 MaxHerdSize = GameConstants.PlayerStartingSize,
                 BotsDefeated = 0,
+                CoinPickupsCollected = 0,
                 CoinsCollected = 0,
                 Mode = mode,
                 LivesRemaining = mode == GameMode.Endless ? GameConstants.EndlessMaxLives : 0,

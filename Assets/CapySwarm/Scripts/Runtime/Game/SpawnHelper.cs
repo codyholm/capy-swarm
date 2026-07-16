@@ -76,7 +76,7 @@ namespace CapySwarm.Game
         /// <summary>
         /// Check if a point is clear of config-driven obstacles.
         /// </summary>
-        private static bool IsPointClearConfig(ArenaConfig arenaConfig, Vector2 point, float clearanceRadius)
+        internal static bool IsPointClearConfig(ArenaConfig arenaConfig, Vector2 point, float clearanceRadius)
         {
             if (arenaConfig?.ObstacleConfigs == null)
                 return true;
@@ -85,6 +85,20 @@ namespace CapySwarm.Game
             {
                 float minSafeDist = obstacle.Radius + clearanceRadius;
                 if ((point - obstacle.Position).sqrMagnitude < minSafeDist * minSafeDist)
+                    return false;
+            }
+
+            return true;
+        }
+
+        internal static bool IsPointClearRects(List<Rect> obstacles, Vector2 point)
+        {
+            if (obstacles == null)
+                return true;
+
+            foreach (var obstacle in obstacles)
+            {
+                if (obstacle.Contains(point))
                     return false;
             }
 
@@ -142,17 +156,8 @@ namespace CapySwarm.Game
                 float y = minY + (GameRng.NextFloat() * (maxY - minY));
                 var point = new Vector2(x, y);
 
-                // Check obstacles
-                bool hitObstacle = false;
-                foreach (var obstacle in obstacles)
-                {
-                    if (obstacle.Contains(point))
-                    {
-                        hitObstacle = true;
-                        break;
-                    }
-                }
-                if (hitObstacle) continue;
+                if (!IsPointClearRects(obstacles, point))
+                    continue;
 
                 // Check avoid points
                 bool tooClose = false;

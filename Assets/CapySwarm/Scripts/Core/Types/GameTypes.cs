@@ -246,6 +246,7 @@ namespace CapySwarm.Types
         public int? FinalScore { get; set; }
         public int MaxHerdSize { get; set; }
         public int BotsDefeated { get; set; }
+        public int CoinPickupsCollected { get; set; }
         public int CoinsCollected { get; set; }
 
         // Mode

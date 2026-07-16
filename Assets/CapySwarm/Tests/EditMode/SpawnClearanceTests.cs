@@ -93,6 +93,116 @@ namespace CapySwarm.Tests
                 $"non-physics-arena spawn must be outside every obstacle rect (rect path); point {rectPoint.Value}");
         }
 
+        [Test]
+        public void IsSpawnCandidateValid_ClearCandidatePasses()
+        {
+            var arenaConfig = MakeArenaConfig();
+            var ctx = MakeContext(arenaConfig, new List<Rect>(), usePhysicsObstacles: true);
+            float foodClearance = GameConstants.FoodRadius + 6f;
+
+            bool result = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx,
+                new Vector2(arenaConfig.Width * 0.5f, arenaConfig.Height * 0.5f),
+                clearanceRadius: foodClearance,
+                arenaInset: foodClearance);
+
+            Assert.IsTrue(result);
+        }
+
+        [Test]
+        public void IsSpawnCandidateValid_PhysicsCircleUsesFoodClearance()
+        {
+            var obstacle = new ObstacleConfig { X = 4860f, Y = 4860f, Radius = 100f };
+            var arenaConfig = MakeArenaConfig(obstacle);
+            var ctx = MakeContext(arenaConfig, SpawnHelper.GetObstacleRects(arenaConfig), usePhysicsObstacles: true);
+            float foodClearance = GameConstants.FoodRadius + 6f;
+
+            bool overlapping = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx,
+                new Vector2(obstacle.X + obstacle.Radius + foodClearance - 1f, obstacle.Y),
+                clearanceRadius: foodClearance,
+                arenaInset: foodClearance);
+            bool clear = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx,
+                new Vector2(obstacle.X + obstacle.Radius + foodClearance + 1f, obstacle.Y),
+                clearanceRadius: foodClearance,
+                arenaInset: foodClearance);
+
+            Assert.IsFalse(overlapping, "A food candidate intersecting the configured obstacle circle must be rejected.");
+            Assert.IsTrue(clear, "A food candidate beyond the obstacle plus food clearance must pass.");
+        }
+
+        [Test]
+        public void IsSpawnCandidateValid_NonPhysicsRectUsesPaddedRect()
+        {
+            var obstacle = new ObstacleConfig { X = 4860f, Y = 4860f, Radius = 100f };
+            var arenaConfig = MakeArenaConfig(obstacle);
+            var obstacleRects = SpawnHelper.GetObstacleRects(arenaConfig, padding: 10f);
+            var ctx = MakeContext(arenaConfig, obstacleRects, usePhysicsObstacles: false);
+            float foodClearance = GameConstants.FoodRadius + 6f;
+
+            bool insidePaddedRect = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx,
+                new Vector2(obstacle.X + obstacle.Radius + 9f, obstacle.Y),
+                clearanceRadius: foodClearance,
+                arenaInset: foodClearance);
+            bool outsidePaddedRect = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx,
+                new Vector2(obstacle.X + obstacle.Radius + 11f, obstacle.Y),
+                clearanceRadius: foodClearance,
+                arenaInset: foodClearance);
+
+            Assert.IsFalse(insidePaddedRect, "Non-physics arenas must reject points inside the existing padded rectangle.");
+            Assert.IsTrue(outsidePaddedRect,
+                "Non-physics arenas must keep the existing rectangle policy rather than applying circle clearance.");
+        }
+
+        [Test]
+        public void IsSpawnCandidateValid_ArenaInsetRejectsEdge()
+        {
+            var arenaConfig = MakeArenaConfig();
+            var ctx = MakeContext(arenaConfig, new List<Rect>(), usePhysicsObstacles: true);
+            float foodClearance = GameConstants.FoodRadius + 6f;
+
+            bool insideInset = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx,
+                new Vector2(foodClearance - 0.5f, arenaConfig.Height * 0.5f),
+                clearanceRadius: foodClearance,
+                arenaInset: foodClearance);
+            bool onInset = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx,
+                new Vector2(foodClearance, arenaConfig.Height * 0.5f),
+                clearanceRadius: foodClearance,
+                arenaInset: foodClearance);
+
+            Assert.IsFalse(insideInset);
+            Assert.IsTrue(onInset, "A candidate exactly on the inset boundary remains inside the valid arena.");
+        }
+
+        [Test]
+        public void IsSpawnCandidateValid_SameInputsDoNotConsumeRng()
+        {
+            var arenaConfig = MakeArenaConfig();
+            var ctx = MakeContext(arenaConfig, new List<Rect>(), usePhysicsObstacles: true);
+            var candidate = new Vector2(4860f, 4860f);
+            float foodClearance = GameConstants.FoodRadius + 6f;
+
+            SeedRng(90210);
+            double expectedNextDraw = DemoRng.Shared.NextDouble();
+
+            SeedRng(90210);
+            bool first = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx, candidate, clearanceRadius: foodClearance, arenaInset: foodClearance);
+            bool second = SpawningOrchestrator.IsSpawnCandidateValid(
+                ctx, candidate, clearanceRadius: foodClearance, arenaInset: foodClearance);
+            double actualNextDraw = DemoRng.Shared.NextDouble();
+
+            Assert.AreEqual(first, second);
+            Assert.IsTrue(first);
+            Assert.AreEqual(expectedNextDraw, actualNextDraw,
+                "Candidate validation is a pure geometry query and must not advance gameplay RNG.");
+        }
+
         // ==================== helpers ====================
 
         private static ArenaConfig MakeArenaConfig(params ObstacleConfig[] obstacles)
