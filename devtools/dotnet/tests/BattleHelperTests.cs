@@ -88,5 +88,6 @@ namespace CapySwarm.Tests
             AssertInt(BattleHelper.GetDefeatCoins(4)).IsEqual(2);
             AssertInt(BattleHelper.GetDefeatCoins(10)).IsEqual(5);
         }
+
     }
 }

@@ -121,7 +121,10 @@ namespace CapySwarm.UI
             if (!action.ShowPanel)
                 return;
 
-            bool reducedMotion = GlobalState.Instance != null && GlobalState.Instance.State.ReducedMotionMode;
+            // GlobalState directly (the other pre-existing reduced-motion gap combat-juice closes).
+            // Behaviorally identical when GlobalState exists (same field); AnimationSettings' own
+            // defensive default (animate) matches this line's previous null-check default too.
+            bool reducedMotion = !AnimationSettings.ShouldAnimate;
             _countUpReducedMotion = reducedMotion;
             _countUpFinalScore = action.Score;
             _countUpElapsed = 0f;

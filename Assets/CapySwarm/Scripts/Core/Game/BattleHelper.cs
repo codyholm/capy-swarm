@@ -49,5 +49,6 @@ namespace CapySwarm.Game
         {
             return Mathf.Max(1, botSize / 2);
         }
+
     }
 }

@@ -4,6 +4,7 @@ using UnityEngine;
 using CapySwarm.Config;
 using CapySwarm.Services;
 using CapySwarm.Types;
+using CapySwarm.UI;
 
 namespace CapySwarm.Game.Orchestrators
 {
@@ -257,6 +258,15 @@ namespace CapySwarm.Game.Orchestrators
                 if (playerDelta > 0)
                 {
                     ctx.PlayerHerd.Grow(playerDelta);
+                    // FlashDamage/StartDamageFlicker; a battle win previously had no distinct
+                    // acknowledgment beyond the plain size increase (scout-confirmed gap).
+                    // Gated here at the call site (not inside PulseLeader): this is NEW decorative
+                    // motion with no informational content. PulseLeader's
+                    // PRE-EXISTING call sites (food/coin pickup) stay ungated/byte-identical -- a
+                    // recorded, deliberately out-of-scope gap (Decision Log names exactly two).
+                    if (AnimationSettings.ShouldAnimate)
+                        ctx.PlayerHerd.PulseLeader();
+                    ctx.PlayerHerd.FlashVictory();
                 }
                 else if (playerDelta < 0)
                 {
@@ -315,6 +325,16 @@ namespace CapySwarm.Game.Orchestrators
             var state = ctx.State;
             state.BotsDefeated++;
 
+            if (BotDefeated != null)
+                BotDefeated(bot.LeaderPosition);
+
+            // per-exchange win above, on the ONE shared defeat hook so both the battle-resolved and
+            // ability-caused defeat paths get it for free. ctx.PlayerHerd can be null in headless
+            // ability-defeat tests/paths that never wire a live player herd, so this stays null-safe.
+            // Gated here (not inside PulseLeader) for the same reason as the win-exchange call site
+            // above -- the pre-existing food/coin call sites stay ungated/byte-identical.
+            if (AnimationSettings.ShouldAnimate)
+                ctx.PlayerHerd?.PulseLeader(GameConstants.DefeatCelebrationPulseScale);
             int coinsToSpawn = BattleHelper.GetDefeatCoins(botSizeBeforeDefeat);
             int remaining = GameConstants.CoinMaxCount - ctx.ActiveCount(PickupType.Coin);
             coinsToSpawn = remaining <= 0 ? 0 : Mathf.Min(coinsToSpawn, remaining);

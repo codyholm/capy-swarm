@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using CapySwarm.Types;
 using CapySwarm.Rendering;
+using CapySwarm.UI;
 
 namespace CapySwarm.Game
 {
@@ -483,19 +484,19 @@ namespace CapySwarm.Game
             _fadeRoutine = null;
         }
 
-        public void PulseLeader()
+        public void PulseLeader(float peakScaleMultiplier = 1.25f)
         {
             EnsureInitialized();
             if (!Application.isPlaying || _heroSegment.Body == null) return;
             if (_pulseRoutine != null) StopCoroutine(_pulseRoutine);
-            _pulseRoutine = StartCoroutine(PulseLeaderRoutine());
+            _pulseRoutine = StartCoroutine(PulseLeaderRoutine(peakScaleMultiplier));
         }
 
-        private IEnumerator PulseLeaderRoutine()
+        private IEnumerator PulseLeaderRoutine(float peakScaleMultiplier)
         {
             Transform sprite = _heroSegment.Body.transform;
             Vector3 baseScale = Vector3.one;
-            Vector3 peak = baseScale * 1.25f;
+            Vector3 peak = baseScale * peakScaleMultiplier;
             yield return LerpScale(sprite, baseScale, peak, 0.06f);
             yield return LerpScale(sprite, peak, baseScale, 0.10f);
             sprite.localScale = baseScale;
@@ -575,11 +576,11 @@ namespace CapySwarm.Game
             }
         }
 
-        /// <summary>Quick red damage flash on the hero sprite (0.05s in → 0.1s out), on scaled time.</summary>
+        /// <summary>Quick red damage flash on the hero sprite (0.05s in → 0.1s out), on scaled time.
         public void FlashDamage()
         {
             EnsureInitialized();
-            if (!Application.isPlaying || _heroSegment.Body == null) return;
+            if (!Application.isPlaying || !AnimationSettings.ShouldAnimate || _heroSegment.Body == null) return;
             if (_flashRoutine != null) StopCoroutine(_flashRoutine);
             _flashRoutine = StartCoroutine(FlashDamageRoutine());
         }
@@ -593,14 +594,34 @@ namespace CapySwarm.Game
             yield return LerpColor(body, body.color, original, 0.1f);
         }
 
+        /// feedback" — the pre-existing loss-side flash (FlashDamage) had no positive counterpart;
+        /// this is that counterpart. Gated the same way.</summary>
+        public void FlashVictory()
+        {
+            EnsureInitialized();
+            if (!Application.isPlaying || !AnimationSettings.ShouldAnimate || _heroSegment.Body == null) return;
+            if (_flashRoutine != null) StopCoroutine(_flashRoutine);
+            _flashRoutine = StartCoroutine(FlashVictoryRoutine());
+        }
+
+        private IEnumerator FlashVictoryRoutine()
+        {
+            var body = _heroSegment.Body;
+            Color original = Color.white;
+            Color victory = new Color(0.35f, 1.0f, 0.4f, body.color.a);
+            yield return LerpColor(body, body.color, victory, 0.05f);
+            yield return LerpColor(body, body.color, original, 0.1f);
+        }
+
         /// <summary>
         /// Invulnerability flicker: 8 flashes over <paramref name="durationSeconds"/> across the whole
-        /// herd (scaled time), shared by herd simulation and presentation.
+        /// <see cref="AnimationSettings.ShouldAnimate"/> — the other pre-existing reduced-motion gap
+        /// named in the Decision Log.
         /// </summary>
         public void StartDamageFlicker(float durationSeconds)
         {
             EnsureInitialized();
-            if (!Application.isPlaying || durationSeconds <= 0f) return;
+            if (!Application.isPlaying || !AnimationSettings.ShouldAnimate || durationSeconds <= 0f) return;
             if (_flickerRoutine != null) StopCoroutine(_flickerRoutine);
             _flickerRoutine = StartCoroutine(DamageFlickerRoutine(durationSeconds));
         }
