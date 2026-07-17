@@ -31,9 +31,6 @@ namespace CapySwarm.UI
         [SerializeField] private Toggle _reducedMotionToggle;
         [SerializeField] private GlowPanel _reducedMotionPanel;
         [SerializeField] private TextMeshProUGUI _reducedMotionLabel;
-        [SerializeField] private Toggle _highContrastToggle;
-        [SerializeField] private GlowPanel _highContrastPanel;
-        [SerializeField] private TextMeshProUGUI _highContrastLabel;
 
         [Header("Joystick")]
         [SerializeField] private Slider _joystickSizeSlider;
@@ -60,7 +57,6 @@ namespace CapySwarm.UI
         private string _soundBaseText;
         private string _hapticsBaseText;
         private string _reducedMotionBaseText;
-        private string _highContrastBaseText;
 
         public event Action Closed;
 
@@ -72,25 +68,21 @@ namespace CapySwarm.UI
             _soundBaseText = _soundLabel != null ? _soundLabel.text : "Sound Effects";
             _hapticsBaseText = _hapticsLabel != null ? _hapticsLabel.text : "Haptics";
             _reducedMotionBaseText = _reducedMotionLabel != null ? _reducedMotionLabel.text : "Reduced Motion";
-            _highContrastBaseText = _highContrastLabel != null ? _highContrastLabel.text : "High Contrast";
 
             bool musicOn = state?.MusicEnabled ?? true;
             bool soundOn = state?.SoundEnabled ?? true;
             bool hapticsOn = state?.HapticsEnabled ?? true;
             bool reducedMotionOn = state?.ReducedMotionMode ?? false;
-            bool highContrastOn = state?.HighContrastMode ?? false;
 
             if (_musicToggle != null) _musicToggle.SetIsOnWithoutNotify(musicOn);
             if (_soundToggle != null) _soundToggle.SetIsOnWithoutNotify(soundOn);
             if (_hapticsToggle != null) _hapticsToggle.SetIsOnWithoutNotify(hapticsOn);
             if (_reducedMotionToggle != null) _reducedMotionToggle.SetIsOnWithoutNotify(reducedMotionOn);
-            if (_highContrastToggle != null) _highContrastToggle.SetIsOnWithoutNotify(highContrastOn);
 
             ApplyToggleStyle(_musicPanel, _musicLabel, _musicBaseText, musicOn);
             ApplyToggleStyle(_soundPanel, _soundLabel, _soundBaseText, soundOn);
             ApplyToggleStyle(_hapticsPanel, _hapticsLabel, _hapticsBaseText, hapticsOn);
             ApplyToggleStyle(_reducedMotionPanel, _reducedMotionLabel, _reducedMotionBaseText, reducedMotionOn);
-            ApplyToggleStyle(_highContrastPanel, _highContrastLabel, _highContrastBaseText, highContrastOn);
 
             if (_joystickSizeSlider != null)
             {
@@ -120,7 +112,6 @@ namespace CapySwarm.UI
             if (_soundToggle != null) _soundToggle.onValueChanged.AddListener(OnSoundToggled);
             if (_hapticsToggle != null) _hapticsToggle.onValueChanged.AddListener(OnHapticsToggled);
             if (_reducedMotionToggle != null) _reducedMotionToggle.onValueChanged.AddListener(OnReducedMotionToggled);
-            if (_highContrastToggle != null) _highContrastToggle.onValueChanged.AddListener(OnHighContrastToggled);
             if (_joystickSizeSlider != null) _joystickSizeSlider.onValueChanged.AddListener(OnJoystickSizeChanged);
             if (_joystickModeDropdown != null) _joystickModeDropdown.onValueChanged.AddListener(OnJoystickModeChanged);
             if (_closeButton != null) _closeButton.onClick.AddListener(OnClosePressed);
@@ -137,7 +128,6 @@ namespace CapySwarm.UI
             if (_soundToggle != null) _soundToggle.onValueChanged.RemoveListener(OnSoundToggled);
             if (_hapticsToggle != null) _hapticsToggle.onValueChanged.RemoveListener(OnHapticsToggled);
             if (_reducedMotionToggle != null) _reducedMotionToggle.onValueChanged.RemoveListener(OnReducedMotionToggled);
-            if (_highContrastToggle != null) _highContrastToggle.onValueChanged.RemoveListener(OnHighContrastToggled);
             if (_joystickSizeSlider != null)
             {
                 _joystickSizeSlider.onValueChanged.RemoveListener(OnJoystickSizeChanged);
@@ -190,13 +180,6 @@ namespace CapySwarm.UI
             if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Toggle);
             if (GlobalState.Instance != null) GlobalState.Instance.SetReducedMotionMode(enabled);
             ApplyToggleStyle(_reducedMotionPanel, _reducedMotionLabel, _reducedMotionBaseText, enabled);
-        }
-
-        private void OnHighContrastToggled(bool enabled)
-        {
-            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Toggle);
-            if (GlobalState.Instance != null) GlobalState.Instance.SetHighContrastMode(enabled);
-            ApplyToggleStyle(_highContrastPanel, _highContrastLabel, _highContrastBaseText, enabled);
         }
 
         private void OnJoystickSizeChanged(float value)
@@ -265,6 +248,7 @@ namespace CapySwarm.UI
             _showSpriteShowcaseLabel.text = on ? "DemoLab Entry: ON" : "DemoLab Entry: OFF";
         }
 
+        /// <summary>Dev-menu-only entry point for
         /// <see cref="TutorialOverlay"/> until the user separately decides on a player-facing
         /// trigger — see class doc.</summary>
         private void OnHowToPlayPressed()
@@ -286,7 +270,7 @@ namespace CapySwarm.UI
         }
 
         /// <summary>Whether a nested <see cref="TutorialOverlay"/> this modal opened is still alive —
-        /// level deeper): <see cref="PauseMenu"/>'s three-deep Pause→Settings→Tutorial stack needs
+        /// <see cref="PauseMenu"/>'s three-deep Pause→Settings→Tutorial stack needs
         /// this to decide whether dismissing THIS modal would orphan a still-open child (the Tutorial
         /// is a SIBLING of this modal, not its child, so destroying this modal would NOT take the
         /// Tutorial down with it).</summary>
@@ -323,6 +307,7 @@ namespace CapySwarm.UI
         private void OnClosePressed() => Close();
 
         /// <summary>Public dismissal entry point for hosts that need to close this modal from OUTSIDE
+        /// its own button/background-tap handlers — <see cref="PauseMenu"/>
         /// routes Escape/<c>Close()</c> through this when a nested modal is on top of pause, so the
         /// same <see cref="Closed"/> event and destroy path fire as any other dismissal (close button,
         /// background tap).</summary>
@@ -330,7 +315,7 @@ namespace CapySwarm.UI
 
         private void Close()
         {
-            // level deeper): a Tutorial THIS modal opened is a SIBLING, not a child — destroying this
+            // A Tutorial THIS modal opened is a SIBLING, not a child — destroying this
             // GameObject would NOT take it down, leaving it alive, orphaned, and still raycast-
             // blocking with nothing left to ever dismiss it. Cascade-dismiss the nested overlay FIRST
             // and refuse to close THIS modal on the same call, mirroring PauseMenu.Close()'s identical

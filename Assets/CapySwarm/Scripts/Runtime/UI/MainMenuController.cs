@@ -51,6 +51,7 @@ namespace CapySwarm.UI
 
         private void OnEnable()
         {
+            // Explicit != null, not ?.: the null-conditional operator does not
             // route through UnityEngine.Object's overloaded ==/fake-null check — a destroyed-but-
             // not-yet-null-by-C#'s-rules BottomNavBar reference would still dispatch through ?. into a
             // MissingReferenceException, where an explicit != null check correctly sees it as gone.
@@ -126,7 +127,8 @@ namespace CapySwarm.UI
             transition.TransitionTo(SceneNames.ArenaSelect);
         }
 
-        /// every other real navigation call site.</summary>
+        /// <summary>Real navigation to ArenaSelect. Routes through <see cref="SceneTransition"/>'s
+        /// fade like every other real navigation call site.</summary>
         private void OnTapToStart()
         {
             TryStartGame();

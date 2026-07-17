@@ -422,20 +422,6 @@ namespace CapySwarm.Tests
         }
 
         [Test]
-        public void SetHighContrastMode_UpdatesSavesAndFiresSettingsChanged()
-        {
-            var gs = CreateGlobalState();
-            bool fired = false;
-            gs.SettingsChanged += () => fired = true;
-
-            gs.SetHighContrastMode(true);
-
-            Assert.IsTrue(gs.State.HighContrastMode);
-            Assert.IsTrue(fired);
-            Assert.IsTrue(SaveService.Load().HighContrastMode);
-        }
-
-        [Test]
         public void SetReducedMotionMode_UpdatesSavesAndFiresSettingsChanged()
         {
             var gs = CreateGlobalState();

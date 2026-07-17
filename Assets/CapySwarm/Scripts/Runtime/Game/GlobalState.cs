@@ -20,9 +20,12 @@ namespace CapySwarm.Game
         // ==================== dev flags (IDevFlags; runtime only, never persisted) ====================
         public bool ShowSpriteShowcase { get; set; }
 
+        // ==================== persistent state (real IO; the earlier in-memory-only stub is gone) ====================
         //
         // EnsureInitialized() gate mirrors HerdView's lazy-init convention
-        // MonoBehaviour in EditMode tests — a diagnostic Debug.LogError proved that. What actually
+        // (Assets/CapySwarm/Scripts/Runtime/Game/HerdView.cs:149-153). Root cause: Awake() DOES fire for a freshly
+        // `AddComponent`'d MonoBehaviour in EditMode tests — a diagnostic Debug.LogError proved
+        // that. What actually
         // happened: Awake() called DontDestroyOnLoad(gameObject) unconditionally, which throws
         // InvalidOperationException ("...cannot be part of an editor script") for a script-built
         // GameObject outside Play Mode. That exception aborted the REST of Awake() silently (no
@@ -39,6 +42,7 @@ namespace CapySwarm.Game
             {
                 EnsureInitialized();
 
+                // A duplicate instance (Instance already owned by someone else)
                 // never loads its own state — delegating here means any caller that still holds a
                 // reference to a duplicate (e.g. mid-destroy in Play Mode, where Destroy() is
                 // deferred a frame) reads/writes the REAL owner's data instead of silently reading
@@ -58,6 +62,7 @@ namespace CapySwarm.Game
         /// <summary>
         /// Fires once per newly-unlocked arena — either from <see cref="UnlockArena"/> (the legacy
         /// explicit <see cref="GamePersistentState.UnlockedArenaIds"/> list) or from
+        /// <see cref="ApplyRoundResults"/>'s derived-progression diff. These are two
         /// DIFFERENT producers that do not keep each other in sync: firing this event does NOT
         /// imply the arena is (or was just added to) <c>State.UnlockedArenaIds</c> —
         /// <see cref="ApplyRoundResults"/> never touches that list, since arena unlocks are derived
@@ -75,6 +80,7 @@ namespace CapySwarm.Game
 
         /// <summary>
         /// Idempotent: registers the singleton (destroying this GameObject if another instance
+        /// already owns it — mirrors the existing duplicate-instance guard) and loads persisted state via
         /// <see cref="SaveService.Load"/> exactly once. Safe to call from <see cref="Awake"/> or
         /// lazily from <see cref="State"/>'s getter, whichever runs first.
         /// </summary>
@@ -82,6 +88,7 @@ namespace CapySwarm.Game
         {
             if (_initialized) return;
 
+            // Set the guard BEFORE the destroy branch below: a duplicate
             // instance's State getter re-enters this method on every access. Without this, each
             // access would re-attempt Destroy/DestroyImmediate on an already-destroyed GameObject —
             // in Edit Mode that means calling `gameObject` on a destroyed Component, which throws
@@ -91,7 +98,7 @@ namespace CapySwarm.Game
 
             if (Instance != null && Instance != this)
             {
-                // F4: Destroy() (deferred, Play Mode only) throws InvalidOperationException in Edit
+                // Destroy() (deferred, Play Mode only) throws InvalidOperationException in Edit
                 // Mode the same way DontDestroyOnLoad does below — use DestroyImmediate there.
                 if (Application.isPlaying)
                     Destroy(gameObject);
@@ -108,13 +115,17 @@ namespace CapySwarm.Game
             // why BootstrapSceneTests' EditorSceneManager.OpenScene-driven Awake never hit this).
             // EditMode tests that build a GlobalState via plain
             // `new GameObject().AddComponent<GlobalState>()` are NOT in Play Mode and are NOT a
-            // scene load, so this throws every time without the guard - confirmed via a real gate
-            // run (see plan Surprises for the full diagnostic trail) before this fix.
+            // scene load, so this throws every time without the guard — confirmed empirically
+            // before this fix.
             if (Application.isPlaying)
                 DontDestroyOnLoad(gameObject);
 
             _state = SaveService.Load();
 
+            // AudioManager already exists; ReducedMotionMode/JoystickSize/JoystickMode are read
+            // directly from State by their Unity consumers (SettingsModal wires all three; the
+            // Results count-up and AmbientParticlesUI read State.ReducedMotionMode directly)
+            // rather than needing a mirrored static class.
             if (AudioManager.Instance != null) AudioManager.Instance.SetMusicEnabled(_state.MusicEnabled);
             if (AudioManager.Instance != null) AudioManager.Instance.SetSoundsEnabled(_state.SoundEnabled);
         }
@@ -151,6 +162,7 @@ namespace CapySwarm.Game
             CoinsChanged?.Invoke(State.Coins);
         }
 
+        /// <summary>See <see cref="AddCoins"/>'s doc for the rationale — a negative
         /// amount here would otherwise grant coins instead of spending them.</summary>
         public bool SpendCoins(int amount)
         {
@@ -207,6 +219,7 @@ namespace CapySwarm.Game
             State.Coins += round.CoinsCollected;
 
             // Keep legacy BestScore consistent as "best ever" across modes (reuses the same helper
+            // SaveService.Load's normalization pass uses — SaveLogic.RecomputeGlobalBest).
             State.BestScore = SaveLogic.RecomputeGlobalBest(State);
             summary.IsNewGlobalBest = State.BestScore > beforeGlobalBest;
 
@@ -223,8 +236,6 @@ namespace CapySwarm.Game
             if (State.BestScore != beforeGlobalBest)
                 BestScoreChanged?.Invoke(State.BestScore);
 
-            // the summary; it never raises a signal for it). Only one of these lists is normally
-            // non-empty per call (a round only records a score into one mode's table).
             foreach (var arenaId in summary.NewlyUnlockedArcadeArenas)
                 ArenaUnlocked?.Invoke(arenaId);
             foreach (var arenaId in summary.NewlyUnlockedEndlessArenas)
@@ -309,13 +320,6 @@ namespace CapySwarm.Game
             SettingsChanged?.Invoke();
         }
 
-        public void SetHighContrastMode(bool enabled)
-        {
-            State.HighContrastMode = enabled;
-            SaveService.Save(State);
-            SettingsChanged?.Invoke();
-        }
-
         public void SetReducedMotionMode(bool enabled)
         {
             State.ReducedMotionMode = enabled;
@@ -331,16 +335,23 @@ namespace CapySwarm.Game
             SaveService.Save(State);
         }
 
+        /// <summary>Snaps to the same three buckets <see cref="SaveService.LoadFromDict"/> already
+        /// normalizes to on load (replacing the old 0.5-1.5 continuous clamp), so only
+        /// 0.75/1.0/1.25 ever persist.</summary>
         public void SetJoystickSize(float size)
         {
-            State.JoystickSize = Mathf.Clamp(size, 0.5f, 1.5f);
+            State.JoystickSize = SaveLogic.SnapJoystickSize(size);
             SaveService.Save(State);
             SettingsChanged?.Invoke();
         }
 
+        /// <summary>Normalizes out-of-range values before persisting (mirrors
+        /// <see cref="SaveService.LoadFromDict"/>'s own load-time normalization) -- a caller passing
+        /// an invalid underlying int cast to <see cref="VirtualJoystickMode"/> can never persist an
+        /// out-of-{0,1} value.</summary>
         public void SetJoystickMode(VirtualJoystickMode mode)
         {
-            State.JoystickMode = (int)mode;
+            State.JoystickMode = SaveLogic.NormalizeJoystickMode((int)mode);
             SaveService.Save(State);
             SettingsChanged?.Invoke();
         }

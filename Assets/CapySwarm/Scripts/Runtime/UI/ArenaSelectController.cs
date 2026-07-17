@@ -13,7 +13,8 @@ namespace CapySwarm.UI
     /// bottom-nav wiring (Home is real navigation back to MainMenu here — unlike MainMenu's own Home
     /// tab, which is a no-op, ArenaSelect genuinely isn't Home).
     ///
-    /// isn't one): current design OWN <c>ArenaSelectController</c>/<c>ArenaCard</c> already reconfigure a
+    /// CAROUSEL SHAPE (this is not a divergence, despite an earlier doc apologizing for one):
+    /// current design OWN <c>ArenaSelectController</c>/<c>ArenaCard</c> already reconfigure a
     /// SINGLE recycled card in place on every Prev/Next press (<c>ArenaCard.Configure</c> re-applies
     /// full display state; there is no current design-side multi-card scroll view either) — this implementation's ONE
     /// <see cref="ArenaCard"/> instance, re-applied via <c>ArenaCard.SetData</c>'s idempotent full-
@@ -21,9 +22,12 @@ namespace CapySwarm.UI
     /// guarded navigation methods so wrapping, audio, and card refresh behavior stay identical.
     ///
     /// ModeToggle stays HIDDEN — Battle/Endless is force-set here regardless of whether that component
+    /// is even present in the scene (mapping 04 §2/§7). A mode switch (reachable
     /// only via the future dev menu today) re-evaluates the visible card immediately via
+    /// <see cref="ModeToggle.ModeChanged"/> → <see cref="OnModeChanged"/> rather
     /// than leaving stale unlock/Play state under the previous mode's progression rules.
     ///
+    /// DEAD FLAG (a settled decision, not an oversight): current design surfaces a
     /// bonus <c>SpriteShowcase</c> entry in its arena list when the dev-only
     /// <c>GlobalState.ShowSpriteShowcase</c> flag is on; this implementation's carousel iterates
     /// <see cref="ProgressionHelper.ArenaOrder"/> only (SpriteShowcase is absent from that array by
@@ -61,6 +65,7 @@ namespace CapySwarm.UI
             if (_nextButton != null) _nextButton.onClick.AddListener(OnNextClicked);
             if (_arenaCard != null) _arenaCard.PlayRequested += OnPlayRequested;
             if (_bottomNav != null) _bottomNav.TabSelected += OnBottomNavTabSelected;
+            // Without this, switching mode via the (dev-menu-reachable, currently
             // hidden) ModeToggle left the visible card's unlock/Play state stale under the PREVIOUS
             // mode's progression rules until the next prev/next press happened to refresh it.
             if (_modeToggle != null) _modeToggle.ModeChanged += OnModeChanged;
@@ -161,8 +166,6 @@ namespace CapySwarm.UI
             GameMode mode = GlobalState.Instance != null ? GlobalState.Instance.SelectedMode : GameMode.Endless;
             bool unlocked = ArenaSelectFlow.IsArenaUnlocked(state, arenaId, mode);
             string requirementText = unlocked ? string.Empty : ProgressionHelper.GetRequirementText(arenaId, mode);
-            // the CURRENT mode; GetBestScore itself dereferences state unguarded, so a null state
-            // (no GlobalState in the scene — see the EditMode-test/no-Bootstrap PlayMode path) reads 0.
             int bestScore = state != null ? ProgressionHelper.GetBestScore(state, arenaId, mode) : 0;
 
             if (_arenaCard != null)
@@ -185,6 +188,7 @@ namespace CapySwarm.UI
 
         private void OnProgressionChanged(int _) => RefreshHeader();
 
+        /// <summary>A mode switch changes which progression track gates the
         /// currently-visible card (Arcade vs Battle/Endless have independent unlock state), so the
         /// card must re-evaluate immediately rather than showing stale unlock/Play state until the
         /// next carousel press.</summary>
@@ -200,6 +204,7 @@ namespace CapySwarm.UI
             if (GlobalState.Instance != null)
                 GlobalState.Instance.SelectedArenaId = arenaId;
 
+            // SceneTransition's fade (~0.5s: FadeOutDuration + FadeInDuration) keeps
             // THIS scene resident and its buttons clickable for a moment after Play fires — without
             // this, a fast Next/Prev + a second Play during that window overwrites
             // GlobalState.SelectedArenaId again (last-write-wins) right as Game.unity is loading for

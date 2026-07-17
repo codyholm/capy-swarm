@@ -1,6 +1,7 @@
 namespace CapySwarm.Tests
 {
     using CapySwarm.Services;
+    using CapySwarm.Types;
     using static CapySwarm.Testing.Assertions;
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
     using TestCase = NUnit.Framework.TestCaseAttribute;
@@ -109,6 +110,57 @@ namespace CapySwarm.Tests
             AssertThat(outputs).Contains(0.75f);
             AssertThat(outputs).Contains(1.0f);
             AssertThat(outputs).Contains(1.25f);
+        }
+
+        // --- GamePersistentState.HighContrastMode retention: the High Contrast toggle is removed
+        // from the Settings UI, but the persisted field must remain intact. The actual JSON
+        // round-trip lives in SaveService (Runtime-only IO, not linked into this dotnet tier) and
+        // is covered by the EditMode SaveServiceIOTests; this proves the engine-free half. ---
+
+        [TestCase]
+        public void GamePersistentState_HighContrastMode_DefaultsToFalse()
+        {
+            var state = new GamePersistentState();
+            AssertBool(state.HighContrastMode).IsFalse();
+        }
+
+        [TestCase]
+        public void GamePersistentState_HighContrastMode_RetainsAssignedValue_WithNoUIAttached()
+        {
+            var state = new GamePersistentState { HighContrastMode = true };
+            AssertBool(state.HighContrastMode).IsTrue();
+        }
+
+        // --- NormalizeJoystickMode ---
+
+        [TestCase]
+        public void NormalizeJoystickMode_Fixed_PassesThrough()
+        {
+            AssertThat(SaveLogic.NormalizeJoystickMode(0)).IsEqual(0);
+        }
+
+        [TestCase]
+        public void NormalizeJoystickMode_Dynamic_PassesThrough()
+        {
+            AssertThat(SaveLogic.NormalizeJoystickMode(1)).IsEqual(1);
+        }
+
+        [TestCase]
+        public void NormalizeJoystickMode_RetiredThirdModeValue_NormalizesToDynamic()
+        {
+            AssertThat(SaveLogic.NormalizeJoystickMode(2)).IsEqual(1);
+        }
+
+        [TestCase]
+        public void NormalizeJoystickMode_NegativeValue_NormalizesToDynamic()
+        {
+            AssertThat(SaveLogic.NormalizeJoystickMode(-1)).IsEqual(1);
+        }
+
+        [TestCase]
+        public void NormalizeJoystickMode_LargeOutOfRangeValue_NormalizesToDynamic()
+        {
+            AssertThat(SaveLogic.NormalizeJoystickMode(99)).IsEqual(1);
         }
     }
 }

@@ -2,6 +2,7 @@ using System.IO;
 using System.Linq;
 using TMPro;
 using CapySwarm.Game;
+using CapySwarm.Types;
 using CapySwarm.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -13,13 +14,16 @@ using UnityEngine.UI;
 namespace CapySwarm.Editor.Build
 {
     /// <summary>
-    /// full-scene-rebuild-every-call pattern as <see cref="MainMenuSceneBuilder"/>/
+    /// Authors <c>Assets/CapySwarm/Content/Scenes/ArenaSelect.unity</c> PROGRAMMATICALLY, same full-scene-rebuild-
+    /// every-call pattern as <see cref="MainMenuSceneBuilder"/>/
     /// <see cref="GameSceneBuilder"/>/<see cref="BootstrapSceneBuilder"/>.
     ///
     /// Hierarchy:
     ///   Camera        — orthographic + AudioListener (standalone scene loaded Single)
     ///   Canvas        — Screen-Space Overlay, CanvasScaler 1080x1920 match 0.5
     ///     Background  — full-rect BackgroundGradient (ThemePalette.ArenaSelectGradientTop/Bottom)
+    ///       PatternOverlay — tiled pattern_34 sprite, always active, above the gradient
+    ///     AmbientParticles  — AmbientParticlesUI (circle_05 sprite), above Background, below Content
     ///     Content     — SafeAreaFitter + transparent swipe surface
     ///       PlayerStatusHeader — fixed coins/rank row
     ///       ArenaCard       — GlowPanel-backed card (name/difficulty/lock overlay/Play button)
@@ -39,6 +43,20 @@ namespace CapySwarm.Editor.Build
     {
         private const string ScenePath = "Assets/CapySwarm/Content/Scenes/ArenaSelect.unity";
         private const float BottomNavHeight = 140f;
+        private const string PosterShaderPath = "Assets/CapySwarm/Content/Art/UI/Shaders/CapyArenaPoster.shader";
+
+        // One thumbnail per shipping arena (SpriteShowcase excluded — it never appears in the player
+        // carousel). Direct serialized sprite refs, same rationale as ArenaCard.ArenaThumbEntry's doc:
+        // menu scenes don't carry ArtCatalog and six fixed sprites don't justify plumbing it in.
+        private static readonly (ArenaId Id, string Path)[] ThumbnailAssets =
+        {
+            (ArenaId.Mall, "Assets/CapySwarm/Content/Art/UI/ArenaThumbs/arena_mall.png"),
+            (ArenaId.Ohio, "Assets/CapySwarm/Content/Art/UI/ArenaThumbs/arena_ohio.png"),
+            (ArenaId.PoolParty, "Assets/CapySwarm/Content/Art/UI/ArenaThumbs/arena_pool_party.png"),
+            (ArenaId.Backrooms, "Assets/CapySwarm/Content/Art/UI/ArenaThumbs/arena_backrooms.png"),
+            (ArenaId.NightMarket, "Assets/CapySwarm/Content/Art/UI/ArenaThumbs/arena_night_market.png"),
+            (ArenaId.VolcanoValley, "Assets/CapySwarm/Content/Art/UI/ArenaThumbs/arena_volcano_valley.png"),
+        };
 
         [MenuItem("CapySwarm/Rebuild Arena Select Scene")]
         public static void BuildAllMenu()
@@ -62,7 +80,20 @@ namespace CapySwarm.Editor.Build
 
             BuildCamera();
             RectTransform canvasRt = BuildCanvas();
-            BuildBackground(canvasRt, palette);
+            RectTransform backgroundRt = BuildBackground(canvasRt, palette);
+
+            // Loaded here, close to point of use — same ordering convention as settingsModalPrefab
+            // below (these are plain project assets, not scene-authored, so the load itself is safe at
+            // any point, but every other builder loads its non-scene assets right where they're used).
+            Sprite patternSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/UI/Patterns/pattern_34.png");
+            if (patternSprite == null)
+                throw new FileNotFoundException("ArenaSelectSceneBuilder: pattern_34 sprite missing at Assets/CapySwarm/Content/Art/UI/Patterns/pattern_34.png.");
+            BuildPatternOverlay(backgroundRt, patternSprite);
+
+            Sprite particleSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/UI/Particles/circle_05.png");
+            if (particleSprite == null)
+                throw new FileNotFoundException("ArenaSelectSceneBuilder: circle_05 sprite missing at Assets/CapySwarm/Content/Art/UI/Particles/circle_05.png.");
+            BuildAmbientParticles(canvasRt, particleSprite);
 
             var contentGo = new GameObject("Content", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             contentGo.transform.SetParent(canvasRt, false);
@@ -152,14 +183,43 @@ namespace CapySwarm.Editor.Build
             return (RectTransform)canvasGo.transform;
         }
 
-        private static void BuildBackground(Transform canvasRt, ThemePalette palette)
+        private static RectTransform BuildBackground(Transform canvasRt, ThemePalette palette)
         {
             var go = new GameObject("Background", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(BackgroundGradient));
             go.transform.SetParent(canvasRt, false);
-            StretchFull((RectTransform)go.transform);
+            var rt = (RectTransform)go.transform;
+            StretchFull(rt);
 
             var gradient = go.GetComponent<BackgroundGradient>();
             gradient.Apply(palette.ArenaSelectGradientTop, palette.ArenaSelectGradientBottom);
+            return rt;
+        }
+
+        private static void BuildPatternOverlay(Transform backgroundRt, Sprite patternSprite)
+        {
+            var go = new GameObject("PatternOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(backgroundRt, false);
+            StretchFull((RectTransform)go.transform);
+
+            var image = go.GetComponent<Image>();
+            image.sprite = patternSprite;
+            image.type = Image.Type.Tiled;
+            image.color = new Color(1f, 1f, 1f, 0.005f);
+            image.raycastTarget = false;
+            EditorUtility.SetDirty(image);
+        }
+
+        private static void BuildAmbientParticles(Transform canvasRt, Sprite particleSprite)
+        {
+            var go = new GameObject("AmbientParticles", typeof(RectTransform));
+            go.transform.SetParent(canvasRt, false);
+            StretchFull((RectTransform)go.transform);
+
+            var particles = go.AddComponent<AmbientParticlesUI>();
+            var so = new SerializedObject(particles);
+            so.FindProperty("_particleSprite").objectReferenceValue = particleSprite;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(particles);
         }
 
         // ==================== player status / arena card ====================
@@ -206,13 +266,57 @@ namespace CapySwarm.Editor.Build
             var panel = go.GetComponent<GlowPanel>();
             panel.ApplyStyle(StyleFactory.ArenaCardForArena(CapySwarm.Types.ArenaId.Mall, locked: false));
 
-            // Card interior background (arena-accent tinted at runtime by ArenaCard.SetData).
-            var bgGo = new GameObject("CardBackground", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(BackgroundGradient));
+            // Card interior background — poster material assigned at runtime by ArenaCard.SetData.
+            var bgGo = new GameObject("CardBackground", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             bgGo.transform.SetParent(panel.ContentRect, false);
             StretchFull((RectTransform)bgGo.transform);
-            var cardBackground = bgGo.GetComponent<BackgroundGradient>();
-            cardBackground.Apply(palette.DarkSurface, palette.DarkBg);
+            var cardBackground = bgGo.GetComponent<Image>();
+            // A null sprite makes uGUI emit an all-zero UV quad (GenerateSimpleSprite's fallback),
+            // which would collapse the poster shader's procedural UV-space math to one flat color.
+            // The poster shader never samples _MainTex, so the sprite's own pixels don't matter — only
+            // a real, non-degenerate 0..1 UV span does. Simple (not Sliced) keeps that span uniform
+            // across the whole rect; a plain builtin UI sprite is the build-safe source (no project
+            // asset dependency), same convention SettingsModalPrefabBuilder already uses for uGUI
+            // Image sprites elsewhere in this folder.
+            cardBackground.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+            cardBackground.type = Image.Type.Simple;
+            cardBackground.color = Color.white;
             // Push behind the text/button children built below (later siblings render on top in uGUI).
+
+            Shader posterShader = AssetDatabase.LoadAssetAtPath<Shader>(PosterShaderPath);
+            if (posterShader == null)
+                throw new FileNotFoundException(
+                    $"ArenaSelectSceneBuilder: poster shader not found at '{PosterShaderPath}'.");
+
+            // Thumbnail region: inserted immediately after CardBackground in sibling order, so it
+            // renders above the poster background and below every text/lock/button sibling built
+            // after it, with no extra SetSiblingIndex call needed.
+            var thumbGo = new GameObject("ThumbnailImage", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            thumbGo.transform.SetParent(panel.ContentRect, false);
+            var thumbRt = (RectTransform)thumbGo.transform;
+            thumbRt.anchorMin = new Vector2(0.5f, 1f);
+            thumbRt.anchorMax = new Vector2(0.5f, 1f);
+            thumbRt.pivot = new Vector2(0.5f, 1f);
+            thumbRt.sizeDelta = new Vector2(620f, 620f);
+            thumbRt.anchoredPosition = new Vector2(0f, -200f);
+            var thumbnailImage = thumbGo.GetComponent<Image>();
+            thumbnailImage.preserveAspect = true;
+            thumbnailImage.raycastTarget = false;
+            // Authored disabled with no sprite: ArenaCard.SetData enables it once a real sprite
+            // resolves, so leaving it enabled here would let a blank white 620x620 quad render for
+            // one frame before the first SetData call.
+            thumbnailImage.enabled = false;
+
+            var thumbEntries = new ArenaCard.ArenaThumbEntry[ThumbnailAssets.Length];
+            for (int i = 0; i < ThumbnailAssets.Length; i++)
+            {
+                (ArenaId id, string path) = ThumbnailAssets[i];
+                var sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+                if (sprite == null)
+                    throw new FileNotFoundException(
+                        $"ArenaSelectSceneBuilder: thumbnail sprite not found at '{path}' for {id} (run the arena thumbnail import first).");
+                thumbEntries[i] = new ArenaCard.ArenaThumbEntry { Id = id, Sprite = sprite };
+            }
 
             var nameText = CreateText(panel.ContentRect, "NameText", "Arena", 700f, 70f, palette.SizeScale.XL, font, TextAlignmentOptions.Center);
             nameText.rectTransform.anchorMin = new Vector2(0.5f, 1f);
@@ -239,6 +343,16 @@ namespace CapySwarm.Editor.Build
             var so = new SerializedObject(arenaCard);
             so.FindProperty("_framePanel").objectReferenceValue = panel;
             so.FindProperty("_cardBackground").objectReferenceValue = cardBackground;
+            so.FindProperty("_posterShader").objectReferenceValue = posterShader;
+            so.FindProperty("_thumbnailImage").objectReferenceValue = thumbnailImage;
+            var thumbEntriesProp = so.FindProperty("_thumbEntries");
+            thumbEntriesProp.arraySize = thumbEntries.Length;
+            for (int i = 0; i < thumbEntries.Length; i++)
+            {
+                var element = thumbEntriesProp.GetArrayElementAtIndex(i);
+                element.FindPropertyRelative("Id").enumValueIndex = (int)thumbEntries[i].Id;
+                element.FindPropertyRelative("Sprite").objectReferenceValue = thumbEntries[i].Sprite;
+            }
             so.FindProperty("_nameText").objectReferenceValue = nameText;
             so.FindProperty("_difficultyText").objectReferenceValue = difficultyText;
             so.FindProperty("_bestScoreText").objectReferenceValue = bestScoreText;

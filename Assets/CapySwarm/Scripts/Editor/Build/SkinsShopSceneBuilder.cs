@@ -41,7 +41,20 @@ namespace CapySwarm.Editor.Build
 
             BuildCamera();
             RectTransform canvasRt = BuildCanvas();
-            BuildBackground(canvasRt, palette);
+            RectTransform backgroundRt = BuildBackground(canvasRt, palette);
+
+            // Loaded here, close to point of use — same ordering convention as the prefab loads below
+            // (these are plain project assets, not scene-authored, so the load itself is safe at any
+            // point, but every other builder loads its non-scene assets right where they're used).
+            Sprite patternSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/UI/Patterns/pattern_34.png");
+            if (patternSprite == null)
+                throw new FileNotFoundException("SkinsShopSceneBuilder: pattern_34 sprite missing at Assets/CapySwarm/Content/Art/UI/Patterns/pattern_34.png.");
+            BuildPatternOverlay(backgroundRt, patternSprite);
+
+            Sprite particleSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/UI/Particles/circle_05.png");
+            if (particleSprite == null)
+                throw new FileNotFoundException("SkinsShopSceneBuilder: circle_05 sprite missing at Assets/CapySwarm/Content/Art/UI/Particles/circle_05.png.");
+            BuildAmbientParticles(canvasRt, particleSprite);
 
             var contentGo = new GameObject("Content", typeof(RectTransform));
             contentGo.transform.SetParent(canvasRt, false);
@@ -132,14 +145,43 @@ namespace CapySwarm.Editor.Build
             return (RectTransform)canvasGo.transform;
         }
 
-        private static void BuildBackground(Transform canvasRt, ThemePalette palette)
+        private static RectTransform BuildBackground(Transform canvasRt, ThemePalette palette)
         {
             var go = new GameObject("Background", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(BackgroundGradient));
             go.transform.SetParent(canvasRt, false);
-            StretchFull((RectTransform)go.transform);
+            var rt = (RectTransform)go.transform;
+            StretchFull(rt);
 
             var gradient = go.GetComponent<BackgroundGradient>();
             gradient.Apply(palette.MenuGradientTop, palette.MenuGradientBottom);
+            return rt;
+        }
+
+        private static void BuildPatternOverlay(Transform backgroundRt, Sprite patternSprite)
+        {
+            var go = new GameObject("PatternOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(backgroundRt, false);
+            StretchFull((RectTransform)go.transform);
+
+            var image = go.GetComponent<Image>();
+            image.sprite = patternSprite;
+            image.type = Image.Type.Tiled;
+            image.color = new Color(1f, 1f, 1f, 0.005f);
+            image.raycastTarget = false;
+            EditorUtility.SetDirty(image);
+        }
+
+        private static void BuildAmbientParticles(Transform canvasRt, Sprite particleSprite)
+        {
+            var go = new GameObject("AmbientParticles", typeof(RectTransform));
+            go.transform.SetParent(canvasRt, false);
+            StretchFull((RectTransform)go.transform);
+
+            var particles = go.AddComponent<AmbientParticlesUI>();
+            var so = new SerializedObject(particles);
+            so.FindProperty("_particleSprite").objectReferenceValue = particleSprite;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(particles);
         }
 
         // ==================== header ====================

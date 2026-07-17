@@ -64,7 +64,6 @@ namespace CapySwarm.Editor.Build
                 var (soundToggle, soundPanel, soundLabel) = CreateToggleRow(content, "SoundToggle", "Sound Effects", font, palette);
                 var (hapticsToggle, hapticsPanel, hapticsLabel) = CreateToggleRow(content, "HapticsToggle", "Haptics", font, palette);
                 var (reducedMotionToggle, reducedMotionPanel, reducedMotionLabel) = CreateToggleRow(content, "ReducedMotionToggle", "Reduced Motion", font, palette);
-                var (highContrastToggle, highContrastPanel, highContrastLabel) = CreateToggleRow(content, "HighContrastToggle", "High Contrast", font, palette);
 
                 CreateSpacer(content, "Spacer1");
 
@@ -106,7 +105,8 @@ namespace CapySwarm.Editor.Build
                     StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM);
                 (Button showSpriteShowcaseButton, TextMeshProUGUI showSpriteShowcaseLabel) = CreateActionButtonWithLabel(devMenuGo.transform,
                     "ShowSpriteShowcaseButton", "DemoLab Entry: OFF", RowHeight, StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM);
-                // TutorialOverlay until the user separately decides on a player-facing trigger.
+                // Dev-menu-only entry point for TutorialOverlay until the user separately decides on
+                // a player-facing trigger.
                 Button howToPlayButton = CreateActionButton(devMenuGo.transform, "HowToPlayButton", "How to Play", RowHeight,
                     StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM);
 
@@ -129,9 +129,6 @@ namespace CapySwarm.Editor.Build
                 so.FindProperty("_reducedMotionToggle").objectReferenceValue = reducedMotionToggle;
                 so.FindProperty("_reducedMotionPanel").objectReferenceValue = reducedMotionPanel;
                 so.FindProperty("_reducedMotionLabel").objectReferenceValue = reducedMotionLabel;
-                so.FindProperty("_highContrastToggle").objectReferenceValue = highContrastToggle;
-                so.FindProperty("_highContrastPanel").objectReferenceValue = highContrastPanel;
-                so.FindProperty("_highContrastLabel").objectReferenceValue = highContrastLabel;
                 so.FindProperty("_joystickSizeSlider").objectReferenceValue = joystickSizeSlider;
                 so.FindProperty("_joystickSizeLabel").objectReferenceValue = joystickSizeLabel;
                 so.FindProperty("_joystickModeDropdown").objectReferenceValue = joystickModeDropdown;
@@ -345,7 +342,7 @@ namespace CapySwarm.Editor.Build
 
             var dropdown = dropdownGo.GetComponent<TMP_Dropdown>();
             dropdown.ClearOptions();
-            dropdown.AddOptions(new List<string> { "Fixed", "Dynamic", "Following" }); // ordinal-matched to VirtualJoystickMode.
+            dropdown.AddOptions(new List<string> { "Fixed", "Dynamic" }); // ordinal-matched to VirtualJoystickMode.
 
             // Re-theme caption/item text font only — the stock checkmark/arrow/background chrome is a
             // documented visual limitation (see class doc).

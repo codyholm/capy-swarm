@@ -185,7 +185,7 @@ namespace CapySwarm.Tests
 
             var bgGo = new GameObject("CardBackground", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             bgGo.transform.SetParent(_cardGo.transform, false);
-            var cardBackground = bgGo.AddComponent<BackgroundGradient>();
+            var cardBackground = bgGo.GetComponent<Image>();
 
             var nameGo = new GameObject("NameText", typeof(RectTransform));
             nameGo.transform.SetParent(_cardGo.transform, false);

@@ -148,6 +148,7 @@ namespace CapySwarm.Tests
 
             playButton.onClick.Invoke();
 
+            // SceneTransition's fade keeps this scene resident (and its buttons
             // clickable) for a moment after Play fires — the arrows must already be disabled by the
             // time this frame's click handler returns, closing the "fast Next/Prev + a second Play
             // during the fade overwrites GlobalState.SelectedArenaId" window BEFORE the fade even
@@ -182,6 +183,7 @@ namespace CapySwarm.Tests
                 "tapping ArenaSelect's Home tab should have navigated back to MainMenu.unity for real (unlike MainMenu's own Home tab, which is a genuine no-op).");
         }
 
+        /// <summary>The Skins nav tab no longer stubs (ArenaSelectControllerTests'
         /// own EditMode suite documents why the real proof has to live here instead).</summary>
         [UnityTest]
         public IEnumerator SkinsTab_NavigatesToSkinsShop_ForReal()
@@ -201,7 +203,7 @@ namespace CapySwarm.Tests
             yield return new WaitForSecondsRealtime(SceneTransition.FadeOutDuration + SceneTransition.FadeInDuration + 0.3f);
 
             Assert.AreEqual(SceneNames.SkinsShop, SceneManager.GetActiveScene().name,
-                "tapping ArenaSelect's Skins tab should have navigated to SkinsShop.unity for real (earlier SkinsShop task), not stayed on ArenaSelect or shown a stub.");
+                "tapping ArenaSelect's Skins tab should have navigated to SkinsShop.unity for real, not stayed on ArenaSelect or shown a stub.");
         }
 
         [UnityTest]
@@ -216,10 +218,16 @@ namespace CapySwarm.Tests
             InputSystemUIInputModule inputModule = EventSystem.current?.currentInputModule as InputSystemUIInputModule;
             Assert.IsNotNull(inputModule, "ArenaSelect.unity must drive uGUI through an active InputSystemUIInputModule.");
 
-            GameObject content = GameObject.Find("Content");
-            Assert.IsNotNull(content, "ArenaSelect.unity must contain its real safe-area Content root.");
-            var swipeHandler = content.GetComponent<ArenaSwipeHandler>();
-            Assert.IsNotNull(swipeHandler, "ArenaSelect.unity Content must carry its serialized swipe relay.");
+            // Resolved by component rather than GameObject.Find("Content"): the scene contains several
+            // objects named "Content" (dropdown templates, scroll containers), and a global name lookup
+            // returns whichever the engine encounters first — an order that changes whenever the scene
+            // is regenerated. The relay component is unique, so find it and pin its host's identity.
+            var swipeHandler = Object.FindFirstObjectByType<ArenaSwipeHandler>();
+            Assert.IsNotNull(swipeHandler, "ArenaSelect.unity must carry its serialized swipe relay.");
+            GameObject content = swipeHandler.gameObject;
+            Assert.AreEqual("Content", content.name, "the swipe relay must sit on the Content root.");
+            Assert.IsNotNull(content.GetComponent<SafeAreaFitter>(),
+                "the swipe relay's host must be the real safe-area Content root.");
             Assert.AreSame(controller, GetPrivateField<ArenaSelectController>(swipeHandler, "_controller"),
                 "the scene-authored swipe relay must reference the scene controller.");
 
