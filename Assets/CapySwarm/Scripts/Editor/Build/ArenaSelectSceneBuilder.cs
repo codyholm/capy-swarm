@@ -367,7 +367,7 @@ namespace CapySwarm.Editor.Build
 
         private static Button BuildPlayButton(Transform parent, TMP_FontAsset font, ThemePalette palette)
         {
-            var go = new GameObject("PlayButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button));
+            var go = new GameObject("PlayButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(AnimatedButton));
             go.transform.SetParent(parent, false);
             var rt = (RectTransform)go.transform;
             rt.anchorMin = new Vector2(0.5f, 0f);
@@ -383,6 +383,14 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // GlowPanel owns the visual, including the disabled/locked look via ArenaCard.SetData re-styling the frame.
+
+            // ArenaCard restyles the card frame, not this Play panel — AnimatedButton owns its own
+            // GlowPanel styling here (not owner-styled) so Play still gets its disabled look.
+            var animatedButton = go.GetComponent<AnimatedButton>();
+            var animatedSo = new SerializedObject(animatedButton);
+            animatedSo.FindProperty("_glowPanel").objectReferenceValue = panel;
+            animatedSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(animatedButton);
 
             var label = CreateText(panel.ContentRect, "Label", "PLAY", 0f, 0f, palette.SizeScale.MD, font, TextAlignmentOptions.Center);
             StretchFull(label.rectTransform);
@@ -438,6 +446,7 @@ namespace CapySwarm.Editor.Build
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
+            go.AddComponent<AnimatedButton>(); // no GlowPanel on this plain arrow — _glowPanel stays null, scale + haptics only.
 
             var text = CreateText(go.transform, "Label", label, 80f, 80f, 32f, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);
@@ -507,7 +516,7 @@ namespace CapySwarm.Editor.Build
 
         private static (Button, GlowPanel) CreateModePill(Transform parent, string name, string label, TMP_FontAsset font)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button));
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(AnimatedButton));
             go.transform.SetParent(parent, false);
 
             var panel = go.GetComponent<GlowPanel>();
@@ -517,6 +526,15 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None;
+
+            // ModeToggle rewrites this pill's own GlowPanel style (selected/unselected) — owner-styled
+            // so AnimatedButton never fights it, but still drives scale + haptics.
+            var animatedButton = go.GetComponent<AnimatedButton>();
+            var animatedSo = new SerializedObject(animatedButton);
+            animatedSo.FindProperty("_glowPanel").objectReferenceValue = panel;
+            animatedSo.FindProperty("_ownerStyled").boolValue = true;
+            animatedSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(animatedButton);
 
             var text = CreateText(panel.ContentRect, "Label", label, 0f, 0f, 18f, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);
@@ -573,7 +591,7 @@ namespace CapySwarm.Editor.Build
 
         private static (Button button, GlowPanel panel, TextMeshProUGUI label) CreateNavTab(Transform parent, string name, string label, TMP_FontAsset font)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button));
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(AnimatedButton));
             go.transform.SetParent(parent, false);
 
             var panel = go.GetComponent<GlowPanel>();
@@ -583,6 +601,15 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None;
+
+            // BottomNavBar rewrites this tab's own GlowPanel style (selected/unselected) — owner-styled
+            // so AnimatedButton never fights it, but still drives scale + haptics.
+            var animatedButton = go.GetComponent<AnimatedButton>();
+            var animatedSo = new SerializedObject(animatedButton);
+            animatedSo.FindProperty("_glowPanel").objectReferenceValue = panel;
+            animatedSo.FindProperty("_ownerStyled").boolValue = true;
+            animatedSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(animatedButton);
 
             var text = CreateText(panel.ContentRect, "Label", label, 0f, 0f, 22f, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);

@@ -4,7 +4,6 @@ using UnityEngine;
 using CapySwarm.Config;
 using CapySwarm.Services;
 using CapySwarm.Types;
-using CapySwarm.UI;
 
 namespace CapySwarm.Game.Orchestrators
 {
@@ -15,6 +14,8 @@ namespace CapySwarm.Game.Orchestrators
         /// <summary>Ends the round on a fatal battle (wired to RoundFlowOrchestrator.EndRound). Falls
         /// back to flagging IsGameOver if unset (tests).</summary>
         public Action<GameContext> EndRound { get; set; }
+
+        public Action<Vector2> BotDefeated { get; set; }
 
         // ==================== FRAME STEP 10: player collisions ====================
         public void CheckPlayerCollisions(GameContext ctx)
@@ -68,14 +69,14 @@ namespace CapySwarm.Game.Orchestrators
         {
             var state = ctx.State;
             ctx.PlayerHerd.PulseLeader();
-            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.FoodPickup);
+            AudioManager.Instance?.PlaySFX(SFX.FoodPickup);
 
             ctx.FoodEatenThisRound++;
             if (ctx.FoodEatenThisRound >= GameConstants.FoodPerSegment)
             {
                 ctx.PlayerHerd.Grow(GameConstants.FoodGrowthAmount);
                 ctx.FoodEatenThisRound = 0;
-                if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Grow);
+                AudioManager.Instance?.PlaySFX(SFX.Grow);
 
                 if (ctx.PlayerHerd.TotalSize > state.MaxHerdSize)
                     state.MaxHerdSize = ctx.PlayerHerd.TotalSize;
@@ -96,14 +97,13 @@ namespace CapySwarm.Game.Orchestrators
                 if (!AnySegmentWithin(ctx.PlayerSegments, c.PositionPx, pickupRadius))
                     continue;
 
-                ctx.State.CoinPickupsCollected++;
                 ctx.State.CoinsCollected++;
                 ctx.PlayerHerd.PulseLeader();
                 ctx.Pickups.Release(c);
 
                 CapyTestLog.Pickup("coin", "player", ctx.PlayerHerd.TotalSize);
                 DemoReport.Inc("total_pickups");
-                if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.CoinPickup);
+                AudioManager.Instance?.PlaySFX(SFX.CoinPickup);
                 break;
             }
         }
@@ -141,7 +141,7 @@ namespace CapySwarm.Game.Orchestrators
 
                 GrantShield(ctx, GameConstants.ShieldDuration);
                 ctx.Pickups.Release(s);
-                if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ShieldPickup);
+                AudioManager.Instance?.PlaySFX(SFX.ShieldPickup);
 
                 CapyTestLog.Pickup("shield", "player", ctx.PlayerHerd.TotalSize);
                 DemoReport.Inc("total_pickups");
@@ -189,7 +189,7 @@ namespace CapySwarm.Game.Orchestrators
                     ctx.PlayerHerd.Shrink(GameConstants.ObstacleCollisionPenalty);
                     ctx.PlayerHerd.FlashDamage();
                     ctx.PlayerHerd.StartDamageFlicker(GameConstants.DamageFlickerDuration);
-                    if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.HitObstacle);
+                    AudioManager.Instance?.PlaySFX(SFX.HitObstacle);
 
                     if (state.Mode == GameMode.Endless && ctx.PlayerHerd.TotalSize <= 1)
                     {
@@ -236,9 +236,6 @@ namespace CapySwarm.Game.Orchestrators
                 // Always separate on contact so herds don't "meld" while overlapping.
                 ApplyPlayerBotBattleKnockback(ctx, closestBotSegmentPos);
 
-                if (bot.IsSpawnProtected)
-                    break;
-
                 if (!canResolveBattle)
                     break;
 
@@ -258,15 +255,6 @@ namespace CapySwarm.Game.Orchestrators
                 if (playerDelta > 0)
                 {
                     ctx.PlayerHerd.Grow(playerDelta);
-                    // FlashDamage/StartDamageFlicker; a battle win previously had no distinct
-                    // acknowledgment beyond the plain size increase (scout-confirmed gap).
-                    // Gated here at the call site (not inside PulseLeader): this is NEW decorative
-                    // motion with no informational content. PulseLeader's
-                    // PRE-EXISTING call sites (food/coin pickup) stay ungated/byte-identical -- a
-                    // recorded, deliberately out-of-scope gap (Decision Log names exactly two).
-                    if (AnimationSettings.ShouldAnimate)
-                        ctx.PlayerHerd.PulseLeader();
-                    ctx.PlayerHerd.FlashVictory();
                 }
                 else if (playerDelta < 0)
                 {
@@ -296,7 +284,7 @@ namespace CapySwarm.Game.Orchestrators
                             ctx.PlayerHerd.Shrink(actualLoss);
                             ctx.PlayerHerd.FlashDamage();
                             ctx.PlayerHerd.StartDamageFlicker(GameConstants.DamageFlickerDuration);
-                            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Damage);
+                            AudioManager.Instance?.PlaySFX(SFX.Damage);
                         }
                     }
                 }
@@ -328,13 +316,6 @@ namespace CapySwarm.Game.Orchestrators
             if (BotDefeated != null)
                 BotDefeated(bot.LeaderPosition);
 
-            // per-exchange win above, on the ONE shared defeat hook so both the battle-resolved and
-            // ability-caused defeat paths get it for free. ctx.PlayerHerd can be null in headless
-            // ability-defeat tests/paths that never wire a live player herd, so this stays null-safe.
-            // Gated here (not inside PulseLeader) for the same reason as the win-exchange call site
-            // above -- the pre-existing food/coin call sites stay ungated/byte-identical.
-            if (AnimationSettings.ShouldAnimate)
-                ctx.PlayerHerd?.PulseLeader(GameConstants.DefeatCelebrationPulseScale);
             int coinsToSpawn = BattleHelper.GetDefeatCoins(botSizeBeforeDefeat);
             int remaining = GameConstants.CoinMaxCount - ctx.ActiveCount(PickupType.Coin);
             coinsToSpawn = remaining <= 0 ? 0 : Mathf.Min(coinsToSpawn, remaining);
@@ -360,7 +341,7 @@ namespace CapySwarm.Game.Orchestrators
                 ctx.PendingBotRespawns.Add((bot, respawnTime));
 
                 string enemyTypeStr = (bot.EnemyType?.ToString() ?? "none").ToLowerInvariant();
-                CapyTestLog.RespawnScheduled(enemyTypeStr, delaySeconds, ctx.DemoFrameCount, state.ElapsedTime);
+                CapyTestLog.RespawnScheduled(enemyTypeStr, delaySeconds, null, state.ElapsedTime);
             }
         }
 

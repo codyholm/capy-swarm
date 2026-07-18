@@ -261,6 +261,14 @@ namespace CapySwarm.Editor.Build
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // GlowPanel owns the visual, matching every other button in this codebase.
 
+            // ownerStyled: true — BackButton is authored with the cyan btn_secondary family, which
+            // StyleFactory.ButtonStyle doesn't know about (it only maps the gold btn_normal/hover/
+            // pressed/disabled family), so AnimatedButton must drive scale/haptics only and never
+            // touch this GlowPanel (see AnimatedButton._ownerStyled's own doc). Unlike the bottom-nav
+            // tabs below, nothing else ever rewrites BackButton's panel — the bypass is for the
+            // authored-style-family reason, not the owner-rewrites-it reason.
+            WireAnimatedButton(button, panel, ownerStyled: true);
+
             var label = CreateText(panel.ContentRect, "Label", "BACK", 0f, 0f, palette.SizeScale.MD, font, TextAlignmentOptions.Center);
             StretchFull(label.rectTransform);
             label.color = Color.black;
@@ -329,6 +337,10 @@ namespace CapySwarm.Editor.Build
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None;
 
+            // ownerStyled: true — BottomNavBar.SetActiveTab rewrites this exact panel's style at
+            // runtime, so AnimatedButton must drive scale/haptics only and never fight it.
+            WireAnimatedButton(button, panel, ownerStyled: true);
+
             var text = CreateText(panel.ContentRect, "Label", label, 0f, 0f, 22f, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);
 
@@ -355,6 +367,19 @@ namespace CapySwarm.Editor.Build
         }
 
         // ==================== small uGUI/TMP helpers (mirrors MainMenuSceneBuilder's/ArenaSelectSceneBuilder's) ====================
+
+        /// <summary>Attaches <see cref="AnimatedButton"/> beside <paramref name="button"/> and
+        /// serializes its <c>_glowPanel</c>/<c>_ownerStyled</c> fields explicitly — mirrors
+        /// MainMenuSceneBuilder's identical helper.</summary>
+        private static void WireAnimatedButton(Button button, GlowPanel glowPanel, bool ownerStyled)
+        {
+            var animated = button.gameObject.AddComponent<AnimatedButton>();
+            var so = new SerializedObject(animated);
+            so.FindProperty("_glowPanel").objectReferenceValue = glowPanel;
+            so.FindProperty("_ownerStyled").boolValue = ownerStyled;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(animated);
+        }
 
         private static void StretchFull(RectTransform rt)
         {

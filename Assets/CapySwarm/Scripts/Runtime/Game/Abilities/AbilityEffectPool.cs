@@ -79,17 +79,57 @@ namespace CapySwarm.Game.Abilities
             }
         }
 
-        /// <summary>Releases every active instance (round reset), mirroring PickupPool.ReleaseAll.</summary>
+        /// <summary>Releases every active instance (round reset), mirroring PickupPool.ReleaseAll.
+        /// Deactivates and re-stacks each one for reuse under the CURRENT container -- use this when
+        /// the container is staying alive. If the container is about to be destroyed instead, use
+        /// <see cref="ResetForNewRound"/>, not this.</summary>
         public void ReleaseAll()
         {
             for (int i = _active.Count - 1; i >= 0; i--)
                 Release(_active[i]);
         }
 
+        /// <summary>
+        /// Hard reset for a container teardown: unconditionally forgets every active AND inactive
+        /// instance this pool has ever tracked, without touching any GameObject. Call this BEFORE
+        /// destroying the Transform that parents every instance this pool has ever Acquired -- unlike
+        /// <see cref="ReleaseAll"/> (which SetActive(false)s + re-stacks currently-active instances for
+        /// reuse under the SAME container), this doesn't try to interact with the
+        /// about-to-be-destroyed GameObjects at all.
+        ///
+        /// Fixes a real bug (found in review): the old StartRound/BuildFor pattern called ReleaseAll()
+        /// AFTER DestroyImmediate-ing the container. Any instance that had already self-released into
+        /// <c>_inactive</c> (e.g. via AbilityEffectLifetime's timeout) sat there as a child of the
+        /// about-to-be-destroyed container; ReleaseAll only ever walks <c>_active</c>, so that stale
+        /// (now-destroyed) reference in <c>_inactive</c> was NEVER cleared. The next round's first
+        /// Acquire then Rent() popped that destroyed reference straight out of <c>_inactive</c>, and
+        /// SetPositionAndRotation on a destroyed GameObject threw MissingReferenceException. Calling
+        /// this BEFORE the destroy (instead of ReleaseAll after) wipes the pool's own bookkeeping
+        /// clean regardless of which instances get destroyed alongside their container -- nothing here
+        /// is left pointing at them afterward.
+        /// </summary>
+        public void ResetForNewRound()
+        {
+            _active.Clear();
+            _inactive.Clear();
+            _instancePrefab.Clear();
+            _activeCountByPrefab.Clear();
+        }
+
         private GameObject Rent(GameObject prefab)
         {
-            if (_inactive.TryGetValue(prefab, out var stack) && stack.Count > 0)
-                return stack.Pop();
+            if (_inactive.TryGetValue(prefab, out var stack))
+            {
+                // Defensive belt-and-braces on top of ResetForNewRound (see its doc comment for the
+                // scenario this guards against): skip any popped reference that's already
+                // destroyed-but-still-stacked rather than handing it back out.
+                while (stack.Count > 0)
+                {
+                    GameObject candidate = stack.Pop();
+                    if (candidate != null)
+                        return candidate;
+                }
+            }
 
             return UnityEngine.Object.Instantiate(prefab, _container);
         }

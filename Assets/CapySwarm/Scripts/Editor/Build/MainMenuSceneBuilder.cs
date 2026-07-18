@@ -216,6 +216,8 @@ namespace CapySwarm.Editor.Build
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // no default white-flash tint on an invisible hit area.
+
+            WireAnimatedButton(button, glowPanel: null, ownerStyled: false); // plain image, no GlowPanel to restyle.
             return button;
         }
 
@@ -325,6 +327,10 @@ namespace CapySwarm.Editor.Build
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // GlowPanel owns the active/inactive visual, not Selectable's built-in tint.
 
+            // ownerStyled: true — BottomNavBar.SetActiveTab rewrites this exact panel's style at
+            // runtime, so AnimatedButton must drive scale/haptics only and never fight it.
+            WireAnimatedButton(button, panel, ownerStyled: true);
+
             var text = CreateText(panel.ContentRect, "Label", label, 0f, 0f, 22f, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);
             // Initial color doesn't matter — BottomNavBar.UpdateVisuals (driven by MainMenuController.
@@ -354,6 +360,20 @@ namespace CapySwarm.Editor.Build
         }
 
         // ==================== small uGUI/TMP helpers (mirrors GameSceneBuilder's) ====================
+
+        /// <summary>Attaches <see cref="AnimatedButton"/> beside <paramref name="button"/> and
+        /// serializes its <c>_glowPanel</c>/<c>_ownerStyled</c> fields explicitly — mirrors every
+        /// other persisted-reference wire-up in this builder (SerializedObject + SetDirty) rather
+        /// than relying on AnimatedButton.Awake's own GetComponent fallback to run at build time.</summary>
+        private static void WireAnimatedButton(Button button, GlowPanel glowPanel, bool ownerStyled)
+        {
+            var animated = button.gameObject.AddComponent<AnimatedButton>();
+            var so = new SerializedObject(animated);
+            so.FindProperty("_glowPanel").objectReferenceValue = glowPanel;
+            so.FindProperty("_ownerStyled").boolValue = ownerStyled;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(animated);
+        }
 
         private static void StretchFull(RectTransform rt)
         {

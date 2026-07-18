@@ -105,6 +105,58 @@ namespace CapySwarm.Tests
             Assert.IsFalse(b1.activeSelf);
         }
 
+        // ============================== ResetForNewRound (review fix cycle #1) ==============================
+
+        [Test]
+        public void ResetForNewRound_ClearsActiveAndInactiveTracking()
+        {
+            var pool = new AbilityEffectPool();
+            pool.SetContainer(_container.transform);
+
+            GameObject active = pool.Acquire(_prefabA, Vector3.zero, Quaternion.identity);
+            GameObject released = pool.Acquire(_prefabA, Vector3.zero, Quaternion.identity);
+            pool.Release(released); // now sitting in _inactive.
+
+            pool.ResetForNewRound();
+
+            Assert.AreEqual(0, pool.Active.Count, "ResetForNewRound must forget every active instance.");
+            Assert.AreEqual(0, pool.ActiveCount(_prefabA), "ResetForNewRound must zero the per-prefab active count.");
+
+            // Reset doesn't touch GameObjects itself -- these two are no longer tracked by the pool,
+            // so this test (not the pool) is responsible for cleaning them up.
+            Object.Destroy(active);
+            Object.Destroy(released);
+        }
+
+        [Test]
+        public void ContainerDestroyed_AfterASelfReleasedInstance_ThenAcquireOnAFreshContainer_ReturnsALiveInstance_NoThrow()
+        {
+            // The exact round-boundary repro from the review: a DefeatBurst-style instance
+            // self-releases (Release simulates AbilityEffectLifetime's timeout) INTO _inactive, still
+            // parented under the container. The FIXED order is ResetForNewRound (forget the pool's own
+            // bookkeeping) BEFORE the container gets destroyed -- the OLD order (ReleaseAll AFTER
+            // destroy) left that self-released instance's now-destroyed reference stuck in _inactive
+            // forever, so the very next Acquire rented it out and threw MissingReferenceException on
+            // SetPositionAndRotation. This pins the fixed order stays fixed.
+            var pool = new AbilityEffectPool();
+            pool.SetContainer(_container.transform);
+
+            GameObject first = pool.Acquire(_prefabA, Vector3.zero, Quaternion.identity);
+            pool.Release(first);
+
+            pool.ResetForNewRound();
+            Object.DestroyImmediate(_container);
+            _container = new GameObject("PoolTestContainer");
+            pool.SetContainer(_container.transform);
+
+            GameObject second = null;
+            Assert.DoesNotThrow(() => second = pool.Acquire(_prefabA, Vector3.zero, Quaternion.identity));
+            Assert.IsNotNull(second);
+            Assert.IsTrue(second.activeSelf);
+            Assert.AreNotSame(first, second,
+                "the destroyed instance must never be handed back out -- a fresh instance must be instantiated.");
+        }
+
         [Test]
         public void Acquire_NullPrefab_Throws()
         {

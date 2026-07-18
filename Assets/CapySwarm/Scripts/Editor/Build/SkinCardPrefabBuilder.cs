@@ -92,7 +92,7 @@ namespace CapySwarm.Editor.Build
         private static (Button button, GlowPanel panel, TextMeshProUGUI label) BuildActionButton(
             Transform parent, TMP_FontAsset font, ThemePalette palette)
         {
-            var go = new GameObject("ActionButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(LayoutElement));
+            var go = new GameObject("ActionButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(LayoutElement), typeof(AnimatedButton));
             go.transform.SetParent(parent, false);
 
             var layoutElement = go.GetComponent<LayoutElement>();
@@ -106,6 +106,15 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // GlowPanel owns the visual, matching every other button in this codebase.
+
+            // ownerStyled: true — SkinCard.SetData rewrites this exact panel's style per skin state
+            // (locked/owned/equipped), so AnimatedButton must never fight it with its own hover/press style.
+            var animatedButton = go.GetComponent<AnimatedButton>();
+            var animatedSo = new SerializedObject(animatedButton);
+            animatedSo.FindProperty("_glowPanel").objectReferenceValue = panel;
+            animatedSo.FindProperty("_ownerStyled").boolValue = true;
+            animatedSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(animatedButton);
 
             var text = CreateText(panel.ContentRect, "Label", "EQUIP", 0f, 0f, palette.SizeScale.SM, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);

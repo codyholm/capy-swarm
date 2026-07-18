@@ -9,6 +9,7 @@ using UnityEngine.SceneManagement;
 using CapySwarm.Config;
 using CapySwarm.Game;
 using CapySwarm.Types;
+using CapySwarm.UI;
 
 namespace CapySwarm.Validation
 {
@@ -314,6 +315,17 @@ namespace CapySwarm.Validation
             "Assets/CapySwarm/Content/Scenes/Game.unity::Camera::FollowCamera._target",
         };
 
+        // AnimatedButton's scale/haptics-only mode deliberately has no GlowPanel, so its serialized
+        // _glowPanel may remain null. The exception must be checked per instance: applying it to the
+        // component+field pair globally would also hide a broken reference on a styled button that
+        // still has a GlowPanel component and therefore requires explicit authored wiring.
+        private static bool IsKnownOptionalReference(Component component, string propertyName)
+        {
+            return component is AnimatedButton
+                && propertyName == "_glowPanel"
+                && component.GetComponent<GlowPanel>() == null;
+        }
+
         private static void WalkForMissingReferences(GameObject root, string assetPath, List<string> violations)
         {
             foreach (var transform in root.GetComponentsInChildren<Transform>(true))
@@ -355,6 +367,10 @@ namespace CapySwarm.Validation
                         // Identical for today's simple top-level fields; if a new allowlist entry
                         // is built by copying a violation message for a nested/array field,
                         // substitute propertyPath -> name.
+
+                        if (IsKnownOptionalReference(component, prop.name))
+                            continue;
+
                         string fieldKey = $"{assetPath}::{GetHierarchyPath(transform)}::{componentType.Name}.{prop.name}";
                         if (KnownRuntimeWiredFields.Contains(fieldKey))
                             continue;

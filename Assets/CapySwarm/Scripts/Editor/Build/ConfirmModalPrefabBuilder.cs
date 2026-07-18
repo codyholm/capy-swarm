@@ -157,17 +157,17 @@ namespace CapySwarm.Editor.Build
             rowLayout.childForceExpandHeight = true;
 
             (Button cancelButton, TextMeshProUGUI cancelLabel) = CreateActionButton(
-                rowGo.transform, "CancelButton", "Cancel", StyleFactory.BtnSecondary(), Color.black, font, palette.SizeScale.MD);
+                rowGo.transform, "CancelButton", "Cancel", StyleFactory.BtnSecondary(), Color.black, font, palette.SizeScale.MD, ownerStyled: true);
             (Button confirmButton, TextMeshProUGUI confirmLabel) = CreateActionButton(
-                rowGo.transform, "ConfirmButton", "Confirm", StyleFactory.BtnNormal(), palette.ButtonFontColor, font, palette.SizeScale.MD);
+                rowGo.transform, "ConfirmButton", "Confirm", StyleFactory.BtnNormal(), palette.ButtonFontColor, font, palette.SizeScale.MD, ownerStyled: false);
 
             return (cancelButton, cancelLabel, confirmButton, confirmLabel);
         }
 
         private static (Button button, TextMeshProUGUI label) CreateActionButton(Transform parent, string name, string label,
-            GlowStyle style, Color textColor, TMP_FontAsset font, float fontSize)
+            GlowStyle style, Color textColor, TMP_FontAsset font, float fontSize, bool ownerStyled)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button));
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(AnimatedButton));
             go.transform.SetParent(parent, false);
 
             var panel = go.GetComponent<GlowPanel>();
@@ -177,6 +177,18 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // GlowPanel owns the visual, matching every other button in this codebase.
+
+            // Confirm is component-styled (gold btn_normal family — AnimatedButton drives its own
+            // hover/press/disabled restyle). Cancel is owner-styled instead: it's authored with the
+            // cyan btn_secondary family, which StyleFactory.ButtonStyle doesn't know about, so
+            // AnimatedButton must drive scale/haptics only and never touch this GlowPanel (see
+            // AnimatedButton._ownerStyled's own doc).
+            var animatedButton = go.GetComponent<AnimatedButton>();
+            var animatedSo = new SerializedObject(animatedButton);
+            animatedSo.FindProperty("_glowPanel").objectReferenceValue = panel;
+            animatedSo.FindProperty("_ownerStyled").boolValue = ownerStyled;
+            animatedSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(animatedButton);
 
             var text = CreateText(panel.ContentRect, "Label", label, 0f, 0f, fontSize, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);

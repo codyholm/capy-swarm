@@ -65,11 +65,18 @@ namespace CapySwarm.Game.Orchestrators
             // choice: StartRound also runs from EditMode tests that call it directly (no PlayMode
             // loop), where Destroy() is illegal and logs an error; DestroyImmediate is legal and
             // deterministic in both Edit and Play mode, and this only runs once per round boundary.
+            //
+            // ResetForNewRound BEFORE the destroy (review fix, shared with GameController's
+            // DefeatBurst pool -- same AbilityEffectPool class, same root cause): calling ReleaseAll
+            // AFTER DestroyImmediate left any already-self-released instance's stale reference sitting
+            // in the pool's _inactive stack forever (ReleaseAll only ever walks _active), which the
+            // next round's first Acquire would then rent out already-destroyed. See
+            // AbilityEffectPool.ResetForNewRound's own doc comment for the full story.
+            _effectPool.ResetForNewRound();
             if (_effectsContainer != null)
                 UnityEngine.Object.DestroyImmediate(_effectsContainer.gameObject);
             _effectsContainer = new GameObject("AbilityEffects").transform;
 
-            _effectPool.ReleaseAll();
             _effectPool.SetContainer(_effectsContainer);
 
             // "Play Again"/round-loss path) must not leave a stale overlay reference armed against the

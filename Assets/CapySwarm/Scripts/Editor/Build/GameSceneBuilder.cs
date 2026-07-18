@@ -49,6 +49,8 @@ namespace CapySwarm.Editor.Build
         private const string JoystickBaseSpritePath = "Assets/CapySwarm/Content/Art/UI/Joystick/base.png";
         private const string JoystickKnobSpritePath = "Assets/CapySwarm/Content/Art/UI/Joystick/knob.png";
 
+        private const string DefeatBurstPrefabPath = "Assets/CapySwarm/Content/Prefabs/VFX/DefeatBurst.prefab";
+
         private const string FoodPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Food.prefab";
         private const string CoinPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Coin.prefab";
         private const string ShieldPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Shield.prefab";
@@ -826,6 +828,7 @@ namespace CapySwarm.Editor.Build
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
+            go.AddComponent<AnimatedButton>(); // plain Image/Button, no GlowPanel — _glowPanel stays null, scale + haptics only.
 
             var text = CreateText(go.transform, "Label", label, width, height, 24, font, TextAlignmentOptions.Center);
             StretchFull((RectTransform)text.transform);
@@ -905,6 +908,10 @@ namespace CapySwarm.Editor.Build
                 AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/Arenas/Mall/Textures/mall_floor_tile.png");
             so.FindProperty("_backroomsCarpetSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/Arenas/Backrooms/Textures/backrooms_carpet.png");
+            // degrade-not-fail convention as _solidWhiteSprite above) -- loaded fresh here regardless,
+            // same staleness-avoidance rule as every other asset ref in this method.
+            so.FindProperty("_defeatBurstPrefab").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<GameObject>(DefeatBurstPrefabPath);
             so.ApplyModifiedPropertiesWithoutUndo();
 
             // SetDirty is REQUIRED here: without it the ScriptableObject-asset reference

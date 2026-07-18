@@ -25,9 +25,25 @@ namespace CapySwarm.UI
             if (!IsHapticsEnabled())
                 return;
 
+            LastAllowedVibrationMs = milliseconds;
+
 #if UNITY_ANDROID || UNITY_IOS
             Handheld.Vibrate();
 #endif
+        }
+
+        /// <summary>Test-only observation seam: the last millisecond value that passed the
+        /// HapticsEnabled gate, i.e. would have reached <see cref="Handheld.Vibrate"/> on a real
+        /// device. EditMode has no hardware to vibrate, so this is how a test proves gating fires
+        /// (or is correctly suppressed) without touching the platform-specific branch above.
+        /// Production call sites never read or write it.</summary>
+        internal static int? LastAllowedVibrationMs { get; private set; }
+
+        /// <summary>Clears <see cref="LastAllowedVibrationMs"/> between tests (mirrors
+        /// <c>GlobalState.ResetForTests</c>).</summary>
+        internal static void ResetTestObservations()
+        {
+            LastAllowedVibrationMs = null;
         }
 
         /// <summary>Three short pulses with real inter-pulse timing (30ms pulse / 50ms gap x3) —

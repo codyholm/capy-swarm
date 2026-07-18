@@ -91,6 +91,63 @@ namespace CapySwarm.Tests
                 "defeat spawns BattleHelper.GetDefeatCoins(botSizeBefore) coins (1 for botSize 2)");
         }
 
+
+        [Test]
+        public void Battle_Defeat_FiresBotDefeatedWithTheDefeatedBotsLeaderPosition()
+        {
+            var (ctx, playerHerd, bot) = SetupBattle(playerSize: 3, botSize: 2, botType: EnemyType.Hedgehog);
+            var collisions = new CollisionsOrchestrator();
+            Vector2? firedPosition = null;
+            collisions.BotDefeated = pos => firedPosition = pos;
+
+            collisions.CheckBotBattles(ctx, playerHerd.LeaderPosition);
+
+            Assert.IsTrue(firedPosition.HasValue, "BotDefeated must fire on a battle-resolved defeat.");
+            Assert.AreEqual(bot.LeaderPosition, firedPosition.Value,
+                "BotDefeated must carry the defeated bot's LeaderPosition (GAMEPLAY PX space).");
+        }
+
+        [Test]
+        public void Battle_NonDefeat_DoesNotFireBotDefeated()
+        {
+            var (ctx, playerHerd, bot) = SetupBattle(playerSize: 4, botSize: 3, botType: EnemyType.Hedgehog); // survives (3->2).
+            var collisions = new CollisionsOrchestrator();
+            bool fired = false;
+            collisions.BotDefeated = _ => fired = true;
+
+            collisions.CheckBotBattles(ctx, playerHerd.LeaderPosition);
+
+            Assert.IsFalse(fired, "BotDefeated must not fire when the bot survives the battle.");
+        }
+
+        [Test]
+        public void Battle_Defeat_WithNoBotDefeatedHandlerWired_DoesNotThrow()
+        {
+            // Headless/EditMode convention: BotDefeated is left unset unless a test wires it, mirroring
+            // how GameController is the only real production wirer -- this class must stay usable without it.
+            var (ctx, playerHerd, bot) = SetupBattle(playerSize: 3, botSize: 2, botType: EnemyType.Hedgehog);
+            var collisions = new CollisionsOrchestrator();
+
+            Assert.DoesNotThrow(() => collisions.CheckBotBattles(ctx, playerHerd.LeaderPosition));
+        }
+
+        [Test]
+        public void AbilityDefeat_FiresBotDefeatedWithTheDefeatedBotsLeaderPosition()
+        {
+            var botManager = BuildBotManager();
+            var bot = SpawnBot(botManager, new Vector2(CenterX, CenterY), EnemyType.Hedgehog, size: 2);
+            var pool = BuildPool();
+            var ctx = BuildContext(playerHerd: null, botManager, pool, elapsed: 1f, hasShield: false);
+            var collisions = new CollisionsOrchestrator();
+            Vector2? firedPosition = null;
+            collisions.BotDefeated = pos => firedPosition = pos;
+
+            collisions.HandleAbilityDefeat(ctx, bot, botSizeBeforeDefeat: 2, AbilityId.SnackToss, damage: 5);
+
+            Assert.IsTrue(firedPosition.HasValue, "BotDefeated must fire on an ability-caused defeat too.");
+            Assert.AreEqual(bot.LeaderPosition, firedPosition.Value);
+        }
+
         [Test]
         public void Battle_Defeat_RespawnScheduledTelemetryUsesCurrentFrameAndElapsedTime()
         {

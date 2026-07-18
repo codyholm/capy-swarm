@@ -22,8 +22,17 @@ namespace CapySwarm.Editor.Import
             importer.wrapMode = TextureWrapMode.Clamp;
             importer.sRGBTexture = true;
 
-            CharacterSpriteImporter.ApplyAstcOverride(importer, "iPhone");
-            CharacterSpriteImporter.ApplyAstcOverride(importer, "Android");
+            ApplyAstcOverride(importer, "iPhone");
+            ApplyAstcOverride(importer, "Android");
+        }
+
+        private static void ApplyAstcOverride(TextureImporter importer, string platform)
+        {
+            var ps = importer.GetPlatformTextureSettings(platform);
+            ps.overridden = true;
+            ps.format = TextureImporterFormat.ASTC_6x6;
+            ps.textureCompression = TextureImporterCompression.Compressed;
+            importer.SetPlatformTextureSettings(ps);
         }
     }
 }
