@@ -10,6 +10,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.OnScreen;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
@@ -17,10 +18,12 @@ namespace CapySwarm.Editor.Build
 {
     /// <summary>
     /// Authors <c>Assets/CapySwarm/Content/Scenes/Game.unity</c> (the playable Mall round) + <c>Bot.prefab</c>
+    /// programmatically, following this codebase's builder precedent — a full scene with wired
     /// cross-references beats hand-authored YAML for GUID/fileID safety, and re-runs idempotently
     /// (the whole scene is rebuilt from an empty scene every call, so idempotence is automatic — no
     /// "does this already exist" branching needed).
     ///
+    /// Hierarchy:
     ///   Game            — GameController shell (all serialized refs wired here)
     ///   World           — arena mount (arena instance is added under here at runtime)
     ///     PlayerHerd    — HerdView (player = capybara set)
@@ -28,6 +31,10 @@ namespace CapySwarm.Editor.Build
     ///     Pickups       — PickupPool (4 pickup prefabs wired)
     ///   Camera          — orthographic Camera + FollowCamera
     ///   Canvas          — Screen-Space Overlay, CanvasScaler 1080×1920 match 0.5
+    ///     HUD           — Joystick, PauseMenu overlay,
+    ///                     HudSafeContent (SafeAreaFitter — TopBar time/herd/lives/score/coins/pause
+    ///                     + GoalChips), Results overlay
+    ///   EventSystem     — EventSystem + InputSystemUIInputModule (required for uGUI input
     ///                     since the project's activeInputHandler is Input-System-only, mapping 04
     ///                     §4 touch/click routing — the legacy StandaloneInputModule would not work)
     ///
@@ -46,9 +53,12 @@ namespace CapySwarm.Editor.Build
         private const string EnemyAnimationCatalogPath = "Assets/CapySwarm/Content/Prefabs/Herd/EnemyAnimationCatalog.asset";
         private const string ShadowSpritePath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
 
-        private const string JoystickBaseSpritePath = "Assets/CapySwarm/Content/Art/UI/Joystick/base.png";
-        private const string JoystickKnobSpritePath = "Assets/CapySwarm/Content/Art/UI/Joystick/knob.png";
+        // Terresquall Virtual Joystick Pack's vendored visual pair -- replaces the old
+        // base.png/knob.png custom art.
+        private const string JoystickBaseSpritePath = "Assets/ThirdParty/VirtualJoystick/Skins/Base_Split.png";
+        private const string JoystickKnobSpritePath = "Assets/ThirdParty/VirtualJoystick/Skins/ButtonBase_Split.png";
 
+        // Pooled particle prefab authored by DefeatBurstPrefabBuilder.
         private const string DefeatBurstPrefabPath = "Assets/CapySwarm/Content/Prefabs/VFX/DefeatBurst.prefab";
 
         private const string FoodPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Food.prefab";
@@ -89,12 +99,14 @@ namespace CapySwarm.Editor.Build
         {
             var hedgehogSet = LoadRequired<CharacterAnimationSet>(HedgehogSetPath);
             var shadow = LoadRequired<Sprite>(ShadowSpritePath);
-            // hero/follower to the matching set when this is wired; the Bot prefab defaults to the
-            // Hedgehog set above ONLY as the pre-SetEnemyType fallback (matches prior behavior for any
-            // spawn path that skips SetEnemyType entirely).
-            // this same line — a plain LoadAssetAtPath silently returns null if the catalog asset is
-            // missing/misnamed, which would (re)build Bot.prefab with a null catalog field and report
-            // BUILD SUCCESS: every bot would silently render as Hedgehog again with no error anywhere.
+            // Species dispatch catalog (Hedgehog + the other 8 enemy species) — HerdView.SetEnemyType
+            // swaps hero/follower to the matching set when this is wired; the Bot prefab defaults to
+            // the Hedgehog set above ONLY as the pre-SetEnemyType fallback (matches prior behavior for
+            // any spawn path that skips SetEnemyType entirely).
+            // LoadRequired (not a bare LoadAssetAtPath) like its sibling loads on this same line — a
+            // plain LoadAssetAtPath silently returns null if the catalog asset is missing/misnamed,
+            // which would (re)build Bot.prefab with a null catalog field and report BUILD SUCCESS:
+            // every bot would silently render as Hedgehog again with no error anywhere.
             var enemyAnimationCatalog = LoadRequired<EnemyAnimationCatalog>(EnemyAnimationCatalogPath);
 
             var root = new GameObject("Bot");
@@ -116,13 +128,15 @@ namespace CapySwarm.Editor.Build
 
         private static void BuildScene(GameObject botPrefab)
         {
-            // AssetDatabase.LoadAssetAtPath BEFORE EditorSceneManager.NewScene(...) go stale — the
-            // managed wrapper reports `== null` afterward, even though nothing touches that specific
-            // object. Empirically confirmed with a diagnostic Debug.Log (registry was non-null right
-            // after LoadRequired, then null immediately after the very next line, NewScene). This is
-            // silently (nothing asserted their non-nullness) — only `_arenaRegistry` had a
-            // `ValidateWiring` check, which is what caught it here. Fix: switch scenes FIRST, and load
-            // every persistent asset reference AFTER, as close to its point of use as practical.
+            // NOTE: asset references loaded via AssetDatabase.LoadAssetAtPath BEFORE
+            // EditorSceneManager.NewScene(...) go stale — the managed wrapper reports `== null`
+            // afterward, even though nothing touches that specific object. Empirically confirmed with
+            // a diagnostic Debug.Log (registry was non-null right after LoadRequired, then null
+            // immediately after the very next line, NewScene). This is why the original build shipped
+            // Pickup/CharacterAnimationSet refs as `{fileID: 0}` silently (nothing asserted their
+            // non-nullness) — only `_arenaRegistry` had a `ValidateWiring` check, which is what caught
+            // it here. Fix: switch scenes FIRST, and load every persistent asset reference AFTER, as
+            // close to its point of use as practical.
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // --- World + herds + pickups ---
@@ -152,18 +166,20 @@ namespace CapySwarm.Editor.Build
             cameraGo.transform.position = new Vector3(0f, 0f, -10f);
             var camera = cameraGo.AddComponent<Camera>();
             camera.orthographic = true;
-            camera.orthographicSize = 10f;
+            camera.orthographicSize = ResponsiveZoomMath.ReferenceOrthographicSize;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(0.10f, 0.12f, 0.16f, 1f);
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 100f;
             var followCamera = cameraGo.AddComponent<FollowCamera>();
-            // camera+listener, so without this the whole AudioManager pipeline is silent in every
-            // build — grep confirmed zero AudioListener anywhere in the project. AudioManager's
-            // sources are all spatialBlend=0 (non-positional, DontDestroyOnLoad), so a listener here
-            // on the FollowCamera GameObject is correct and its exact position doesn't matter.
+            // NewSceneSetup.EmptyScene omits Unity's default camera+listener, so without this the
+            // whole AudioManager pipeline is silent in every build — grep confirmed zero AudioListener
+            // anywhere in the project. AudioManager's sources are all spatialBlend=0 (non-positional,
+            // DontDestroyOnLoad), so a listener here on the FollowCamera GameObject is correct and its
+            // exact position doesn't matter.
             cameraGo.AddComponent<AudioListener>();
 
+            // --- canvas skeleton ---
             var canvasGo = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             var canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -181,8 +197,9 @@ namespace CapySwarm.Editor.Build
             var gameGo = new GameObject("Game");
             var controller = gameGo.AddComponent<GameController>();
 
+            // --- HUD/joystick/pause/results, EventSystem ---
             var font = LoadRequired<TMP_FontAsset>(TmpFontPath);
-            (VirtualJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay,
+            (TouchJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay,
                 DemoLabPanelController demoLabPanel, InGameOnboardingOverlay onboardingOverlay) =
                 BuildHud(hudGo.transform, controller, font);
             BuildEventSystem();
@@ -197,15 +214,28 @@ namespace CapySwarm.Editor.Build
             EditorSceneManager.SaveScene(scene, ScenePath);
         }
 
+        // ==================== HUD / joystick / pause / results ====================
 
-        private static (VirtualJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay,
+        private static (TouchJoystick joystick, PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay,
             DemoLabPanelController demoLabPanel, InGameOnboardingOverlay onboardingOverlay) BuildHud(
             Transform hudParent, GameController controller, TMP_FontAsset font)
         {
-            VirtualJoystick joystick = BuildJoystick(hudParent);
+            TouchJoystick joystick = BuildJoystick(hudParent);
             PauseMenu pauseMenu = BuildPauseMenu(hudParent, controller, font);
-            BuildTopBar(hudParent, controller, pauseMenu, font);
-            BuildGoalChips(hudParent, controller, font);
+
+            // The top HUD (TopBar stats + GoalChips) lives under a full-stretch SafeAreaFitter
+            // container so its timer/stats/Pause button stay inside Screen.safeArea on notched or
+            // rounded-corner devices instead of being occluded. Created here -- after PauseMenu,
+            // before the overlays -- so it takes TopBar's former child slot: above JoystickLayer
+            // (index 0) and PauseMenu, below every overlay, so the overlays still draw over it.
+            var safeContentGo = new GameObject("HudSafeContent", typeof(RectTransform));
+            safeContentGo.transform.SetParent(hudParent, false);
+            StretchFull((RectTransform)safeContentGo.transform);
+            safeContentGo.AddComponent<SafeAreaFitter>();
+            Transform hudSafeContent = safeContentGo.transform;
+
+            BuildTopBar(hudSafeContent, controller, pauseMenu, font);
+            BuildGoalChips(hudSafeContent, controller, font);
             BuildResultsOverlay(hudParent, controller, font);
             AbilityChoiceOverlayController abilityOverlay = BuildAbilityChoiceOverlay(hudParent, controller, font);
             DemoLabPanelController demoLabPanel = BuildDemoLabPanel(hudParent, controller, font);
@@ -337,33 +367,155 @@ namespace CapySwarm.Editor.Build
             element.FindPropertyRelative("Background").objectReferenceValue = chip.Background;
         }
 
-        private static VirtualJoystick BuildJoystick(Transform hudParent)
+        /// <summary>
+        /// Authors the joystick hierarchy: JoystickLayer (TouchJoystick facade) as the FIRST HUD
+        /// sibling, so every interactive control raycasts above it, containing a SafeRegion (Fixed
+        /// root + Dynamic activation surface, safe-area-fitted) and a full-canvas-stretch
+        /// DynamicVisualRoot (Dynamic's art, nudge-offset target). Two <see cref="OnScreenStick"/>
+        /// instances -- Fixed: RelativePositionWithStaticOrigin; Dynamic:
+        /// ExactPositionWithDynamicOrigin -- both targeting <c>&lt;Gamepad&gt;/leftStick</c>; only the
+        /// selected mode's <see cref="JoystickActivationSurface"/> ever accepts a press, so the shared
+        /// virtual gamepad control never receives competing writers.
+        /// </summary>
+        private static TouchJoystick BuildJoystick(Transform hudParent)
         {
-            var areaGo = new GameObject("Joystick", typeof(RectTransform));
-            areaGo.transform.SetParent(hudParent, false);
-            var areaRt = (RectTransform)areaGo.transform;
-            areaRt.anchorMin = Vector2.zero;
-            areaRt.anchorMax = Vector2.zero;
-            areaRt.pivot = Vector2.zero;
-            areaRt.sizeDelta = new Vector2(320f, 320f);
-            areaRt.anchoredPosition = new Vector2(40f, 40f);
+            var layerGo = new GameObject("JoystickLayer", typeof(RectTransform));
+            layerGo.transform.SetParent(hudParent, false);
+            layerGo.transform.SetAsFirstSibling();
+            StretchFull((RectTransform)layerGo.transform);
 
-            var areaImage = areaGo.AddComponent<Image>();
-            areaImage.color = new Color(0f, 0f, 0f, 0f);
+            // --- SafeRegion: safe-viewport-fitted; hosts the Dynamic activation surface + Fixed root ---
+            var safeRegionGo = new GameObject("SafeRegion", typeof(RectTransform));
+            safeRegionGo.transform.SetParent(layerGo.transform, false);
+            var safeRegionRt = (RectTransform)safeRegionGo.transform;
+            StretchFull(safeRegionRt);
+            safeRegionGo.AddComponent<SafeAreaFitter>();
 
-            var backgroundRt = CreateJoystickVisual(areaGo.transform, "Background",
+            // --- DynamicSurface: invisible raycast target spanning the lower third of SafeRegion ---
+            var dynamicSurfaceGo = new GameObject("DynamicSurface", typeof(RectTransform));
+            dynamicSurfaceGo.transform.SetParent(safeRegionRt, false);
+            var dynamicSurfaceRt = (RectTransform)dynamicSurfaceGo.transform;
+            dynamicSurfaceRt.anchorMin = new Vector2(0f, 0f);
+            dynamicSurfaceRt.anchorMax = new Vector2(1f, 1f / 3f);
+            dynamicSurfaceRt.offsetMin = Vector2.zero;
+            dynamicSurfaceRt.offsetMax = Vector2.zero;
+            var dynamicSurfaceImage = dynamicSurfaceGo.AddComponent<Image>();
+            dynamicSurfaceImage.color = new Color(0f, 0f, 0f, 0f);
+            var dynamicActivationSurface = dynamicSurfaceGo.AddComponent<JoystickActivationSurface>();
+
+            // --- FixedRoot: anchored 50% x, 20% y of SafeRegion (reference 540,384 at zero inset) ---
+            var fixedRootGo = new GameObject("FixedRoot", typeof(RectTransform));
+            fixedRootGo.transform.SetParent(safeRegionRt, false);
+            var fixedRootRt = (RectTransform)fixedRootGo.transform;
+            fixedRootRt.anchorMin = fixedRootRt.anchorMax = new Vector2(0.5f, 0.2f);
+            fixedRootRt.pivot = new Vector2(0.5f, 0.5f);
+            fixedRootRt.sizeDelta = Vector2.zero;
+            fixedRootRt.anchoredPosition = Vector2.zero;
+            var fixedCanvasGroup = fixedRootGo.AddComponent<CanvasGroup>();
+            fixedCanvasGroup.alpha = 0f; // TouchJoystick.Awake applies the real idle visibility.
+            // Mirrors TouchJoystick.ApplyIdleVisibility's runtime-initial state: FixedSurface is a
+            // child of this CanvasGroup, so the authored scene must not leave it raycast-active before
+            // TouchJoystick.Awake ever runs (e.g. a direct-scene-open dev flow).
+            fixedCanvasGroup.blocksRaycasts = false;
+            fixedCanvasGroup.interactable = false;
+
+            // 128/64 px vendor base/knob art. Loaded via LoadRequired AFTER the scene switch above
+            // (BuildJoystick runs from BuildHud, which BuildScene calls post-NewScene) — see
+            // BuildScene's staleness note.
+            var fixedBaseRt = CreateJoystickVisual(fixedRootRt, "FixedBase",
                 LoadRequired<Sprite>(JoystickBaseSpritePath), 128f);
-            var knobRt = CreateJoystickVisual(areaGo.transform, "Knob",
+
+            var fixedSurfaceGo = new GameObject("FixedSurface", typeof(RectTransform));
+            fixedSurfaceGo.transform.SetParent(fixedRootRt, false);
+            var fixedSurfaceRt = (RectTransform)fixedSurfaceGo.transform;
+            fixedSurfaceRt.anchorMin = fixedSurfaceRt.anchorMax = new Vector2(0.5f, 0.5f);
+            fixedSurfaceRt.pivot = new Vector2(0.5f, 0.5f);
+            fixedSurfaceRt.sizeDelta = new Vector2(128f, 128f);
+            fixedSurfaceRt.anchoredPosition = Vector2.zero;
+            var fixedSurfaceImage = fixedSurfaceGo.AddComponent<Image>();
+            fixedSurfaceImage.color = new Color(0f, 0f, 0f, 0f);
+            fixedSurfaceGo.AddComponent<CircularHitFilter>();
+            var fixedActivationSurface = fixedSurfaceGo.AddComponent<JoystickActivationSurface>();
+
+            var fixedStickGo = new GameObject("FixedStick", typeof(RectTransform));
+            fixedStickGo.transform.SetParent(fixedRootRt, false);
+            var fixedStickRt = (RectTransform)fixedStickGo.transform;
+            fixedStickRt.anchorMin = fixedStickRt.anchorMax = new Vector2(0.5f, 0.5f);
+            fixedStickRt.pivot = new Vector2(0.5f, 0.5f);
+            fixedStickRt.sizeDelta = Vector2.zero;
+            fixedStickRt.anchoredPosition = Vector2.zero;
+            var fixedStick = fixedStickGo.AddComponent<OnScreenStick>();
+            fixedStick.behaviour = OnScreenStick.Behaviour.RelativePositionWithStaticOrigin;
+            fixedStick.controlPath = "<Gamepad>/leftStick";
+            // TouchJoystick.ApplyModeAndSize always overrides this at runtime, but the authored
+            // value should match rather than carry the misleading OnScreenStick class default (50).
+            fixedStick.movementRange = 100f;
+            var fixedKnobRt = CreateJoystickVisual(fixedStickRt, "Knob",
                 LoadRequired<Sprite>(JoystickKnobSpritePath), 64f);
 
-            var joystick = areaGo.AddComponent<VirtualJoystick>();
-            var so = new SerializedObject(joystick);
-            so.FindProperty("_background").objectReferenceValue = backgroundRt;
-            so.FindProperty("_knob").objectReferenceValue = knobRt;
-            so.ApplyModifiedPropertiesWithoutUndo();
-            EditorUtility.SetDirty(joystick);
+            // --- DynamicVisualRoot: full-canvas-stretch, center pivot; nudge offset applied here ---
+            var dynamicVisualRootGo = new GameObject("DynamicVisualRoot", typeof(RectTransform));
+            dynamicVisualRootGo.transform.SetParent(layerGo.transform, false);
+            var dynamicVisualRootRt = (RectTransform)dynamicVisualRootGo.transform;
+            StretchFull(dynamicVisualRootRt);
+            dynamicVisualRootRt.pivot = new Vector2(0.5f, 0.5f);
+            var dynamicCanvasGroup = dynamicVisualRootGo.AddComponent<CanvasGroup>();
+            dynamicCanvasGroup.alpha = 0f;
+            dynamicCanvasGroup.interactable = false;
+            dynamicCanvasGroup.blocksRaycasts = false; // art only -- DynamicSurface (sibling) owns raycasting.
 
-            return joystick;
+            var dynamicBaseRt = CreateJoystickVisual(dynamicVisualRootRt, "DynamicBase",
+                LoadRequired<Sprite>(JoystickBaseSpritePath), 128f);
+
+            var dynamicStickGo = new GameObject("DynamicStick", typeof(RectTransform));
+            dynamicStickGo.transform.SetParent(dynamicVisualRootRt, false);
+            var dynamicStickRt = (RectTransform)dynamicStickGo.transform;
+            dynamicStickRt.anchorMin = dynamicStickRt.anchorMax = new Vector2(0.5f, 0.5f);
+            dynamicStickRt.pivot = new Vector2(0.5f, 0.5f);
+            dynamicStickRt.sizeDelta = Vector2.zero;
+            dynamicStickRt.anchoredPosition = Vector2.zero;
+            var dynamicStick = dynamicStickGo.AddComponent<OnScreenStick>();
+            dynamicStick.behaviour = OnScreenStick.Behaviour.ExactPositionWithDynamicOrigin;
+            dynamicStick.controlPath = "<Gamepad>/leftStick";
+            // TouchJoystick.ApplyModeAndSize always overrides this at runtime, but the authored
+            // value should match rather than carry the misleading OnScreenStick class default (50).
+            dynamicStick.movementRange = 100f;
+            var dynamicKnobRt = CreateJoystickVisual(dynamicStickRt, "Knob",
+                LoadRequired<Sprite>(JoystickKnobSpritePath), 64f);
+
+            // --- Cross-wire the two activation surfaces to their sticks + the facade ---
+            var touchJoystick = layerGo.AddComponent<TouchJoystick>();
+            WireActivationSurface(fixedActivationSurface, VirtualJoystickMode.Fixed, touchJoystick, fixedStick);
+            WireActivationSurface(dynamicActivationSurface, VirtualJoystickMode.Dynamic, touchJoystick, dynamicStick);
+
+            var so = new SerializedObject(touchJoystick);
+            so.FindProperty("_safeRegion").objectReferenceValue = safeRegionRt;
+            so.FindProperty("_fixedSurface").objectReferenceValue = fixedActivationSurface;
+            so.FindProperty("_fixedCanvasGroup").objectReferenceValue = fixedCanvasGroup;
+            so.FindProperty("_fixedBase").objectReferenceValue = fixedBaseRt;
+            so.FindProperty("_fixedKnob").objectReferenceValue = fixedKnobRt;
+            so.FindProperty("_fixedStick").objectReferenceValue = fixedStick;
+            so.FindProperty("_dynamicSurface").objectReferenceValue = dynamicActivationSurface;
+            so.FindProperty("_dynamicVisualRoot").objectReferenceValue = dynamicVisualRootRt;
+            so.FindProperty("_dynamicCanvasGroup").objectReferenceValue = dynamicCanvasGroup;
+            so.FindProperty("_dynamicBase").objectReferenceValue = dynamicBaseRt;
+            so.FindProperty("_dynamicKnob").objectReferenceValue = dynamicKnobRt;
+            so.FindProperty("_dynamicStick").objectReferenceValue = dynamicStick;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(touchJoystick);
+
+            return touchJoystick;
+        }
+
+        private static void WireActivationSurface(JoystickActivationSurface surface, VirtualJoystickMode mode,
+            TouchJoystick touchJoystick, OnScreenStick stick)
+        {
+            var so = new SerializedObject(surface);
+            so.FindProperty("_mode").enumValueIndex = (int)mode;
+            so.FindProperty("_touchJoystick").objectReferenceValue = touchJoystick;
+            so.FindProperty("_stick").objectReferenceValue = stick;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(surface);
         }
 
         private static RectTransform CreateJoystickVisual(Transform parent, string name, Sprite sprite, float size)
@@ -399,7 +551,6 @@ namespace CapySwarm.Editor.Build
 
             CreateText(box, "Title", "Paused", 360f, 60f, 40, font, TextAlignmentOptions.Center);
             Button resume = CreateButton(box, "ResumeButton", "Resume", 300f, 70f, font);
-            // scope — see PauseMenu's class doc "SETTINGS" note for the same self-owned settings-panel behavior).
             Button settings = CreateButton(box, "SettingsButton", "Settings", 300f, 70f, font);
             Button quit = CreateButton(box, "QuitButton", "Quit to Menu", 300f, 70f, font);
             var status = CreateText(box, "QuitStatusText", string.Empty, 360f, 50f, 20, font, TextAlignmentOptions.Center);
@@ -427,11 +578,6 @@ namespace CapySwarm.Editor.Build
             return pauseMenu;
         }
 
-        /// <summary>
-        /// bots defeated, top-3 line, unlocks announcement, missions/achievements strips, next-goal
-        /// dangle, four nav buttons). Generously sized (460x1500) rather than measured to content —
-        /// this scene-builder-generated UI is explicitly placeholder/"minimal" per the class doc
-        /// </summary>
         private static void BuildResultsOverlay(Transform hudParent, GameController controller, TMP_FontAsset font)
         {
             const float textWidth = 420f;
@@ -515,7 +661,8 @@ namespace CapySwarm.Editor.Build
             return rt;
         }
 
-        /// once on first Battle round — see <see cref="InGameOnboardingOverlay"/>'s class doc.</summary>
+        /// <summary>Minimal in-game onboarding overlay (3 tips + a dismiss button), shown once on
+        /// first Battle round — see <see cref="InGameOnboardingOverlay"/>'s class doc.</summary>
         private static InGameOnboardingOverlay BuildInGameOnboardingOverlay(Transform hudParent, TMP_FontAsset font)
         {
             var rootGo = new GameObject("InGameOnboarding", typeof(RectTransform));
@@ -524,9 +671,10 @@ namespace CapySwarm.Editor.Build
 
             RectTransform panel = CreatePanel(rootGo.transform, "Panel", PanelDim);
 
-            // shows WHILE the round keeps running live - CreatePanel's Image defaults to
-            // raycastTarget=true (a full-screen scrim), which silently ate all joystick input.
-            // InGameOnboardingOverlay.Awake() also defensively re-forces this at runtime.
+            // Unlike Pause/Results, this overlay shows WHILE the round keeps running live -
+            // CreatePanel's Image defaults to raycastTarget=true (a full-screen scrim), which
+            // silently ate all joystick input. InGameOnboardingOverlay.Awake() also defensively
+            // re-forces this at runtime.
             var panelImage = panel.GetComponent<Image>();
             if (panelImage != null) panelImage.raycastTarget = false;
 
@@ -877,7 +1025,7 @@ namespace CapySwarm.Editor.Build
 
         private static void WireGameController(GameController controller, ArenaRegistry registry,
             ArtCatalog artCatalog, Transform worldMount, HerdView playerHerd, Transform botsContainer,
-            GameObject botPrefab, PickupPool pickups, FollowCamera camera, VirtualJoystick joystick,
+            GameObject botPrefab, PickupPool pickups, FollowCamera camera, TouchJoystick joystick,
             PauseMenu pauseMenu, AbilityChoiceOverlayController abilityOverlay,
             DemoLabPanelController demoLabPanel, InGameOnboardingOverlay onboardingOverlay)
         {
@@ -893,13 +1041,14 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_pickups").objectReferenceValue = pickups;
             so.FindProperty("_camera").objectReferenceValue = camera;
             so.FindProperty("_joystick").objectReferenceValue = joystick;
-            // PauseMenu reference to hide it when the ability overlay opens over it (see
-            // GameController.OpenAbilityOverlay / PauseMenu.HideForOverlay).
+            // GameController needs its own PauseMenu reference to hide it when the ability overlay
+            // opens over it (see GameController.OpenAbilityOverlay / PauseMenu.HideForOverlay).
             so.FindProperty("_pauseMenu").objectReferenceValue = pauseMenu;
             so.FindProperty("_abilityOverlay").objectReferenceValue = abilityOverlay;
             so.FindProperty("_demoLabPanel").objectReferenceValue = demoLabPanel;
             so.FindProperty("_onboardingOverlay").objectReferenceValue = onboardingOverlay;
-            // rule as _arenaRegistry/_artCatalog above). mallFloorTile/backroomsCarpet are OPTIONAL --
+            // ArenaFillBackground asset refs, loaded fresh here (same staleness-avoidance rule as
+            // _arenaRegistry/_artCatalog above). mallFloorTile/backroomsCarpet are OPTIONAL --
             // EnsureArenaFillBackground falls back to a flat Configure(ownColor) if either is missing,
             // so a null LoadAssetAtPath here is a degraded-but-safe result, not a build failure.
             so.FindProperty("_solidWhiteSprite").objectReferenceValue =
@@ -908,8 +1057,9 @@ namespace CapySwarm.Editor.Build
                 AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/Arenas/Mall/Textures/mall_floor_tile.png");
             so.FindProperty("_backroomsCarpetSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/Arenas/Backrooms/Textures/backrooms_carpet.png");
-            // degrade-not-fail convention as _solidWhiteSprite above) -- loaded fresh here regardless,
-            // same staleness-avoidance rule as every other asset ref in this method.
+            // Optional (SpawnDefeatBurst no-ops if unwired, same degrade-not-fail convention as
+            // _solidWhiteSprite above) -- loaded fresh here regardless, same staleness-avoidance rule
+            // as every other asset ref in this method.
             so.FindProperty("_defeatBurstPrefab").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<GameObject>(DefeatBurstPrefabPath);
             so.ApplyModifiedPropertiesWithoutUndo();

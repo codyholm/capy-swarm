@@ -22,6 +22,8 @@ namespace CapySwarm.Rendering
         public const float MinZoom = 0.90f;
         public const float MaxZoom = 1.35f;
 
+        public const float ReferenceOrthographicSize = 7.5f;
+
         public static ResponsiveZoomResult Compute(float screenWidth, float screenHeight)
         {
             float w = Mathf.Max(1f, screenWidth);

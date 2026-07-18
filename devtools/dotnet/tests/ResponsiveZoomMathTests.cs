@@ -8,15 +8,14 @@ namespace CapySwarm.Tests
     {
         private const float Tolerance = 1e-3f;
 
-        // Mirrors FollowCamera.ApplyResponsiveZoom's formula exactly, using its default serialized
-        // _referenceOrthographicSize (10f), so this suite pins the actual on-screen consequence of
+        // Mirrors FollowCamera.ApplyResponsiveZoom's formula exactly, reading the single authored
+        // baseline from ResponsiveZoomMath.ReferenceOrthographicSize (the same const FollowCamera's
+        // serialized field defaults to), so this suite pins the actual on-screen consequence of
         // Compute()'s two fields without needing a live Camera/MonoBehaviour.
-        private const float ReferenceOrthographicSize = 10f;
-
         private static float ComputeOrthographicSize(float screenWidth, float screenHeight)
         {
             ResponsiveZoomResult result = ResponsiveZoomMath.Compute(screenWidth, screenHeight);
-            return ReferenceOrthographicSize * (result.VisibleHeight / ResponsiveZoomMath.DesignHeight) / result.Zoom;
+            return ResponsiveZoomMath.ReferenceOrthographicSize * (result.VisibleHeight / ResponsiveZoomMath.DesignHeight) / result.Zoom;
         }
 
         // ==================== Zoom ====================
@@ -112,44 +111,44 @@ namespace CapySwarm.Tests
         public void OrthographicSize_DesignResolution_1080x1920_IsReferenceSize()
         {
             float orthographicSize = ComputeOrthographicSize(1080f, 1920f);
-            Assert.AreEqual(10.0f, orthographicSize, Tolerance);
+            Assert.AreEqual(7.5f, orthographicSize, Tolerance);
         }
 
         [Test]
         public void OrthographicSize_TallerPanel_1440x3120_ShowsMoreThanReferenceSize()
         {
-            // VisibleHeight = 2340, zoom = 1.0 -> orthographicSize = 10 * (2340/1920) / 1.0 = 12.1875.
-            // The pre-fix formula (10/zoom = 10/1.0 = 10.0) under-showed this device by 2.1875 units
-            // (210px of design-space content) -- exactly the missing "expand" reveal.
+            // VisibleHeight = 2340, zoom = 1.0 -> orthographicSize = 7.5 * (2340/1920) / 1.0 = 9.140625.
+            // The pre-fix formula (7.5/zoom = 7.5/1.0 = 7.5) under-showed this device by 1.640625 units
+            // (157.5px of design-space content) -- exactly the missing "expand" reveal.
             float orthographicSize = ComputeOrthographicSize(1440f, 3120f);
-            Assert.AreEqual(12.1875f, orthographicSize, Tolerance);
+            Assert.AreEqual(9.140625f, orthographicSize, Tolerance);
         }
 
         [Test]
         public void OrthographicSize_IPhoneClassPanel_1170x2532_ShowsMoreThanReferenceSize()
         {
             // VisibleHeight = floor(2337.23) = 2337, zoom = 1.0 ->
-            // orthographicSize = 10 * (2337/1920) / 1.0 = 12.171875.
+            // orthographicSize = 7.5 * (2337/1920) / 1.0 = 9.12890625.
             float orthographicSize = ComputeOrthographicSize(1170f, 2532f);
-            Assert.AreEqual(12.171875f, orthographicSize, Tolerance);
+            Assert.AreEqual(9.12890625f, orthographicSize, Tolerance);
         }
 
         [Test]
         public void OrthographicSize_WiderThanDesignAspect_1536x2048_MatchesPreFixFormula()
         {
             // Height-constrained "coincidence regime": VisibleHeight == DesignHeight, so the composed
-            // formula reduces to the simpler ReferenceOrthographicSize/zoom = 10/1.3333 = 7.5 -- this
+            // formula reduces to the simpler ReferenceOrthographicSize/zoom = 7.5/1.3333 = 5.625 -- this
             float orthographicSize = ComputeOrthographicSize(1536f, 2048f);
-            Assert.AreEqual(7.5f, orthographicSize, Tolerance);
+            Assert.AreEqual(5.625f, orthographicSize, Tolerance);
         }
 
         [Test]
         public void OrthographicSize_SquarePanel_1920x1920_ClampedZoomStillReducesToSimpleForm()
         {
             // Height-constrained (VisibleHeight == DesignHeight == 1920) with the zoom ceiling-clamped
-            // to 1.35 -> orthographicSize = 10 * 1 / 1.35 = 7.4074.
+            // to 1.35 -> orthographicSize = 7.5 * 1 / 1.35 = 5.5556.
             float orthographicSize = ComputeOrthographicSize(1920f, 1920f);
-            Assert.AreEqual(10f / 1.35f, orthographicSize, Tolerance);
+            Assert.AreEqual(ResponsiveZoomMath.ReferenceOrthographicSize / 1.35f, orthographicSize, Tolerance);
         }
     }
 }

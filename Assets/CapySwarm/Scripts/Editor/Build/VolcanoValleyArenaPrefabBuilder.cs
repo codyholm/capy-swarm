@@ -14,6 +14,10 @@ namespace CapySwarm.Editor.Build
 
         private static readonly Vector2 authoredCenter = new Vector2(512f, 400f);
 
+        private const float MaxStretch = 10f;
+
+        private const float MinSpawnClearancePx = 300f;
+
         // --- asset paths ------------------------------------------------------------------------
         private const string TexDir = "Assets/CapySwarm/Content/Art/Arenas/VolcanoValley/Textures";
         private const string ShadowPath = ArenaSharedAssets.ShadowPath;
@@ -319,6 +323,11 @@ namespace CapySwarm.Editor.Build
 
                 BuildBackground(arena.transform, def.WorldBounds);
 
+                // Props spread outward to fill the arena; FoodSpawn stays unstretched at the arena
+                // center while BotSpawn stretches like the props (see the spawn-marker calls below).
+                // Each obstacle then gets the baked spawn-safety pass so none sits too close to spawn.
+                Vector2 stretch = AuthoredCoordinateConverter.ComputeStretch(authoredCenter, def.WorldBounds.width * PPU, MaxStretch);
+
                 var props = new GameObject("Props");
                 props.transform.SetParent(arena.transform, false);
                 foreach (var inst in Instances)
@@ -328,7 +337,13 @@ namespace CapySwarm.Editor.Build
 
                     var go = (GameObject)PrefabUtility.InstantiatePrefab(propPrefab, props.transform);
                     go.name = inst.Name;
-                    go.transform.localPosition = AuthoredPositionToUnity(inst.authoredPos);
+
+                    Vector3 local = AuthoredCoordinateConverter.PosToUnityStretched(inst.authoredPos, authoredCenter, stretch, PPU);
+                    var obstacle = go.GetComponent<ArenaObstacle>();
+                    if (obstacle != null)
+                        local = AuthoredCoordinateConverter.ApplySpawnSafety(local, obstacle.Radius * PPU, MinSpawnClearancePx, PPU);
+                    go.transform.localPosition = local;
+
                     if (inst.RotationRadians != 0f)
                         go.transform.localRotation = Quaternion.Euler(0f, 0f, authoredRotationToUnityDegrees(inst.RotationRadians));
                 }
@@ -336,7 +351,7 @@ namespace CapySwarm.Editor.Build
                 var spawnPoints = new GameObject(ArenaDefinition.SpawnPointsChildName);
                 spawnPoints.transform.SetParent(arena.transform, false);
                 AddSpawnMarker(spawnPoints.transform, "FoodSpawn", FoodSpawnauthored);
-                AddSpawnMarker(spawnPoints.transform, "BotSpawn", BotSpawnauthored);
+                AddStretchedSpawnMarker(spawnPoints.transform, "BotSpawn", BotSpawnauthored, stretch);
 
                 var prefab = PrefabUtility.SaveAsPrefabAsset(arena, VolcanoValleyPrefabPath);
                 if (prefab == null)
@@ -368,6 +383,13 @@ namespace CapySwarm.Editor.Build
             var marker = new GameObject(name);
             marker.transform.SetParent(parent, false);
             marker.transform.localPosition = AuthoredPositionToUnity(authoredPosition);
+        }
+
+        private static void AddStretchedSpawnMarker(Transform parent, string name, Vector2 authoredPosition, Vector2 stretch)
+        {
+            var marker = new GameObject(name);
+            marker.transform.SetParent(parent, false);
+            marker.transform.localPosition = AuthoredCoordinateConverter.PosToUnityStretched(authoredPosition, authoredCenter, stretch, PPU);
         }
 
         // Upserts the VolcanoValley entry WITHOUT touching any other arena's registration (Ohio/

@@ -10,8 +10,10 @@ namespace CapySwarm.Rendering
         [SerializeField] private float _smoothSpeed = 5f;
         [SerializeField] private bool _instantFollow;
 
-        [Tooltip("Half the visible height in world UNITS at zoom=1 (= 1920px design height / 2 / 96 PPU).")]
-        [SerializeField] private float _referenceOrthographicSize = 10f;
+        [Tooltip("Half the visible height in world UNITS at zoom=1: the authored framing baseline " +
+            "(0.75 × the 1920px / 2 / 96 PPU design fit), tightened after playtest feedback that " +
+            "sprites read too small at phone size.")]
+        [SerializeField] private float _referenceOrthographicSize = ResponsiveZoomMath.ReferenceOrthographicSize;
 
         private Camera _camera;
 
@@ -61,10 +63,21 @@ namespace CapySwarm.Rendering
 
         private void ApplyResponsiveZoom()
         {
+            ApplyResponsiveZoom(Screen.width, Screen.height);
+        }
+
+        /// <summary>
+        /// Capture seam: applies the responsive zoom for an EXPLICIT viewport size instead of the live
+        /// <c>Screen</c>, letting the demo capture path frame a shot at the design-res mobile viewport
+        /// rather than batchmode's small landscape game-view Screen. The next <see cref="LateUpdate"/>
+        /// re-applies the Screen-derived zoom, so callers need no restore step.
+        /// </summary>
+        public void ApplyResponsiveZoom(float screenWidth, float screenHeight)
+        {
             if (_camera == null)
                 return;
 
-            ResponsiveZoomResult result = ResponsiveZoomMath.Compute(Screen.width, Screen.height);
+            ResponsiveZoomResult result = ResponsiveZoomMath.Compute(screenWidth, screenHeight);
             float visibleHeightFactor = result.VisibleHeight / ResponsiveZoomMath.DesignHeight;
             _camera.orthographicSize = _referenceOrthographicSize * visibleHeightFactor / result.Zoom;
         }

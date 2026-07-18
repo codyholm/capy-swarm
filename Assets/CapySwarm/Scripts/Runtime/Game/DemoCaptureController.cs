@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
+using CapySwarm.Rendering;
 
 namespace CapySwarm.Game
 {
@@ -156,7 +157,7 @@ namespace CapySwarm.Game
             return Path.Combine(_captureDir, filename);
         }
 
-        private void CaptureFrame(Camera viewport, string capturePath, int captureIndex, CaptureMetadata metadata, GameObject nodeContext, int renderWidth = 0, int renderHeight = 0)
+        private void CaptureFrame(Camera viewport, string capturePath, int captureIndex, CaptureMetadata metadata, GameObject nodeContext)
         {
             if (_busy || nodeContext == null)
                 return;
@@ -186,7 +187,17 @@ namespace CapySwarm.Game
                     return;
                 }
 
-                if (!TryCaptureCameraToPng(viewport, capturePath, renderWidth, renderHeight))
+                // Mobile-first framing: render the capture at the design-resolution portrait viewport
+                // instead of batchmode's small landscape Screen. Applying the responsive zoom for those
+                // same dimensions makes a design-aspect shot read zoom=1 and the authored
+                // ReferenceOrthographicSize (the framing a design phone shows), not the Screen-derived
+                // zoom clamp. The FollowCamera shares this GameObject (GameController captures
+                // _camera.Camera); its next LateUpdate re-applies the Screen-derived zoom, so the
+                // override needs no restore here.
+                viewport.GetComponent<FollowCamera>()?.ApplyResponsiveZoom(
+                    ResponsiveZoomMath.DesignWidth, ResponsiveZoomMath.DesignHeight);
+
+                if (!TryCaptureCameraToPng(viewport, capturePath, (int)ResponsiveZoomMath.DesignWidth, (int)ResponsiveZoomMath.DesignHeight))
                 {
                     WarnUnsupportedOnce("no pixel data (renderer may not support captures, e.g. -nographics)");
                     return;
@@ -218,9 +229,10 @@ namespace CapySwarm.Game
         /// <paramref name="width"/>/<paramref name="height"/> (both &gt; 0) fix the RenderTexture size
         /// AND the camera aspect, decoupling the capture from <c>Screen.*</c> — batchmode PlayMode
         /// reports a small landscape Screen (e.g. 640x480) that <c>-screen-width/-height</c> do NOT
-        /// override, and the UI capture contract is a fixed 1080x1920 portrait for cross-engine
-        /// diffing. Pass 0 for either to keep the demo path's Screen-derived size and the camera's own
-        /// automatic aspect (byte-for-byte the historical behavior for every demo caller).
+        /// override, so both callers pass explicit dimensions: the demo path renders the design-res
+        /// mobile viewport (1080x1920) and the UI capture contract is a fixed 1080x1920 portrait for
+        /// cross-engine diffing. Pass 0 for either to fall back to the raw <c>Screen</c> size and the
+        /// camera's own automatic aspect — retained for any caller wanting the unframed Screen surface.
         /// </summary>
         internal static bool TryCaptureCameraToPng(Camera camera, string capturePath, int width, int height)
         {
