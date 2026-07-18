@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -17,6 +18,8 @@ namespace CapySwarm.Validation
     {
         private const string ScriptsRoot = "Assets/Scripts";
         private const string ScenesRoot = "Assets/Scenes";
+        private const string GlowMaterialCachePath = "Assets/CapySwarm/Scripts/Runtime/UI/Glow/GlowMaterialCache.cs";
+        private const string GlowMaterialCacheFallbackArgument = "ShaderName";
         private static readonly string[] ForbiddenSegments = { "assetlib", "_RawSource" };
 
         // Matches Resources.Load("path") and Resources.Load<Type>("path"),
@@ -39,6 +42,24 @@ namespace CapySwarm.Validation
         // is silently skipped rather than guessed at.
         private static readonly Regex ConstStringDeclRegex = new Regex(
             @"const\s+string\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*""([^""]*)""",
+            RegexOptions.Compiled);
+
+        // The audit deliberately uses a source scan, not IL inspection: a runtime call is a
+        // build-safety violation even if it only survives in a dead branch. Whitespace is allowed
+        // around tokens to match ordinary C# formatting without introducing a parser.
+        private static readonly Regex ShaderFindRegex = new Regex(
+            @"Shader\s*\.\s*Find\s*\(",
+            RegexOptions.Compiled);
+
+        private static readonly Regex GlowMaterialCacheFallbackRegex = new Regex(
+            @"Shader\s*\.\s*Find\s*\(\s*" + GlowMaterialCacheFallbackArgument + @"\s*\)",
+            RegexOptions.Compiled);
+
+        // GlowMaterialCache's documented warning includes the fallback syntax as text. It is not a
+        // C# invocation (single quotes cannot supply Shader.Find's string argument), so do not count
+        // this exact diagnostic text against the one permitted fallback call below.
+        private static readonly Regex GlowMaterialCacheWarningTextRegex = new Regex(
+            @"Shader\s*\.\s*Find\s*\(\s*'\{" + GlowMaterialCacheFallbackArgument + @"\}'\s*\)",
             RegexOptions.Compiled);
 
         /// <summary>Entry point for -executeMethod. Exits the editor process.</summary>
@@ -137,6 +158,9 @@ namespace CapySwarm.Validation
             // (6) Touch-target size across every scene and every project prefab.
             var touchTargetResult = TouchTargetAudit.Validate();
 
+            // (7) Runtime Shader.Find calls bypass serialized build dependencies.
+            var shaderFindViolations = FindRuntimeShaderFindViolations(Directory.GetCurrentDirectory());
+
             foreach (string m in missing)
             {
                 Debug.LogError($"asset_audit: missing Resources ref -> {m}");
@@ -161,17 +185,84 @@ namespace CapySwarm.Validation
             {
                 Debug.LogError($"asset_audit: touch target undersized -> {tt}");
             }
+            foreach (string violation in shaderFindViolations)
+            {
+                Debug.LogError($"asset_audit: runtime Shader.Find -> {violation}");
+            }
 
             string summary = $"asset_audit: scanned {scanned} refs, missing={missing.Count}, forbidden={forbidden.Count}, " +
                               $"catalog_gaps={catalogGaps.Count}, registry_gaps={registryGaps.Count}, missing_refs={missingRefs.Count}, " +
-                              $"touch_target_violations={touchTargetResult.Violations.Count}";
+                              $"touch_target_violations={touchTargetResult.Violations.Count}, " +
+                              $"runtime_shader_finds={shaderFindViolations.Count}";
             Console.WriteLine(summary);
             Debug.Log(summary);
 
             bool clean = missing.Count == 0 && forbidden.Count == 0 && catalogGaps.Count == 0
                          && registryGaps.Count == 0 && missingRefs.Count == 0
-                         && touchTargetResult.Violations.Count == 0;
+                         && touchTargetResult.Violations.Count == 0
+                         && shaderFindViolations.Count == 0;
             return clean ? 0 : 1;
+        }
+
+        /// <summary>
+        /// Finds nonallowlisted runtime <c>Shader.Find</c> calls below a project root. The only
+        /// permitted path is <c>Assets/CapySwarm/Scripts/Runtime/UI/Glow/GlowMaterialCache.cs</c>, where the lookup is
+        /// a documented fallback behind ThemePalette's serialized shader reference. Landing
+        /// inventory: GlowMaterialCache permits one <c>Shader.Find(ShaderName)</c> fallback;
+        /// AbilitySystem now uses the serialized AbilityLine material.
+        /// </summary>
+        /// <remarks>
+        /// This is public so EditMode coverage can exercise isolated temporary project roots rather
+        /// than modifying the live <c>Assets/Scripts</c> tree.
+        /// </remarks>
+        public static List<string> FindRuntimeShaderFindViolations(string projectRoot)
+        {
+            if (string.IsNullOrWhiteSpace(projectRoot))
+                throw new ArgumentException("A project root is required for the runtime Shader.Find audit.", nameof(projectRoot));
+
+            string fullProjectRoot = Path.GetFullPath(projectRoot);
+            string scriptsDirectory = Path.Combine(fullProjectRoot, ScriptsRoot);
+            var violations = new List<string>();
+
+            if (!Directory.Exists(scriptsDirectory))
+                return violations;
+
+            foreach (string file in Directory.GetFiles(scriptsDirectory, "*.cs", SearchOption.AllDirectories))
+            {
+                string assetPath = GetProjectRelativePath(fullProjectRoot, file);
+                if (assetPath.StartsWith("Assets/CapySwarm/Scripts/Editor/", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string source = StripComments(File.ReadAllText(file));
+                bool isGlowMaterialCache = string.Equals(assetPath, GlowMaterialCachePath, StringComparison.Ordinal);
+                int permittedGlowFallbacks = 0;
+                foreach (Match match in ShaderFindRegex.Matches(source))
+                {
+                    if (isGlowMaterialCache && IsMatchAt(GlowMaterialCacheWarningTextRegex, source, match.Index))
+                        continue;
+
+                    if (isGlowMaterialCache
+                        && permittedGlowFallbacks == 0
+                        && IsMatchAt(GlowMaterialCacheFallbackRegex, source, match.Index))
+                    {
+                        permittedGlowFallbacks++;
+                        continue;
+                    }
+
+                    int line = GetLineNumber(source, match.Index);
+                    violations.Add($"{assetPath}:{line} uses runtime Shader.Find; use a serialized shader or material reference instead.");
+                }
+            }
+
+            return violations;
+        }
+
+        private static bool IsMatchAt(Regex regex, string source, int index)
+        {
+            Match match = regex.Match(source, index);
+            return match.Success && match.Index == index;
         }
 
         /// <summary>Flags any ArtCatalog entry with a Key but no AnimationSet (dangling — resolves
@@ -407,18 +498,410 @@ namespace CapySwarm.Validation
             return map;
         }
 
+        private static string GetProjectRelativePath(string fullProjectRoot, string file)
+        {
+            string normalizedProjectRoot = fullProjectRoot.Replace('\\', '/').TrimEnd('/');
+            string normalizedFile = Path.GetFullPath(file).Replace('\\', '/');
+            return normalizedFile.Substring(normalizedProjectRoot.Length + 1);
+        }
+
+        private static int GetLineNumber(string source, int index)
+        {
+            int line = 1;
+            for (int i = 0; i < index; i++)
+            {
+                if (source[i] == '\n')
+                    line++;
+            }
+
+            return line;
+        }
+
         /// <summary>
-        /// Strips // line comments and /* */ block comments so the Resources.Load
-        /// scan matches real call sites, not documentation examples (including this
-        /// file's own comments). Deliberately lightweight — a full C# lexer isn't
-        /// warranted yet; string-literal false positives can be handled lazily if
-        /// they ever arise.
+        /// Strips // line comments and /* */ block comments so the Resources.Load and
+        /// Shader.Find scans match real call sites, not documentation examples (including
+        /// this file's own comments). Recognizes normal, verbatim, character, and interpolated
+        /// literals so their contents cannot hide a real later call. Interpolation holes recurse
+        /// into code scanning, including nested braces, literals, and comments. Replaced comment
+        /// characters become spaces and newline characters remain intact, preserving source-match
+        /// line numbers.
+        /// This remains a comment stripper rather than a token parser, so literal text containing
+        /// Shader.Find( can still be reported conservatively.
         /// </summary>
         private static string StripComments(string source)
         {
-            source = Regex.Replace(source, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
-            source = Regex.Replace(source, @"//[^\n]*", string.Empty);
-            return source;
+            var stripped = new StringBuilder(source.Length);
+            int index = 0;
+            StripCode(source, stripped, ref index, stopAtInterpolationEnd: false, interpolationIsVerbatim: false);
+            return stripped.ToString();
         }
+
+        private static void StripCode(
+            string source,
+            StringBuilder stripped,
+            ref int index,
+            bool stopAtInterpolationEnd,
+            bool interpolationIsVerbatim)
+        {
+            int nestedBraceDepth = 0;
+            int parenthesisDepth = 0;
+            int bracketDepth = 0;
+
+            while (index < source.Length)
+            {
+                char current = source[index];
+                char next = index + 1 < source.Length ? source[index + 1] : '\0';
+
+                if (stopAtInterpolationEnd && current == '}')
+                {
+                    if (nestedBraceDepth == 0)
+                    {
+                        stripped.Append(current);
+                        index++;
+                        return;
+                    }
+
+                    nestedBraceDepth--;
+                    stripped.Append(current);
+                    index++;
+                    continue;
+                }
+
+                if (stopAtInterpolationEnd && current == '{')
+                {
+                    nestedBraceDepth++;
+                    stripped.Append(current);
+                    index++;
+                    continue;
+                }
+
+                bool isAtInterpolationTopLevel = stopAtInterpolationEnd
+                                                 && nestedBraceDepth == 0
+                                                 && parenthesisDepth == 0
+                                                 && bracketDepth == 0;
+                if (isAtInterpolationTopLevel && current == ',')
+                {
+                    // A top-level comma starts the optional alignment clause, which remains code
+                    // until a later top-level format separator begins format text.
+                    stripped.Append(current);
+                    index++;
+                    continue;
+                }
+
+                if (isAtInterpolationTopLevel && current == ':' && IsInterpolationFormatSeparator(source, index))
+                {
+                    stripped.Append(current);
+                    index++;
+                    StripInterpolationFormat(source, stripped, ref index, interpolationIsVerbatim);
+                    return;
+                }
+
+                if (current == '(')
+                {
+                    parenthesisDepth++;
+                    stripped.Append(current);
+                    index++;
+                    continue;
+                }
+
+                if (current == ')' && parenthesisDepth > 0)
+                {
+                    parenthesisDepth--;
+                    stripped.Append(current);
+                    index++;
+                    continue;
+                }
+
+                if (current == '[')
+                {
+                    bracketDepth++;
+                    stripped.Append(current);
+                    index++;
+                    continue;
+                }
+
+                if (current == ']' && bracketDepth > 0)
+                {
+                    bracketDepth--;
+                    stripped.Append(current);
+                    index++;
+                    continue;
+                }
+
+                if (current == '/' && next == '/')
+                {
+                    StripLineComment(source, stripped, ref index);
+                }
+                else if (current == '/' && next == '*')
+                {
+                    StripBlockComment(source, stripped, ref index);
+                }
+                else if (IsInterpolatedStringStart(source, index, out bool isVerbatimInterpolated, out int openingLength))
+                {
+                    StripInterpolatedString(source, stripped, ref index, isVerbatimInterpolated, openingLength);
+                }
+                else if (current == '@' && next == '"')
+                {
+                    StripVerbatimString(source, stripped, ref index, openingLength: 2);
+                }
+                else if (current == '"')
+                {
+                    StripEscapedLiteral(source, stripped, ref index, '"');
+                }
+                else if (current == '\'')
+                {
+                    StripEscapedLiteral(source, stripped, ref index, '\'');
+                }
+                else
+                {
+                    stripped.Append(current);
+                    index++;
+                }
+            }
+        }
+
+        private static bool IsInterpolatedStringStart(
+            string source,
+            int index,
+            out bool isVerbatim,
+            out int openingLength)
+        {
+            isVerbatim = false;
+            openingLength = 0;
+
+            if (source[index] == '$' && index + 1 < source.Length && source[index + 1] == '"')
+            {
+                openingLength = 2;
+                return true;
+            }
+
+            if (index + 2 >= source.Length)
+                return false;
+
+            bool hasAtDollarPrefix = (source[index] == '@' && source[index + 1] == '$')
+                                     || (source[index] == '$' && source[index + 1] == '@');
+            if (hasAtDollarPrefix && source[index + 2] == '"')
+            {
+                isVerbatim = true;
+                openingLength = 3;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void StripInterpolatedString(
+            string source,
+            StringBuilder stripped,
+            ref int index,
+            bool isVerbatim,
+            int openingLength)
+        {
+            AppendSourceCharacters(source, stripped, ref index, openingLength);
+
+            while (index < source.Length)
+            {
+                char current = source[index];
+                char next = index + 1 < source.Length ? source[index + 1] : '\0';
+
+                if (current == '{')
+                {
+                    if (next == '{')
+                    {
+                        AppendSourceCharacters(source, stripped, ref index, 2);
+                    }
+                    else
+                    {
+                        stripped.Append(current);
+                        index++;
+                        StripCode(
+                            source,
+                            stripped,
+                            ref index,
+                            stopAtInterpolationEnd: true,
+                            interpolationIsVerbatim: isVerbatim);
+                    }
+                }
+                else if (current == '}' && next == '}')
+                {
+                    AppendSourceCharacters(source, stripped, ref index, 2);
+                }
+                else if (isVerbatim)
+                {
+                    stripped.Append(current);
+                    index++;
+                    if (current == '"')
+                    {
+                        if (next == '"')
+                        {
+                            stripped.Append(next);
+                            index++;
+                        }
+                        else
+                        {
+                            return;
+                        }
+                    }
+                }
+                else
+                {
+                    stripped.Append(current);
+                    index++;
+                    if (current == '\\' && index < source.Length)
+                    {
+                        stripped.Append(source[index]);
+                        index++;
+                    }
+                    else if (current == '"')
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+
+        private static bool IsInterpolationFormatSeparator(string source, int index)
+        {
+            char previous = index > 0 ? source[index - 1] : '\0';
+            char next = index + 1 < source.Length ? source[index + 1] : '\0';
+            return previous != ':' && next != ':';
+        }
+
+        private static void StripInterpolationFormat(
+            string source,
+            StringBuilder stripped,
+            ref int index,
+            bool isVerbatim)
+        {
+            while (index < source.Length)
+            {
+                char current = source[index];
+                char next = index + 1 < source.Length ? source[index + 1] : '\0';
+
+                if (current == '}' && next == '}')
+                {
+                    AppendSourceCharacters(source, stripped, ref index, 2);
+                    continue;
+                }
+
+                if (current == '}')
+                {
+                    stripped.Append(current);
+                    index++;
+                    return;
+                }
+
+                stripped.Append(current);
+                index++;
+
+                if (isVerbatim)
+                {
+                    if (current == '"' && next == '"')
+                    {
+                        stripped.Append(next);
+                        index++;
+                    }
+                }
+                else if (current == '\\' && index < source.Length)
+                {
+                    stripped.Append(source[index]);
+                    index++;
+                }
+            }
+        }
+
+        private static void StripEscapedLiteral(string source, StringBuilder stripped, ref int index, char terminator)
+        {
+            stripped.Append(source[index]);
+            index++;
+
+            while (index < source.Length)
+            {
+                char current = source[index];
+                stripped.Append(current);
+                index++;
+
+                if (current == '\\' && index < source.Length)
+                {
+                    stripped.Append(source[index]);
+                    index++;
+                }
+                else if (current == terminator)
+                {
+                    return;
+                }
+            }
+        }
+
+        private static void StripVerbatimString(string source, StringBuilder stripped, ref int index, int openingLength)
+        {
+            AppendSourceCharacters(source, stripped, ref index, openingLength);
+
+            while (index < source.Length)
+            {
+                char current = source[index];
+                char next = index + 1 < source.Length ? source[index + 1] : '\0';
+                stripped.Append(current);
+                index++;
+
+                if (current != '"')
+                    continue;
+
+                if (next == '"')
+                {
+                    stripped.Append(next);
+                    index++;
+                }
+                else
+                {
+                    return;
+                }
+            }
+        }
+
+        private static void StripLineComment(string source, StringBuilder stripped, ref int index)
+        {
+            while (index < source.Length)
+            {
+                char current = source[index];
+                AppendCommentCharacter(stripped, current);
+                index++;
+                if (current == '\r' || current == '\n')
+                    return;
+            }
+        }
+
+        private static void StripBlockComment(string source, StringBuilder stripped, ref int index)
+        {
+            while (index < source.Length)
+            {
+                char current = source[index];
+                char next = index + 1 < source.Length ? source[index + 1] : '\0';
+                AppendCommentCharacter(stripped, current);
+                index++;
+
+                if (current == '*' && next == '/')
+                {
+                    AppendCommentCharacter(stripped, next);
+                    index++;
+                    return;
+                }
+            }
+        }
+
+        private static void AppendSourceCharacters(string source, StringBuilder stripped, ref int index, int count)
+        {
+            for (int i = 0; i < count && index < source.Length; i++)
+            {
+                stripped.Append(source[index]);
+                index++;
+            }
+        }
+
+        private static void AppendCommentCharacter(StringBuilder stripped, char character)
+        {
+            stripped.Append(character == '\r' || character == '\n' ? character : ' ');
+        }
+
     }
 }

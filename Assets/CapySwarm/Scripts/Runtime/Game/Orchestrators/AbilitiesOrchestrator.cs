@@ -58,7 +58,7 @@ namespace CapySwarm.Game.Orchestrators
         /// <summary>Build the fully-wired <see cref="AbilitySystem"/> for this round and store it on
         /// the context. <paramref name="collisions"/> is the SAME <see cref="CollisionsOrchestrator"/>
         /// instance <see cref="GameController"/> ticks frame step 10 with — abilities reuse its shield
-        public void BuildFor(GameContext ctx, CollisionsOrchestrator collisions)
+        public void BuildFor(GameContext ctx, CollisionsOrchestrator collisions, Material abilityLineMaterial = null)
         {
             // spawns; destroy the previous round's before replacing it so restarts don't leak.
             // DestroyImmediate (not Destroy), matching RoundFlowOrchestrator.LoadArena's identical
@@ -124,7 +124,8 @@ namespace CapySwarm.Game.Orchestrators
                 getFoodIconSprite: () => ctx.Pickups != null ? ctx.Pickups.GetIconSprite(PickupType.Food) : null,
                 trySpawnPickup: (positionPx, type) => TrySpawnPickup(ctx, positionPx, type),
                 grantTimedPlayerSpeedBuff: (source, multiplier, durationSeconds) => GrantTimedPlayerSpeedBuff(source, multiplier, durationSeconds),
-                grantTimedBotStagger: (handle, multiplier, _) => ResolveUnprotectedBot(ctx, handle)?.SetSpeedMultiplier(multiplier));
+                grantTimedBotStagger: (handle, multiplier, _) => ResolveUnprotectedBot(ctx, handle)?.SetSpeedMultiplier(multiplier),
+                abilityLineMaterial: abilityLineMaterial);
 
             ctx.Abilities = new AbilitySystem(context);
             if (ctx.State != null)

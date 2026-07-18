@@ -26,8 +26,8 @@ namespace CapySwarm.Game
         [SerializeField] private Transform _botsContainer;
         [SerializeField] private GameObject _botPrefab;
 
-        [Header("Content (earlier)")]
-        [Tooltip("String-keyed skin -> CharacterAnimationSet lookup (earlier ArtCatalog). Resolves the " +
+        [Header("Content")]
+        [Tooltip("String-keyed skin -> CharacterAnimationSet lookup. Resolves the " +
                  "equipped player skin at StartRound; see ApplyPlayerSkin.")]
         [SerializeField] private ArtCatalog _artCatalog;
 
@@ -35,20 +35,23 @@ namespace CapySwarm.Game
         [SerializeField] private PickupPool _pickups;
         [SerializeField] private FollowCamera _camera;
 
-        [Header("UI (requirement)")]
-        [SerializeField] private VirtualJoystick _joystick;
+        [Header("UI (HUD / Pause)")]
+        [SerializeField] private TouchJoystick _joystick;
         [SerializeField] private PauseMenu _pauseMenu;
 
-        [Header("UI (earlier scenario)")]
+        [Header("UI (Ability Choice)")]
         [SerializeField] private AbilityChoiceOverlayController _abilityOverlay;
 
-        [Header("UI (earlier scenario)")]
+        [Header("Ability Visuals")]
+        [SerializeField] private Material _abilityLineMaterial;
+
+        [Header("UI (Dev Panel)")]
         [SerializeField] private DemoLabPanelController _demoLabPanel;
 
-        [Header("UI (earlier scenario)")]
+        [Header("UI (Onboarding)")]
         [SerializeField] private InGameOnboardingOverlay _onboardingOverlay;
 
-        [Header("Arena Fill Background (earlier task #19)")]
+        [Header("Arena Fill Background")]
         [Tooltip("The shared 1-native-px solid-white sprite (ArenaSharedAssets.SolidWhitePath) -- " +
                  "reused for the runtime fill layer, exactly like every arena's own baked Background.")]
         [SerializeField] private Sprite _solidWhiteSprite;
@@ -60,7 +63,7 @@ namespace CapySwarm.Game
 
         private ArenaFillBackground _arenaFillBackground;
 
-        [Header("Defeat Burst (earlier task 'DefeatBurst')")]
+        [Header("Defeat Burst")]
         [Tooltip("Pooled one-shot particle burst played at a bot's LeaderPosition on defeat (battle or " +
                  "ability-caused) -- shared behavior: GameController.Collisions.cs's SpawnDefeatBurst. " +
                  "Optional: if unassigned, SpawnDefeatBurst below no-ops and no burst plays (same " +
@@ -75,6 +78,7 @@ namespace CapySwarm.Game
         // --- orchestrators (pinned order) ---
         private readonly InputOrchestrator _input = new InputOrchestrator();
         private readonly HudOrchestrator _hud = new HudOrchestrator();
+        private readonly RunGoalsOrchestrator _runGoals = new RunGoalsOrchestrator();
         private readonly BotAIOrchestrator _botAI = new BotAIOrchestrator();
         private readonly RoundFlowOrchestrator _roundFlow = new RoundFlowOrchestrator();
         private readonly SpawningOrchestrator _spawning = new SpawningOrchestrator();
@@ -83,27 +87,48 @@ namespace CapySwarm.Game
         private readonly DemoOrchestrator _demo = new DemoOrchestrator();
         private readonly DemoAbilityAutomationOrchestrator _demoAbilities = new DemoAbilityAutomationOrchestrator();
 
-        // GameController.Demo.cs:473-481 `_demoCaptureController = new DemoCaptureController(); ...`).
         private DemoCaptureController _demoCapture;
+
+        // --demo_capture_on_ability, parsed once per round in InitializeDemoAbilityCastCapture
+        // (mirrors DemoAbilityAutomationOrchestrator.Initialize's own once-per-round parse of its
+        // sibling demo flags rather than re-parsing on every cast).
+        private AbilityId? _demoCaptureOnAbility;
 
         private GameContext _ctx;
         private bool _paused;
 
+        // Exposed for UI (HUD/joystick/results) and the PlayMode smoke.
         public GameContext Context => _ctx;
         public HudState Hud => _hud.Latest;
+        // Named to match RunGoalsOrchestrator.ActiveGoals (not "RunGoals" -- that's the static engine
+        // class in this same namespace; a same-named property would shadow it for any future code
+        // written inside this class).
+        public IReadOnlyList<RunGoal> ActiveGoals => _runGoals.ActiveGoals;
         public InputOrchestrator Input => _input;
         public HerdView PlayerHerd => _playerHerd;
 
+        /// <summary>Test seam (mirrors Context/Abilities above): lets EditMode/PlayMode tests observe
+        /// --demo_capture_on_ability wiring via DemoCaptureController's own internal
+        /// CaptureIndex/PeriodicCaptureCount counters, without widening DemoCaptureController's
+        /// internals to public.</summary>
+        internal DemoCaptureController DemoCapture => _demoCapture;
+
         /// <summary>The battle-ability choice orchestrator (roll/apply/reroll/telemetry) — exposed for
+        /// UI (the overlay's own click handlers forward into <see cref="PickAbility"/>/
         /// <see cref="RequestAbilityReroll"/> below rather than reading this directly) and PlayMode
         /// tests.</summary>
         public AbilitiesOrchestrator Abilities => _abilities;
 
+        /// <summary>The battle ability choice overlay UI — exposed for PlayMode tests.</summary>
         public AbilityChoiceOverlayController AbilityOverlay => _abilityOverlay;
 
+        /// <summary>The minimal in-game onboarding overlay — exposed for PlayMode tests.</summary>
         public InGameOnboardingOverlay OnboardingOverlay => _onboardingOverlay;
 
         /// <summary>Raised once when the round ends (game over) — delegates to RoundFlowOrchestrator's
+        /// event. <see cref="UI.ResultsOverlay"/> subscribes here. Carries the
+        /// <see cref="RoundResultSummary"/> the persistence seam produced (null if no live
+        /// GlobalState applied the round).</summary>
         public event System.Action<RoundState, RoundResultSummary> RoundEnded
         {
             add => _roundFlow.RoundEnded += value;
@@ -124,9 +149,10 @@ namespace CapySwarm.Game
             if (_botPrefab == null) { error = "Bot prefab not assigned."; return false; }
             if (_pickups == null) { error = "PickupPool not assigned."; return false; }
             if (_camera == null) { error = "FollowCamera not assigned."; return false; }
-            if (_joystick == null) { error = "VirtualJoystick not assigned."; return false; }
+            if (_joystick == null) { error = "TouchJoystick not assigned."; return false; }
             if (_pauseMenu == null) { error = "PauseMenu not assigned."; return false; }
             if (_abilityOverlay == null) { error = "AbilityChoiceOverlayController not assigned."; return false; }
+            if (_abilityLineMaterial == null) { error = "Ability line material not assigned."; return false; }
             if (_demoLabPanel == null) { error = "DemoLabPanelController not assigned."; return false; }
             if (_onboardingOverlay == null) { error = "InGameOnboardingOverlay not assigned."; return false; }
             error = null;
@@ -138,10 +164,13 @@ namespace CapySwarm.Game
         private void Awake()
         {
             ProgressionHelper.DevFlags = (IDevFlags)GlobalState.Instance ?? new DefaultDevFlags();
+
+            _roundFlow.RoundEnded += HandleRoundEnded;
         }
 
         private void Start()
         {
+            // Read GlobalState.Instance.SelectedArenaId / SelectedMode when Bootstrap ran first;
             // DemoMode overrides always win; the serialized _startArena/_startMode are the last-resort
             // fallback for opening Game.unity directly (no GlobalState instance yet).
             ArenaId arena = DemoMode.GetArenaOverride()
@@ -153,10 +182,21 @@ namespace CapySwarm.Game
 
         private void OnDestroy()
         {
+            _roundFlow.RoundEnded -= HandleRoundEnded;
+            _abilities.ResetPlayerSpeedEffects(_ctx);
+
             if (_playerHerd != null)
                 _playerHerd.ObstacleBumped -= OnPlayerObstacleBumped;
 
-            AudioManager.Instance?.StopBackgroundMusic();
+            if (AudioManager.Instance != null) AudioManager.Instance.StopBackgroundMusic();
+        }
+
+        private void HandleRoundEnded(RoundState _, RoundResultSummary __)
+        {
+            _abilities.ResetPlayerSpeedEffects(_ctx);
+            // The round is over and the results screen owns the screen -- the joystick must not
+            // stay eligible for a stray touch behind it.
+            _joystick?.SetGameplayActive(false);
         }
 
         // ==================== the pinned frame loop ====================
@@ -186,7 +226,9 @@ namespace CapySwarm.Game
 
             _input.Tick(_ctx, dt);                      // 1  input
             _ctx.State.ElapsedTime += dt;               // 2  elapsed time
+            _ctx.BotManager?.TickSpawnProtections(dt);  // 2b enemy activation protection
             _hud.Tick(_ctx);                            // 3  HUD projection
+            _runGoals.Tick(_ctx);
             _botAI.UpdateBotAI(_ctx);                   // 4  bot AI
             _botAI.ProcessPendingBotRespawns(_ctx);     // 5  pending respawns
             _roundFlow.CheckGameConditions(_ctx);       // 6  win/loss
@@ -200,10 +242,10 @@ namespace CapySwarm.Game
             // !_ctx.State.IsGameOver because steps 6 (CheckGameConditions) and 10 (CheckPlayerCollisions,
             // battle defeats) can set IsGameOver THIS SAME frame — the top-of-frame guard above only
             // catches the PREVIOUS frame's game-over, so without this check a threshold crossed on the
-            // exact frame the round ends could open the ability overlay on top of the results screen
-            // (review finding #2). UNIFIED for interactive and demo/harness runs (see
+            // exact frame the round ends could open the ability overlay on top of the results screen.
+            // UNIFIED for interactive and demo/harness runs (see
             // AbilitiesOrchestrator.TryOpenChoiceIfThresholdReached's doc comment) — the overlay's own
-            // plan Plan-of-Work: "20s unscaled deadline → deterministic auto-pick").
+            // 20s unscaled auto-pick deadline keeps a seeded harness run from hanging indefinitely.
             if (!_ctx.State.IsGameOver && _abilities.TryOpenChoiceIfThresholdReached(_ctx))
                 OpenAbilityOverlay();
             _demo.Tick(_ctx, dt);                       // 12 demo / autotest
@@ -212,9 +254,9 @@ namespace CapySwarm.Game
             _demoCapture?.TickCapture(_camera != null ? _camera.Camera : null, _ctx.State.ElapsedTime); // 12c demo screenshot capture
         }
 
-        /// <summary>Opens the ability choice overlay: pauses, hides the pause menu (review fix,
-        /// adversarial-review SHOULD-FIX 3 — see <see cref="PauseMenu.HideForOverlay"/>'s doc comment),
-        /// and shows the current choices. Shared by the threshold path (FixedUpdate step 11b) and
+        /// <summary>Opens the ability choice overlay: pauses, hides the pause menu (see
+        /// <see cref="PauseMenu.HideForOverlay"/>'s doc comment), and shows the current choices.
+        /// Shared by the threshold path (FixedUpdate step 11b) and
         /// DemoLab's "Offer Ability" button (<see cref="RequestDemoAbilityOffer"/>) — both call
         /// <c>AbilitiesOrchestrator</c> methods that roll into <c>_abilities.CurrentChoices</c>/
         /// <c>CurrentOptions</c> first, then call this to actually show it.</summary>
@@ -290,8 +332,11 @@ namespace CapySwarm.Game
                 () => _ctx.BotManager.ApplySpeedMultiplier(GameConstants.BotSpeed, _ctx.State.CurrentSpeedMultiplier, _ctx.ArenaBotSpeedMultiplier));
 
             // --- abilities (visual-less) + end-round seam ---
-            _abilities.BuildFor(_ctx, _collisions);
+            _abilities.BuildFor(_ctx, _collisions, _abilityLineMaterial);
             _collisions.EndRound = _roundFlow.EndRound;
+
+            // abilities above -- see RunGoalsOrchestrator's own mode guard (Endless only).
+            _runGoals.SelectFor(_ctx);
 
             _defeatBurstPool.ResetForNewRound();
             if (_defeatBurstContainer != null)
@@ -308,14 +353,19 @@ namespace CapySwarm.Game
             SpawnDemoFlaggedEnemies();
             BootstrapDemoAbilityAutomation();
             InitializeDemoCapture();
+            InitializeDemoAbilityCastCapture();
 
             // --- camera ---
             if (_camera != null)
                 _camera.SetTarget(_playerHerd.HeroTransform);
 
-            AudioManager.Instance?.PlayBackgroundMusic();
+            if (AudioManager.Instance != null) AudioManager.Instance.PlayBackgroundMusic();
 
             ShowInGameOnboardingIfNeeded();
+
+            // The round is fully bootstrapped -- arm the joystick for input (covers both the
+            // initial Start() round and RestartRound()'s re-entry into this method).
+            _joystick?.SetGameplayActive(true);
         }
 
         private void ApplyEquippedPlayerSkin()
@@ -356,7 +406,7 @@ namespace CapySwarm.Game
             _arenaFillBackground = go.AddComponent<ArenaFillBackground>();
             _arenaFillBackground.Initialize(boundsUnits, _solidWhiteSprite);
 
-            Color ownColor = _ctx.State.ArenaConfig.BackgroundColor;
+            Color ownColor = _ctx.State.ArenaConfig.GetBackgroundColor();
 
             switch (arenaId)
             {
@@ -454,7 +504,7 @@ namespace CapySwarm.Game
                 return;
 
             _onboardingOverlay.Show();
-            GlobalState.Instance?.MarkInGameOnboardingSeen();
+            if (GlobalState.Instance != null) GlobalState.Instance.MarkInGameOnboardingSeen();
         }
 
         private void SpawnDemoFlaggedEnemies()
@@ -518,6 +568,39 @@ namespace CapySwarm.Game
             _demoCapture.AttachContext(gameObject, GetCaptureMetadata);
         }
 
+        /// <summary>Wires <c>--demo_capture_on_ability</c> (demo-path-only) to
+        /// <see cref="DemoCaptureController.CaptureNow"/> via
+        /// <see cref="GameContext.OnAbilityCast"/>. Parses the flag once per round — same pattern as
+        /// <see cref="DemoAbilityAutomationOrchestrator.Initialize"/> parsing its own sibling demo flags
+        /// once rather than on every tick/cast. Registers the handler unconditionally (cheap no-op
+        /// outside --demo, since both <see cref="_demoCaptureOnAbility"/> and <see cref="_demoCapture"/>
+        /// stay null there), matching how CapyTestLog/DemoReport gate themselves internally instead of
+        /// at the call site.</summary>
+        private void InitializeDemoAbilityCastCapture()
+        {
+            _demoCaptureOnAbility = null;
+            if (_ctx.DemoModeEnabled)
+            {
+                string raw = DemoMode.GetCaptureOnAbilityRaw();
+                if (!string.IsNullOrWhiteSpace(raw) && DemoMode.TryParseAbilityId(raw, out AbilityId abilityId))
+                    _demoCaptureOnAbility = abilityId;
+            }
+
+            _ctx.OnAbilityCast = HandleDemoAbilityCastCapture;
+        }
+
+        /// <summary>Event-triggered capture: fires <see cref="DemoCaptureController.CaptureNow"/> the
+        /// moment the ability named by <c>--demo_capture_on_ability</c> actually casts. Deliberately does
+        /// NOT consume the periodic --demo_capture_every/--demo_capture_count budget (CaptureNow's own
+        /// periodic sweep are independent.</summary>
+        private void HandleDemoAbilityCastCapture(AbilityId id, int tier, int count)
+        {
+            if (_demoCapture == null || _demoCaptureOnAbility != id)
+                return;
+
+            _demoCapture.CaptureNow(_camera != null ? _camera.Camera : null);
+        }
+
         private DemoCaptureController.CaptureMetadata GetCaptureMetadata()
         {
             string[] enemyTypeNames = Array.Empty<string>();
@@ -560,8 +643,6 @@ namespace CapySwarm.Game
             string modeName = (ctx.State?.Mode.ToString() ?? "unknown").ToLowerInvariant();
             DemoReport.Begin(arenaName, modeName, ctx.DemoSeed, ctx.DemoRunSeconds, 60);
 
-            // `bool captureEnabled = !noScreenshots && !string.IsNullOrWhiteSpace(_demoCaptureRequestedDir);`,
-            // GameController.Demo.cs:62).
             bool captureEnabled = !DemoMode.NoScreenshots() && !string.IsNullOrWhiteSpace(DemoMode.GetCaptureDir());
             CapyTestLog.RunStart(
                 arenaName,
@@ -580,6 +661,7 @@ namespace CapySwarm.Game
             ctx.DemoElapsed = 0f;
         }
 
+        /// <summary>Restart the current arena/mode ("Play Again"). Destroys bots, resets state.</summary>
         public void RestartRound()
         {
             if (_ctx?.BotManager != null)
@@ -590,6 +672,7 @@ namespace CapySwarm.Game
         }
 
         /// <summary>Whether the round is currently frozen (Time.timeScale=0). The reusable pause
+        /// scaffold the ability choice overlay and 20s auto-pick timer will drive via
         /// <see cref="SetPaused"/> — the AbilitySystem ticks from this class's FixedUpdate, which
         /// already halts entirely while paused (both because Unity stops advancing the fixed timestep
         /// accumulator at timeScale=0, and because FixedUpdate's own top-of-frame guard below
@@ -600,12 +683,26 @@ namespace CapySwarm.Game
         {
             _paused = paused;
             Time.timeScale = paused ? 0f : 1f;
+
+            // Eligibility is event-driven here (not polled from FixedUpdate) because
+            // Time.timeScale=0 stops FixedUpdate entirely while paused. Resuming only re-arms the
+            // joystick for a LIVE round -- game-over is handled by HandleRoundEnded, not by this
+            // path re-enabling it.
+            if (paused)
+            {
+                _joystick?.SetGameplayActive(false);
+                if (_ctx?.PlayerHerd != null)
+                    _ctx.PlayerHerd.SetDirection(Vector2.zero);
+            }
+            else if (_ctx?.State != null && !_ctx.State.IsGameOver)
+                _joystick?.SetGameplayActive(true);
         }
 
+        // ==================== ability choice overlay glue ====================
 
         /// <summary>Apply a picked ability (a button click OR the overlay's own deterministic
         /// auto-pick) and resume the round. Thin glue only — <see cref="AbilitiesOrchestrator.PickAbility"/>
-        /// does the actual state mutation + telemetry (decision D9: MonoBehaviour shell, plain-C#
+        /// does the actual state mutation + telemetry (MonoBehaviour shell, plain-C#
         /// orchestrator does the work) — mirrors how <see cref="PauseMenu.Close"/> is a thin call into
         /// <see cref="SetPaused"/>.</summary>
         public void PickAbility(AbilityId id)
@@ -738,7 +835,10 @@ namespace CapySwarm.Game
             return _ctx?.State != null && _ctx.State.Mode == GameMode.Endless && _ctx.Abilities != null;
         }
 
+        // ==================== DemoLab panel visibility ====================
 
+        /// <summary>This predicate was extracted ahead of GameController's implementation — do NOT
+        /// reimplement it. The DemoLab panel calls this to decide its visibility.</summary>
         public bool ShouldShowDemoLabPanel()
         {
             return DemoLabVisibility.ShouldShow(_ctx?.State, _ctx?.DemoModeEnabled ?? false, _ctx?.DemoHideUi ?? false);

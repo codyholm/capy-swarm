@@ -1158,7 +1158,7 @@ namespace CapySwarm.Game.Abilities
                 return;
             }
 
-            var template = GetOrBuildThunderLashTemplate();
+            var template = GetOrBuildThunderLashTemplate(_context.AbilityLineMaterial);
             var instance = _context.AcquireEffectVisual(template, origin, ThunderLashLifetimeSeconds);
             if (instance == null)
                 return;
@@ -1166,6 +1166,8 @@ namespace CapySwarm.Game.Abilities
             var line = instance.GetComponentInChildren<LineRenderer>();
             if (line != null)
             {
+                line.sharedMaterial = _context.AbilityLineMaterial;
+
                 // Gameplay-pixel direction (+Y down) -> Unity view direction (+Y up): negate Y, the
                 // same convention HerdView.ViewDirToGameplay/its inverse already establishes. Position
                 // (origin) already went through the full px->units affine map via AcquireEffectVisual;
@@ -1191,10 +1193,15 @@ namespace CapySwarm.Game.Abilities
             _context.AddEffectNode(instance);
         }
 
-        private static GameObject GetOrBuildThunderLashTemplate()
+        private static GameObject GetOrBuildThunderLashTemplate(Material lineMaterial)
         {
             if (_thunderLashTemplate != null)
+            {
+                var cachedLine = _thunderLashTemplate.GetComponentInChildren<LineRenderer>(true);
+                if (cachedLine != null)
+                    cachedLine.sharedMaterial = lineMaterial;
                 return _thunderLashTemplate;
+            }
 
             var root = new GameObject("ThunderLashTemplate");
             root.SetActive(false);
@@ -1206,9 +1213,7 @@ namespace CapySwarm.Game.Abilities
             line.positionCount = 2;
             line.numCapVertices = 4;
             line.sortingOrder = EffectFillSortingOrder;
-            var shader = Shader.Find("Sprites/Default");
-            if (shader != null)
-                line.material = new Material(shader);
+            line.sharedMaterial = lineMaterial;
 
             root.AddComponent<AbilityEffectLifetime>();
 

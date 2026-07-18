@@ -69,7 +69,8 @@ namespace CapySwarm.Game.Abilities
             Func<Sprite> getFoodIconSprite = null,
             Func<Vector2, PickupType, AbilityPickupSpawnAttemptResult> trySpawnPickup = null,
             Action<AbilityId, float, float> grantTimedPlayerSpeedBuff = null,
-            Action<AbilityBotHandle, float, float> grantTimedBotStagger = null)
+            Action<AbilityBotHandle, float, float> grantTimedBotStagger = null,
+            Material abilityLineMaterial = null)
         {
             // wave) used to mint a FRESH, unseeded System.Random per context instance here — breaking
             // --seed determinism the moment an ability actually consumed context.Rng. Route through the
@@ -111,6 +112,7 @@ namespace CapySwarm.Game.Abilities
             TrySpawnPickup = trySpawnPickup ?? ((_, _) => AbilityPickupSpawnAttemptResult.AtCapacity);
             GrantTimedPlayerSpeedBuff = grantTimedPlayerSpeedBuff ?? ((_, _, _) => { });
             GrantTimedBotStagger = grantTimedBotStagger ?? ((_, _, _) => { });
+            AbilityLineMaterial = abilityLineMaterial;
         }
 
         public System.Random Rng { get; }
@@ -165,5 +167,10 @@ namespace CapySwarm.Game.Abilities
         /// HerdRoar Battle Cry stagger survive being equipped alongside MudPuddle (plan Decision Log
         /// RISK note). First/only caller today: HerdRoar's Battle Cry (stage &gt;= 1).</summary>
         public Action<AbilityBotHandle, float, float> GrantTimedBotStagger { get; }
+
+        /// <summary>Current shared URP material for Thunder Lash line visuals, bound on every visual
+        /// spawn including null. Null restores the renderer default safely and prevents pooled visuals
+        /// from retaining a material from an earlier context.</summary>
+        public Material AbilityLineMaterial { get; }
     }
 }

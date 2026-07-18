@@ -52,6 +52,7 @@ namespace CapySwarm.Editor.Build
         private const string HedgehogSetPath = "Assets/CapySwarm/Content/Art/Characters/Enemies/Hedgehog/HedgehogAnimationSet.asset";
         private const string EnemyAnimationCatalogPath = "Assets/CapySwarm/Content/Prefabs/Herd/EnemyAnimationCatalog.asset";
         private const string ShadowSpritePath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
+        private const string AbilityLineMaterialPath = "Assets/CapySwarm/Content/Art/Materials/AbilityLine.mat";
 
         // Terresquall Virtual Joystick Pack's vendored visual pair -- replaces the old
         // base.png/knob.png custom art.
@@ -1045,6 +1046,8 @@ namespace CapySwarm.Editor.Build
             // opens over it (see GameController.OpenAbilityOverlay / PauseMenu.HideForOverlay).
             so.FindProperty("_pauseMenu").objectReferenceValue = pauseMenu;
             so.FindProperty("_abilityOverlay").objectReferenceValue = abilityOverlay;
+            so.FindProperty("_abilityLineMaterial").objectReferenceValue =
+                LoadRequired<Material>(AbilityLineMaterialPath);
             so.FindProperty("_demoLabPanel").objectReferenceValue = demoLabPanel;
             so.FindProperty("_onboardingOverlay").objectReferenceValue = onboardingOverlay;
             // ArenaFillBackground asset refs, loaded fresh here (same staleness-avoidance rule as
