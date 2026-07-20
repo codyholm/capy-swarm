@@ -5,6 +5,7 @@ using CapySwarm.Rendering;
 using CapySwarm.Types;
 using UnityEngine;
 
+// Ability rules remain headless-safe by recording null visual handles when visual creation is disabled.
 namespace CapySwarm.Game.Abilities
 {
     /// <summary>
@@ -17,7 +18,7 @@ namespace CapySwarm.Game.Abilities
 
         public AbilitySystem(AbilityEffectContext context)
         {
-            _context = context;
+            _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
         private readonly List<Vector2> _reusableSegmentPositions = new();
@@ -28,19 +29,15 @@ namespace CapySwarm.Game.Abilities
         private PicnicPatchEffect _picnicPatch;
         private readonly List<BotStagger> _botStaggers = new();
 
-        // STATIC (not per-AbilitySystem-instance): AbilitySystem itself is rebuilt fresh every round
-        // (AbilitiesOrchestrator.BuildFor), but AbilityEffectPool's `_inactive` stacks are keyed by the
-        // exact template GameObject reference — keeping ONE stable reference across rounds lets a NEW
-        // round's pool reuse a PREVIOUS round's now-inactive instances instead of orphaning last
-        // round's templates and rebuilding from scratch every restart. Unity's overridden
-        // `UnityEngine.Object == null` check makes the lazy-build guards below self-healing across
-        // scene/domain reloads (a destroyed-but-not-explicitly-nulled reference correctly re-triggers
-        // a rebuild). Built ONLY when CreateVisualEffectNodes is true — the 29 headless rules tests
-        // never touch any of this.
+        // ==================== Pooled visual templates ====================
+        // AbilityEffectPool keys inactive instances by template reference. Stable static templates
+        // therefore preserve pooled instances across rounds. Unity's overridden
+        // `UnityEngine.Object == null` check rebuilds destroyed templates after scene or domain reloads.
+        // Templates are built only when visual creation is enabled.
         private static GameObject _snackProjectileTemplate;
         private static GameObject _thunderLashTemplate;
-        private static GameObject _circleZoneTemplate;
-        private static GameObject _circleEffectTemplate;
+        private static GameObject _circleZoneTemplate;   // MudPuddle + PicnicPatch
+        private static GameObject _circleEffectTemplate; // HerdRoar + BubbleGuard break-pop
 
         private const int EffectFillSortingOrder = 1;
         private const int EffectOutlineSortingOrder = 2;
@@ -51,8 +48,8 @@ namespace CapySwarm.Game.Abilities
         private const float CircleEffectPulseStartScale = 0.55f;
         private const float CircleEffectPulseEndScale = 1.05f;
 
-        // exact numbers later. Every one of these is reached only through a stage>=1/stage>=2 (or
-        // pre-existing Tier>=5) gate, so tiers 1-2 never evaluate them.
+        // ==================== Per-ability evolution behaviors ====================
+        // Each effect is gated by its required stage or tier, so lower tiers never evaluate it.
         private const float SnackCrumbZoneRadius = 26f;              // Buffet Barrage (SnackToss stage 2)
         private const float SnackCrumbZoneLifetimeSeconds = 1.4f;
         private const float SnackCrumbZoneTickSeconds = 0.5f;
@@ -63,8 +60,6 @@ namespace CapySwarm.Game.Abilities
         private const float ThunderLashEvolvedWidthMultiplier = 1.3f; // Storm Lash/Twin Tempest (stage >= 1): crackle reads thicker
         private const float FortressPopInvulnSeconds = 1.5f;          // Fortress Pop (BubbleGuard tier 5): brief invuln after the break pop
 
-        // Same structure-first placeholder contract as the E4 block above -- reached only through the
-        // matching stage>=1/stage>=2 gate, so tiers 1-2 never evaluate any of these.
         private const float PicnicGardenPatchPickupCadenceSeconds = 6f;    // Garden Patch (PicnicPatch stage 1): placeholder sprout interval
         private const float PicnicGardenPatchPickupRadiusFactor = 0.82f;  // keep the sprout comfortably inside the patch's own footprint
         private const int PicnicGardenPatchMaxSpawnAttempts = 30;
@@ -81,11 +76,13 @@ namespace CapySwarm.Game.Abilities
 
         /// <summary>Current BubbleGuard shield-charge count (0 if BubbleGuard isn't active) — feeds
         /// <see cref="CapySwarm.Game.Orchestrators.CollisionsOrchestrator.RefreshShieldVisual"/>'s
+        /// "bubbles around the hero, count = charges" display.</summary>
         public int BubbleGuardChargeCount
             => _runtimeStates.TryGetValue(AbilityId.BubbleGuard, out var runtimeState) ? runtimeState.ChargeCount : 0;
 
         /// <summary>The wired callback contract this instance runs against — exposed (read-only) so
         /// tests can invoke one <see cref="AbilityEffectContext"/> delegate directly and assert its
+        /// observable effect without needing to force a
         /// full ability cast through the pure rules to exercise the wiring underneath it.</summary>
         public AbilityEffectContext EffectContext => _context;
 
@@ -96,7 +93,7 @@ namespace CapySwarm.Game.Abilities
             ClearSnackCrumbZones();
             ClearMudPuddles(resetBotSpeed: true);
             ClearPicnicPatch();
-            ClearBotStaggers();
+            ClearBotStaggers(); // Avoid applying stale state to reused bot handles.
 
             if (state?.AbilityTiers == null)
                 return;
@@ -133,12 +130,14 @@ namespace CapySwarm.Game.Abilities
                 TickPicnicPatch(runtimeState, dt);
             }
 
+            // Runs after every per-ability tick above (including MudPuddle's unconditional
             // ResetVisibleBotSpeedMultipliers, called from TickMudPuddle) so a HerdRoar Battle Cry
             // stagger always has the last word for this frame, regardless of which order the two
-            // abilities' runtime states happen to iterate in. See TickBotStaggers for the full
+            // abilities' runtime states happen to iterate in.
             TickBotStaggers(dt);
         }
 
+        /// <summary>Returns the tier this ability held
         /// BEFORE the change (0 for a fresh grant that had no prior tier) -- the ONE seam all 3
         /// tier-mutation call sites share, so the orchestrator can diff old-&gt;new tier against
         /// <see cref="CapySwarm.Game.AbilityChoiceSystem.DidCrossStageBoundary"/> for
@@ -159,7 +158,7 @@ namespace CapySwarm.Game.Abilities
                 if (id == AbilityId.PicnicPatch)
                     ClearPicnicPatch();
                 if (id == AbilityId.HerdRoar)
-                    ClearBotStaggers(); // bot review fold-in (lens B C1): _botStaggers is HerdRoar's own state now, same removal contract as the other three
+                    ClearBotStaggers(); // HerdRoar owns this state, like the other ability effects.
                 return priorTier;
             }
 
@@ -394,6 +393,7 @@ namespace CapySwarm.Game.Abilities
             EmitThunderLash(tierDefinition, direction);
             if (tierDefinition.Tier >= 5 && tierDefinition.ExtraCastDelaySeconds > 0f)
             {
+                // The second lash forks from the first rather than repeating it.
                 runtimeState.PendingExtraCastDirection = RotateVector2(direction, ThunderLashTwinTempestForkDegrees * Mathf.Deg2Rad);
                 runtimeState.PendingExtraCastDelay = tierDefinition.ExtraCastDelaySeconds;
             }
@@ -411,6 +411,7 @@ namespace CapySwarm.Game.Abilities
             if (tierDefinition == null)
                 return;
 
+            // Higher stages use the tint and defeat-burst variants below.
             int stage = AbilityChoiceSystem.GetStageForTier(runtimeState.Tier);
 
             TickActiveMudPuddles(runtimeState, tierDefinition, stage, dt);
@@ -471,8 +472,7 @@ namespace CapySwarm.Game.Abilities
                     : 1f,
             };
 
-            // evaluated only inside CreateCircleZoneVisual's CreateVisualEffectNodes guard, so headless
-            // ticks/tests (and therefore stage 0's byte-identical requirement) never reach these colors.
+            // Higher stages use a darker visual tint; visual creation remains headless-safe.
             var fillColor = stage >= 1
                 ? new Color(0.16f, 0.11f, 0.04f, 0.42f)
                 : new Color(0.26f, 0.18f, 0.08f, 0.32f);
@@ -504,6 +504,7 @@ namespace CapySwarm.Game.Abilities
                 puddle.TickRemaining -= dt;
                 if (puddle.TickRemaining <= 0f)
                 {
+                    // Higher stages use a sink-burst variant for defeats inside the puddle.
                     DamageBotsInsideCircle(puddle.Position, puddle.Radius, puddle.Damage, AbilityId.MudPuddle, spawnDefeatSinkVisual: stage >= 2);
                     puddle.TickRemaining = Math.Max(0.05f, tierDefinition.TickSeconds);
                 }
@@ -555,6 +556,7 @@ namespace CapySwarm.Game.Abilities
                 return;
             }
 
+            // Higher stages grant a gentle speed aura for as long as the player stays
             // inside -- re-granted every tick they're here (refresh-not-stack via GrantTimedPlayerSpeedBuff).
             if (AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier) >= 2)
                 _context.GrantTimedPlayerSpeedBuff(AbilityId.PicnicPatch, PicnicGrandPicnicSpeedMultiplier, PicnicGrandPicnicAuraRefreshSeconds);
@@ -589,6 +591,7 @@ namespace CapySwarm.Game.Abilities
             _picnicPatch.EnemyTickRemaining = Math.Max(0.05f, tierDefinition.TickSeconds);
         }
 
+        /// <summary>Higher PicnicPatch stages occasionally sprout a real food
         /// pickup somewhere inside the patch's own radius, on a fixed placeholder cadence (no RNG on
         /// the timing itself -- only the sprout POSITION uses <see cref="AbilityEffectContext.Rng"/>,
         /// same seeded/deterministic source every other ability draw would use). Ticks regardless of
@@ -667,7 +670,7 @@ namespace CapySwarm.Game.Abilities
                 bool defeated = _context.DamageBotHerd(bot.Handle, damage, source, bot.LeaderPosition);
                 _context.RecordAbilityHit(source, damage, defeated);
 
-                // other caller (PicnicPatch's enemy tick, SnackToss's crumb zones) byte-identical.
+                // Use a defeat-burst variant at the sink point without affecting other callers.
                 if (defeated && spawnDefeatSinkVisual)
                     AddMudPuddleSinkBurst(bot.LeaderPosition);
             }
@@ -720,7 +723,7 @@ namespace CapySwarm.Game.Abilities
             AddCircleEffect("BubbleGuardBreakPop", center, 82f, new Color(0.55f, 0.95f, 1f, 0.12f), new Color(0.75f, 1f, 1f, 0.55f), 3f, 0.18f);
             _context.RecordAbilityCast(AbilityId.BubbleGuard, tierDefinition.Tier, 1);
             KnockVisibleBotsInRadius(center, 82f, 72f, damage: 0, AbilityId.BubbleGuard);
-            _context.GrantTimedShield(FortressPopInvulnSeconds);
+            _context.GrantTimedShield(FortressPopInvulnSeconds); // Brief invulnerability after the break pop.
         }
 
         private void EmitHerdRoar(AbilityTierDefinition tierDefinition)
@@ -735,6 +738,7 @@ namespace CapySwarm.Game.Abilities
                 damage: tierDefinition.Tier >= 4 ? Math.Max(0, (int)tierDefinition.Damage) : 0,
                 AbilityId.HerdRoar);
 
+            // Higher stages add the effects below.
             int stage = AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier);
             if (stage >= 1)
                 AddBattleCryStaggers(center, tierDefinition.Radius); // Battle Cry: fear-stagger every bot the roar reaches
@@ -742,6 +746,7 @@ namespace CapySwarm.Game.Abilities
                 _context.GrantTimedPlayerSpeedBuff(AbilityId.HerdRoar, HerdRoarStampedeSpeedMultiplier, HerdRoarStampedeSpeedDurationSeconds); // Stampede Roar: brief speed surge
         }
 
+        /// <summary>At higher HerdRoar stages, every bot the roar's radius reaches gets a
         /// brief fear-stagger registered in <see cref="_botStaggers"/> -- a SEPARATE scan from
         /// <see cref="KnockVisibleBotsInRadius"/> (rather than adding a stage parameter there) so the
         /// existing, already-tested knockback/damage path (also used by BubbleGuard's Fortress Pop)
@@ -784,6 +789,7 @@ namespace CapySwarm.Game.Abilities
             _botStaggers.Add(new BotStagger { BotHandleIndex = handle.Index, RemainingSeconds = durationSeconds, Multiplier = multiplier });
         }
 
+        /// <summary>Decrements every active Battle Cry stagger and re-applies it via
         /// <see cref="AbilityEffectContext.GrantTimedBotStagger"/> for as long as it remains active,
         /// clearing back to a plain 1x multiplier via the existing <see cref="AbilityEffectContext.SetBotSpeedMultiplier"/>
         /// the instant it expires. Called from <see cref="Tick"/> AFTER the per-ability foreach loop
@@ -967,6 +973,7 @@ namespace CapySwarm.Game.Abilities
 
                 if (TryDamageBotWithSnackProjectile(projectile) || projectile.LifetimeRemaining <= 0f)
                 {
+                    // Higher stages leave a brief crumb zone at the expiry point.
                     if (AbilityChoiceSystem.GetStageForTier(runtimeState.Tier) >= 2)
                         AddSnackCrumbZone(projectile.Position);
 
@@ -1095,12 +1102,13 @@ namespace CapySwarm.Game.Abilities
             ReleaseVisual(visual);
         }
 
+        // AbilitySystem's pure per-tick lists (SnackProjectile/MudPuddleEffect/
         // PicnicPatchEffect) decide the EXACT tick a visual must disappear (hit detection, tracked
         // LifetimeRemaining expiry, patch relocation, round reset) — so release happens immediately via
         // the visual's own AbilityEffectLifetime component (ReleaseNow), rather than waiting on that
-        // component's independent real-time countdown, which exists for "fire and forget" one-shots
-        // attaching an AbilityEffectLifetime to rented instances. Falls back to a plain Destroy for any
-        // visual that (unexpectedly) has no lifetime component, so nothing pooled ever leaks.
+        // component's independent real-time countdown, which exists for one-shots the system no longer
+        // tracks. When visual creation is disabled, `visual` is null and this is a no-op. Falls back
+        // to a plain Destroy for a visual without a lifetime component, so nothing pooled leaks.
         private static void ReleaseVisual(GameObject visual)
         {
             if (visual == null)
@@ -1117,6 +1125,7 @@ namespace CapySwarm.Game.Abilities
         {
             Vector2 origin = _context.GetPlayerLeaderPosition();
             Vector2 normalized = direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector2.down;
+            // The stage selects AddThunderLashEffect's charge-up crackle tint.
             int stage = AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier);
             AddThunderLashEffect(origin, normalized, tierDefinition.Range, tierDefinition.Radius, stage);
             _context.RecordAbilityCast(AbilityId.ThunderLash, tierDefinition.Tier, 1);
@@ -1175,7 +1184,7 @@ namespace CapySwarm.Game.Abilities
                 Vector3 endLocal = new Vector3(direction.x, -direction.y, 0f) * ViewScale.PxToUnits(range);
                 float widthUnits = ViewScale.PxToUnits(Math.Max(4f, radius * 0.34f));
                 if (stage >= 1)
-                    widthUnits *= ThunderLashEvolvedWidthMultiplier;
+                    widthUnits *= ThunderLashEvolvedWidthMultiplier; // Higher stages use a thicker crackle.
 
                 line.SetPosition(0, Vector3.zero);
                 line.SetPosition(1, endLocal);
@@ -1183,7 +1192,7 @@ namespace CapySwarm.Game.Abilities
                 line.endWidth = widthUnits;
 
                 var color = stage >= 1
-                    ? new Color(0.98f, 1f, 0.55f, 0.92f)
+                    ? new Color(0.98f, 1f, 0.55f, 0.92f) // Higher-stage charge-up crackle tint.
                     : new Color(0.92f, 0.97f, 1f, 0.88f);
                 line.startColor = color;
                 line.endColor = color;
@@ -1287,6 +1296,7 @@ namespace CapySwarm.Game.Abilities
             return false;
         }
 
+        // Standard two-dimensional rotation: (x*cos - y*sin, x*sin + y*cos).
         private static Vector2 RotateVector2(Vector2 v, float radians)
         {
             float sine = Mathf.Sin(radians);
@@ -1307,7 +1317,8 @@ namespace CapySwarm.Game.Abilities
             public GameObject Visual { get; set; }
         }
 
-        // projectile expired -- mirrors MudPuddleEffect's shape (position/radius/lifetime/tick/damage)
+        // A brief, lingering hazard left where a snack projectile expired. It shares MudPuddleEffect's
+        // position/radius/lifetime/tick/damage shape
         // but has no slow component and a much shorter lifetime.
         private sealed class SnackCrumbZone
         {
@@ -1342,6 +1353,7 @@ namespace CapySwarm.Game.Abilities
             public float PickupSpawnRemaining { get; set; }
         }
 
+        // One entry per currently-staggered bot. See
         // AddOrRefreshBotStagger/TickBotStaggers for the compose-with-MudPuddle rationale.
         private sealed class BotStagger
         {
@@ -1352,7 +1364,7 @@ namespace CapySwarm.Game.Abilities
 
         // NOTE (both AddCircleEffect and CreateCircleZoneVisual below): outlineWidth is intentionally
         // unused. RingSprite (AbilityVisualFactory) bakes a fixed ~28%-of-radius band ratio rather than
-        // (review nit, non-blocking).
+        // a variable-thickness ring per call.
         private void AddCircleEffect(string name, Vector2 position, float radius, Color fillColor, Color outlineColor, float outlineWidth, float lifetimeSeconds)
         {
             if (!_context.CreateVisualEffectNodes)
@@ -1370,6 +1382,11 @@ namespace CapySwarm.Game.Abilities
             float radiusUnits = ViewScale.PxToUnits(radius);
             ConfigureCircleInstance(instance, radiusUnits, fillColor, outlineColor, out var outlineBaseScale);
 
+            // Static ring. The pulse/expand animation is
+            // intentionally NOT wired here — GetOrBuildCircleEffectTemplate builds its template with
+            // withPulse:false, so no AbilityPulseAnimator is attached and this is a safe no-op. The
+            // AbilityPulseAnimator class itself is kept intact as the revert lever: flip that one bool
+            // back to true to re-attach it, no other code changes needed.
             var pulse = instance.GetComponentInChildren<AbilityPulseAnimator>();
             pulse?.Begin(safeLifetime, CircleEffectPulseStartScale, CircleEffectPulseEndScale, outlineBaseScale);
 
@@ -1437,10 +1454,15 @@ namespace CapySwarm.Game.Abilities
             if (_circleEffectTemplate != null)
                 return _circleEffectTemplate;
 
+            // withPulse:true makes HerdRoar's ring expand and BubbleGuard's break pop scale.
             _circleEffectTemplate = BuildCircleTemplate("CircleEffectTemplate", withPulse: true);
             return _circleEffectTemplate;
         }
 
+        /// <summary>Both shared circle stubs (<see cref="CreateCircleZoneVisual"/> for MudPuddle/
+        /// PicnicPatch, <see cref="AddCircleEffect"/> for HerdRoar/BubbleGuard break-pop) render as a
+        /// translucent Fill (<see cref="AbilityVisualFactory.SoftCircleSprite"/>) plus a more-visible
+        /// Outline (<see cref="AbilityVisualFactory.RingSprite"/>).</summary>
         private static GameObject BuildCircleTemplate(string name, bool withPulse)
         {
             var root = new GameObject(name);

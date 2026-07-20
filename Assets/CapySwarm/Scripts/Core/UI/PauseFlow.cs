@@ -9,25 +9,19 @@ namespace CapySwarm.UI
         /// <summary>Transition the pause menu to closed (resume gameplay via <c>Time.timeScale = 1</c>).</summary>
         Close,
         /// <summary>Dismiss the topmost nested overlay (the Settings modal) WITHOUT touching the pause
-        /// must dismiss a modal stacked on top of pause before it is ever allowed to resume gameplay,
-        /// matching standard modal-stacking convention (dismiss the topmost overlay first).</summary>
+        /// menu's own open state or <c>Time.timeScale</c> — Escape must dismiss a modal stacked on top
+        /// of pause before it is ever allowed to resume gameplay, matching standard modal-stacking
+        /// convention (dismiss the topmost overlay first).</summary>
         CloseNestedModal
     }
 
     /// <summary>
     /// Pure pause-flow decisions for <see cref="PauseMenu"/>. No Unity dependencies — only bool
-    /// inputs/outputs — mirroring the <c>HerdState</c>/<c>HerdView</c> and
-    /// thin MonoBehaviour shell).
+    /// inputs/outputs — mirroring the <c>HerdState</c>/<c>HerdView</c> split and the joystick module's
+    /// own pure-brain/thin-shell split.
     /// </summary>
     public static class PauseFlow
     {
-        /// <summary>
-        /// Whether the pause menu may transition to open, given its current open state, whether the
-        /// round is over, and whether a battle ability choice overlay is currently open. Pause is
-        /// suppressed over the results screen (round over — results owns the screen), suppressed while
-        /// <c>OnPauseRequested</c> guards identically, see class doc), and is idempotent (already-open
-        /// is not "openable" again).
-        /// </summary>
         public static bool CanOpen(bool isOpen, bool isGameOver, bool isChoosingAbility = false)
             => !isOpen && !isGameOver && !isChoosingAbility;
 

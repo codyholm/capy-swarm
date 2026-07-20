@@ -61,7 +61,7 @@ namespace CapySwarm.Services
                 return CreateDefaultState();
             }
 
-            // F1: the version check and LoadFromDict run INSIDE this try/catch (not after it) so
+            // The version check and LoadFromDict run INSIDE this try/catch (not after it) so
             // any throw while interpreting an already-parsed JObject — not just a JSON syntax
             // error — is treated identically to a corrupted save: back it up, fall back to fresh
             // defaults, never let an exception escape Load().
@@ -109,8 +109,8 @@ namespace CapySwarm.Services
 
                 WriteFileDurable(tmpPath, json);
 
-                // F6: tried collapsing this to the 3-arg File.Move(src, dst, overwrite: true)
-                // overload (.NET Standard 2.1+) — does NOT compile here (CS1501, confirmed via a
+                // Collapsing this to the 3-arg File.Move(src, dst, overwrite: true)
+                // overload (.NET Standard 2.1+) does NOT compile here (CS1501, confirmed via a
                 // real gate run): this project's apiCompatibilityLevel is 6 (.NET Standard 2.0),
                 // which doesn't expose that overload. Kept the explicit two-branch form.
                 if (System.IO.File.Exists(targetPath))
@@ -170,14 +170,18 @@ namespace CapySwarm.Services
                 SoundEnabled = ReadBool(dict, JsonKeySoundEnabled, defaultValue: true),
                 HapticsEnabled = ReadBool(dict, JsonKeyHapticsEnabled, defaultValue: true),
                 JoystickSize = ReadFloat(dict, JsonKeyJoystickSize, defaultValue: 1.0f),
-                JoystickMode = ReadInt(dict, JsonKeyJoystickMode, defaultValue: 1), // 0=Fixed, 1=Dynamic, 2=Following
+                JoystickMode = ReadInt(dict, JsonKeyJoystickMode, defaultValue: 1), // 0=Fixed, 1=Dynamic
                 HighContrastMode = ReadBool(dict, JsonKeyHighContrastMode, defaultValue: false),
                 ReducedMotionMode = ReadBool(dict, JsonKeyReducedMotionMode, defaultValue: false),
                 HasSeenInGameOnboarding = ReadBool(dict, JsonKeyHasSeenInGameOnboarding, defaultValue: false)
             };
 
+            // Invariant normalization, kept on every load regardless of version: joystick
             // snap + best-score sort/clamp/recompute. ReconcileSkins already ran above.
             state.JoystickSize = SaveLogic.SnapJoystickSize(state.JoystickSize);
+            // Any joystickMode outside {0,1} (the retired third mode value, or a corrupted/future
+            // value) normalizes to Dynamic, same invariant treatment as JoystickSize above.
+            state.JoystickMode = SaveLogic.NormalizeJoystickMode(state.JoystickMode);
             SaveLogic.NormalizeBestScores(state);
 
             state.SelectedSkinId = SaveLogic.ReconcileSelectedSkin(state.SelectedSkinId, state.Skins);
@@ -212,7 +216,7 @@ namespace CapySwarm.Services
         }
 
         /// <summary>
-        /// F5: writes <paramref name="contents"/> to <paramref name="path"/> and forces the bytes
+        /// Writes <paramref name="contents"/> to <paramref name="path"/> and forces the bytes
         /// to physical disk (<see cref="System.IO.FileStream.Flush(bool)"/> with
         /// <c>flushToDisk: true</c>) before returning — a durability barrier so the subsequent
         /// atomic rename can't surface an empty/truncated file if the process is killed right after
@@ -306,7 +310,7 @@ namespace CapySwarm.Services
         }
 
         /// <summary>
-        /// F1/F3: reads a `JTokenType.Integer`/`JTokenType.Float` token as a <see cref="double"/>
+        /// Reads a `JTokenType.Integer`/`JTokenType.Float` token as a <see cref="double"/>
         /// (wide enough for any JSON number Newtonsoft can produce — long, ulong, or
         /// System.Numerics.BigInteger for values beyond Int64 range — without narrow-casting to
         /// `int`/`float` first, which is what threw <see cref="OverflowException"/> for
@@ -350,7 +354,7 @@ namespace CapySwarm.Services
             }
         }
 
-        /// <summary>F9: clamps into the representable <see cref="int"/> range instead of overflowing.</summary>
+        /// <summary>Clamps into the representable <see cref="int"/> range instead of overflowing.</summary>
         private static int ClampToInt(double value)
         {
             if (double.IsNaN(value)) return 0;
@@ -359,7 +363,7 @@ namespace CapySwarm.Services
             return (int)value;
         }
 
-        /// <summary>F9: clamps into the representable <see cref="float"/> range instead of overflowing.</summary>
+        /// <summary>Clamps into the representable <see cref="float"/> range instead of overflowing.</summary>
         private static float ClampToFloat(double value)
         {
             if (double.IsNaN(value)) return 0f;
@@ -469,7 +473,7 @@ namespace CapySwarm.Services
         }
 
         /// <summary>
-        /// F4: <see cref="Enum.TryParse{TEnum}(string,out TEnum)"/> alone accepts any numeric
+        /// <see cref="Enum.TryParse{TEnum}(string,out TEnum)"/> alone accepts any numeric
         /// string as a raw underlying-value cast (e.g. `"99"` succeeds as `(ArenaId)99`, a value
         /// with no named member) — silently fabricating a phantom arena instead of dropping the
         /// unrecognized id the way a non-numeric garbage string already does. Gate every

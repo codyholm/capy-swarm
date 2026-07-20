@@ -38,8 +38,8 @@ namespace CapySwarm.UI
 
     /// <summary>
     /// Pure results-flow decisions for <see cref="ResultsOverlay"/>. No Unity dependencies — only the
-    /// restart/show commands — mirroring the <c>VirtualJoystickMath</c> precedent (pure brain, thin
-    /// MonoBehaviour shell).
+    /// restart/show commands — mirroring the joystick module's pure-brain/thin-shell precedent (pure
+    /// brain, thin MonoBehaviour shell).
     /// </summary>
     public static class ResultsFlow
     {
@@ -48,12 +48,16 @@ namespace CapySwarm.UI
 
         /// <summary>
         /// Decide what the results overlay should do when a round ends: show the panel with the final
+        /// score — deliberately minimal (score + show only); the shell separately calls the Format*
+        /// methods below for rank/missions/achievements/top-scores/unlocks.
         /// </summary>
         public static ResultsRoundEndedAction OnRoundEnded(int finalScore)
             => new ResultsRoundEndedAction(finalScore, showPanel: true);
 
+        // ==================== full presentation decisions ====================
 
         /// <summary>
+        /// The rank badge's display text: name + progress-to-next (via
         /// <see cref="RankHelper.GetPointsToNextRank"/>) — e.g. "Silver Capy (300 to Gold Capy)", or
         /// just the name at the terminal tier (Mythic, no next tier to show progress toward). The
         /// badge's COLOR is <see cref="RankInfo.Color"/> itself, applied directly by the shell (no

@@ -44,6 +44,34 @@ namespace CapySwarm.Tests
             return state;
         }
 
+        // ============================ heading contract ============================
+
+        [Test]
+        public void SetDirection_KeepsExactZero_AndNormalizesArbitrarilySmallNonZeroHeading()
+        {
+            var state = NewPlayerHerd(0);
+
+            state.SetDirection(Vector2.zero);
+            Assert.That(state.TargetDirection, Is.EqualTo(Vector2.zero));
+
+            state.SetDirection(new Vector2(0.000001f, -0.000002f));
+            Vector2 expectedHeading = new Vector2(1f, -2f).normalized;
+            Assert.That(Vector2.Distance(state.TargetDirection, expectedHeading), Is.LessThan(1e-5f),
+                "an arbitrarily small non-zero input must retain its gameplay heading.");
+            Assert.That(state.TargetDirection.magnitude, Is.EqualTo(1f).Within(1e-5f),
+                "TargetDirection remains a unit heading rather than storing analog magnitude.");
+
+            state.SetDirection(new Vector2(float.Epsilon, -float.Epsilon));
+            Assert.That(Vector2.Distance(state.TargetDirection, new Vector2(1f, -1f).normalized), Is.LessThan(1e-5f),
+                "the smallest finite non-zero input must retain its gameplay heading.");
+            Assert.That(state.TargetDirection.magnitude, Is.EqualTo(1f).Within(1e-5f));
+
+            state.SetDirection(new Vector2(float.MaxValue, -float.MaxValue * 0.5f));
+            Assert.That(Vector2.Distance(state.TargetDirection, new Vector2(1f, -0.5f).normalized), Is.LessThan(1e-5f),
+                "large finite inputs must normalize without overflowing.");
+            Assert.That(state.TargetDirection.magnitude, Is.EqualTo(1f).Within(1e-5f));
+        }
+
         // ============================ arc-length placement ============================
 
         [Test]

@@ -5,36 +5,15 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using CapySwarm.Game;
 using CapySwarm.Game.Orchestrators;
+using CapySwarm.Rendering;
 using CapySwarm.Types;
 
 namespace CapySwarm.Tests
 {
     /// <summary>
-    /// Closes a verified test gap (adversarial test review finding #7, 2026-07-09): InputOrchestrator —
-    /// frame step 1, the player-input path — had ZERO direct tests, and the deterministic gameplay
-    /// harness (GameplayHarnessTests) drives movement exclusively through
-    /// <c>ctx.DemoModeEnabled</c> / <see cref="DemoAutopilot"/>, which is a SEPARATE branch inside
-    /// <see cref="InputOrchestrator.Tick"/> from the one real touch/joystick input takes
-    /// (<see cref="InputOrchestrator.ExternalActive"/>/<see cref="InputOrchestrator.ExternalDirection"/>)
-    /// — the autopilot returns early and never reaches that branch at all. So the harness's ~50 PlayMode
-    /// tests give this class's real-input code path exactly zero coverage.
-    ///
-    /// These tests exercise the REAL <see cref="InputOrchestrator"/> class directly (not a fake/mock)
-    /// against a REAL <see cref="HerdView"/> under REAL Unity Physics2D stepping (PlayMode,
-    /// WaitForFixedUpdate) — the same "construct things directly, no scene needed" pattern
-    /// CollisionsOrchestratorTests uses for its GameContext, just running under PlayMode instead of
-    /// EditMode because herd MOVEMENT (unlike collision math) is physics-integrated
-    /// (HerdView.FixedUpdate assigns Rigidbody2D.linearVelocity; the position delta only appears after
-    /// real physics steps, not from a single direct method call).
-    ///
-    /// DELIBERATE SCOPE NOTE: this builds its own throwaway InputOrchestrator + HerdView + GameContext
-    /// rather than loading Assets/CapySwarm/Content/Scenes/Game.unity and using GameController's own `_input`/`_joystick`.
-    /// GameController.FixedUpdate unconditionally re-copies the REAL (untouched, unpressed) VirtualJoystick's
-    /// IsActive/Direction into its `_input` EVERY fixed frame (GameController.cs:174-178), which would
-    /// stomp any externally-injected direction back to false/zero before InputOrchestrator.Tick even
-    /// runs — so driving GameController's own instance from a test cannot observe a sustained externally-
-    /// driven movement without also fighting (or faking) the real joystick. Verifying the GameController-
-    /// to-joystick GLUE itself is a separate, narrower concern — see InputOrchestratorWiringTests.
+    /// Exercises <see cref="InputOrchestrator"/> directly against a <see cref="HerdView"/> under PlayMode
+    /// physics stepping. The isolated context prevents scene joystick state from overwriting injected
+    /// external input between fixed frames.
     /// </summary>
     [TestFixture]
     public sealed class InputOrchestratorMovementTests
@@ -92,38 +71,74 @@ namespace CapySwarm.Tests
         }
 
         [UnityTest]
-        public IEnumerator ExternalDirection_BelowHerdDeadzone_ProducesNoHerdMovement()
+        public IEnumerator ExternalDirection_PreservesProcessedAnalogVelocity_AndPublishesAUnitHeading()
         {
-            // sqrMagnitude activation threshold (InputOrchestrator.cs:54) — that threshold is shadowed
-            // by TWO downstream deadzones that are each 100x larger: HerdView.SetDirection's 0.01f
-            // sqrMagnitude deadzone (HerdView.cs:258) and HerdState.SetDirection's own 0.01f (HerdState.cs:161).
-            // Any magnitude small enough to fall below InputOrchestrator's threshold is necessarily also
-            // below both of those, so even if InputOrchestrator's own threshold check were deleted
-            // entirely, the herd still would not move and this test would still pass — a movement-based
-            // assertion cannot distinguish "InputOrchestrator's threshold rejected it" from "it reached
-            // HerdView/HerdState and THEIR deadzone rejected it instead". What this test DOES prove: a
-            // sub-deadzone ExternalDirection produces no observable herd movement, end to end, whichever
-            // layer's deadzone is responsible. A threshold-specific test would need a spy/mock herd that
-            // records whether InputOrchestrator called SetDirection at all (rather than asserting on
-            // physical movement) to isolate InputOrchestrator.cs:54 in particular.
             var ctx = BuildContext(out HerdView herd);
             var input = new InputOrchestrator();
-            Vector2 startPx = herd.LeaderPosition;
+            input.ExternalActive = true;
+            var heroBody = herd.HeroTransform.GetComponent<Rigidbody2D>();
+            Assert.IsNotNull(heroBody);
 
-            const int frames = 30;
-            for (int i = 0; i < frames; i++)
-            {
-                input.ExternalActive = true;
-                // sqrMagnitude = 0.000025 — below InputOrchestrator's 0.0001f AND HerdView's/HerdState's
-                // 0.01f deadzones alike (see note above).
-                input.ExternalDirection = new Vector2(0.005f, 0f);
-                input.Tick(ctx, Time.fixedDeltaTime);
-                yield return new WaitForFixedUpdate();
-            }
+            // Already-native-processed sample deliberately below the removed Capy 0.1 cutoff.
+            const float lowMagnitude = 0.05f;
+            input.ExternalDirection = new Vector2(0f, lowMagnitude);
+            input.Tick(ctx, Time.fixedDeltaTime);
 
-            Vector2 deltaPx = herd.LeaderPosition - startPx;
-            Assert.Less(deltaPx.magnitude, 1f,
-                "a sub-deadzone ExternalDirection must produce no observable herd movement.");
+            float maximumSpeedUnits = herd.EffectiveMoveSpeedPx / ViewScale.PixelsPerUnit;
+            Assert.That(heroBody.linearVelocity.magnitude, Is.EqualTo(maximumSpeedUnits * lowMagnitude).Within(1e-4f),
+                "an external analog command must update Rigidbody velocity in the same command tick.");
+            yield return new WaitForFixedUpdate();
+
+            float lowSpeed = heroBody.linearVelocity.magnitude;
+            Assert.That(lowSpeed, Is.EqualTo(maximumSpeedUnits * lowMagnitude).Within(1e-4f),
+                "an already-processed 0.05 joystick input must retain its proportional Rigidbody speed.");
+            Assert.That(Vector2.Distance(herd.TargetDirection, Vector2.down), Is.LessThan(1e-4f),
+                "view +Y input must publish gameplay -Y heading.");
+            Assert.That(herd.TargetDirection.magnitude, Is.EqualTo(1f).Within(1e-4f),
+                "gameplay state exposes a heading, not the analog throttle.");
+
+            const float highMagnitude = 0.6f;
+            input.ExternalDirection = new Vector2(0f, highMagnitude);
+            input.Tick(ctx, Time.fixedDeltaTime);
+            yield return new WaitForFixedUpdate();
+
+            float highSpeed = heroBody.linearVelocity.magnitude;
+            Assert.That(highSpeed, Is.EqualTo(maximumSpeedUnits * highMagnitude).Within(1e-4f),
+                "a larger processed joystick magnitude must remain proportional to maximum speed.");
+            Assert.That(highSpeed, Is.EqualTo(lowSpeed * (highMagnitude / lowMagnitude)).Within(1e-4f),
+                "two processed analog magnitudes must not collapse to the same full-speed velocity.");
+        }
+
+        [UnityTest]
+        public IEnumerator ActiveExternalZero_StopsMovement_AndDigitalDirectionsRemainMaximumSpeed()
+        {
+            var ctx = BuildContext(out HerdView herd);
+            var input = new InputOrchestrator();
+            var heroBody = herd.HeroTransform.GetComponent<Rigidbody2D>();
+            Assert.IsNotNull(heroBody);
+
+            herd.SetDirection(Vector2.right);
+            yield return new WaitForFixedUpdate();
+            float cardinalSpeed = heroBody.linearVelocity.magnitude;
+
+            herd.SetDirection(new Vector2(1f, 1f));
+            yield return new WaitForFixedUpdate();
+            float diagonalSpeed = heroBody.linearVelocity.magnitude;
+            Assert.That(diagonalSpeed, Is.EqualTo(cardinalSpeed).Within(1e-4f),
+                "the digital movement route must keep diagonal and cardinal inputs at equal maximum speed.");
+
+            input.ExternalActive = true;
+            input.ExternalDirection = Vector2.zero;
+            input.Tick(ctx, Time.fixedDeltaTime);
+            Assert.That(heroBody.linearVelocity, Is.EqualTo(Vector2.zero),
+                "an active centered external command must stop the Rigidbody in the same command tick.");
+            yield return new WaitForFixedUpdate();
+
+            Assert.That(heroBody.linearVelocity, Is.EqualTo(Vector2.zero),
+                "an active centered external input must own movement and stop the herd.");
+            Assert.That(herd.TargetDirection, Is.EqualTo(Vector2.zero),
+                "an active centered external input must publish an exact zero gameplay heading.");
+
         }
 
         [UnityTest]

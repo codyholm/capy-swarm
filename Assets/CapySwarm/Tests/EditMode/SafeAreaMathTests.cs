@@ -7,15 +7,15 @@ namespace CapySwarm.Tests
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
     using TestCase = NUnit.Framework.TestCaseAttribute;
 
-    // "capture base offsets once, then apply insets relative to that base" pattern), split out
-    // specifically so it's EditMode-testable without a live Screen/RectTransform.
+    // SafeAreaMath stays independent of live Screen and RectTransform state so inset conversion can
+    // be verified deterministically in EditMode.
     [TestSuite]
     public class SafeAreaMathTests
     {
         [TestCase]
         public void ComputeInsets_FullBleedSafeArea_IsAllZero()
         {
-            var insets = SafeAreaMath.ComputeInsets(new Rect(0, 0, 1080, 1920), 1080, 1920);
+            var insets = SafeAreaMath.ComputeInsets(new Rect(0, 0, 1080, 1920), 1080, 1920, 1f);
             AssertFloat(insets.Left).IsEqual(0f);
             AssertFloat(insets.Right).IsEqual(0f);
             AssertFloat(insets.Top).IsEqual(0f);
@@ -23,12 +23,12 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
-        public void ComputeInsets_NotchedTopAndHomeIndicatorBottom_ComputesCorrectPerEdgeInsets()
+        public void ComputeInsets_CanvasScaleFactorOne_PreservesPixelInsets()
         {
             // Simulated notched-iPhone-style safe area: 60px cut off the top (notch), 34px off the
             // bottom (home indicator), full width available.
             var safeArea = new Rect(0, 34, 1080, 1920 - 60 - 34);
-            var insets = SafeAreaMath.ComputeInsets(safeArea, 1080, 1920);
+            var insets = SafeAreaMath.ComputeInsets(safeArea, 1080, 1920, 1f);
 
             AssertFloat(insets.Left).IsEqual(0f);
             AssertFloat(insets.Right).IsEqual(0f);
@@ -37,11 +37,35 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void ComputeInsets_CanvasScaleFactorGreaterThanOne_ShrinksInsetsToCanvasUnits()
+        {
+            var safeArea = new Rect(20, 34, 1080 - 20 - 40, 1920 - 34 - 60);
+            var insets = SafeAreaMath.ComputeInsets(safeArea, 1080, 1920, 2f);
+
+            AssertFloat(insets.Left).IsEqual(10f);
+            AssertFloat(insets.Right).IsEqual(20f);
+            AssertFloat(insets.Bottom).IsEqual(17f);
+            AssertFloat(insets.Top).IsEqual(30f);
+        }
+
+        [TestCase]
+        public void ComputeInsets_FractionalCanvasScaleFactor_ExpandsInsetsToCanvasUnits()
+        {
+            var safeArea = new Rect(20, 34, 1080 - 20 - 40, 1920 - 34 - 60);
+            var insets = SafeAreaMath.ComputeInsets(safeArea, 1080, 1920, 0.5f);
+
+            AssertFloat(insets.Left).IsEqual(40f);
+            AssertFloat(insets.Right).IsEqual(80f);
+            AssertFloat(insets.Bottom).IsEqual(68f);
+            AssertFloat(insets.Top).IsEqual(120f);
+        }
+
+        [TestCase]
         public void ComputeInsets_NeverGoesNegative_EvenWithAnOversizedSafeArea()
         {
             // Defensive: a safeArea rect that (incorrectly) exceeds the screen bounds must not produce
             // negative insets that would flip a RectTransform's offsetMin/Max past offsetMax/Min.
-            var insets = SafeAreaMath.ComputeInsets(new Rect(-10, -10, 1200, 2000), 1080, 1920);
+            var insets = SafeAreaMath.ComputeInsets(new Rect(-10, -10, 1200, 2000), 1080, 1920, 1f);
             AssertFloat(insets.Left).IsEqual(0f);
             AssertFloat(insets.Bottom).IsEqual(0f);
             AssertFloat(insets.Right).IsEqual(0f);
@@ -57,10 +81,10 @@ namespace CapySwarm.Tests
 
             var (offsetMin, offsetMax) = SafeAreaMath.ApplyInsets(baseMin, baseMax, insets);
 
-            AssertFloat(offsetMin.x).IsEqual(25f); // 20 (authored) + 5 (inset)
-            AssertFloat(offsetMin.y).IsEqual(44f); // 10 (authored) + 34 (inset)
-            AssertFloat(offsetMax.x).IsEqual(-25f); // -20 (authored) - 5 (inset)
-            AssertFloat(offsetMax.y).IsEqual(-70f); // -10 (authored) - 60 (inset)
+            AssertFloat(offsetMin.x).IsEqual(25f);
+            AssertFloat(offsetMin.y).IsEqual(44f);
+            AssertFloat(offsetMax.x).IsEqual(-25f);
+            AssertFloat(offsetMax.y).IsEqual(-70f);
         }
 
         [TestCase]

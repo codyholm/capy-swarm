@@ -12,8 +12,6 @@ namespace CapySwarm.UI
     public sealed class SettingsModal : MonoBehaviour
     {
         private const int DevAddCoinsAmount = 10000;
-        private const float MinJoystickSize = 0.75f;
-        private const float MaxJoystickSize = 1.25f;
 
         private static readonly Color AccentTextColor = new Color(0f, 0.83f, 0.83f, 1f);
         private static readonly Color DimTextColor = new Color(0.65f, 0.65f, 0.65f, 1f);
@@ -31,6 +29,9 @@ namespace CapySwarm.UI
         [SerializeField] private Toggle _reducedMotionToggle;
         [SerializeField] private GlowPanel _reducedMotionPanel;
         [SerializeField] private TextMeshProUGUI _reducedMotionLabel;
+        [SerializeField] private Toggle _highContrastToggle;
+        [SerializeField] private GlowPanel _highContrastPanel;
+        [SerializeField] private TextMeshProUGUI _highContrastLabel;
 
         [Header("Joystick")]
         [SerializeField] private Slider _joystickSizeSlider;
@@ -57,6 +58,7 @@ namespace CapySwarm.UI
         private string _soundBaseText;
         private string _hapticsBaseText;
         private string _reducedMotionBaseText;
+        private string _highContrastBaseText;
 
         public event Action Closed;
 
@@ -68,26 +70,30 @@ namespace CapySwarm.UI
             _soundBaseText = _soundLabel != null ? _soundLabel.text : "Sound Effects";
             _hapticsBaseText = _hapticsLabel != null ? _hapticsLabel.text : "Haptics";
             _reducedMotionBaseText = _reducedMotionLabel != null ? _reducedMotionLabel.text : "Reduced Motion";
+            _highContrastBaseText = _highContrastLabel != null ? _highContrastLabel.text : "High Contrast";
 
             bool musicOn = state?.MusicEnabled ?? true;
             bool soundOn = state?.SoundEnabled ?? true;
             bool hapticsOn = state?.HapticsEnabled ?? true;
             bool reducedMotionOn = state?.ReducedMotionMode ?? false;
+            bool highContrastOn = state?.HighContrastMode ?? false;
 
             if (_musicToggle != null) _musicToggle.SetIsOnWithoutNotify(musicOn);
             if (_soundToggle != null) _soundToggle.SetIsOnWithoutNotify(soundOn);
             if (_hapticsToggle != null) _hapticsToggle.SetIsOnWithoutNotify(hapticsOn);
             if (_reducedMotionToggle != null) _reducedMotionToggle.SetIsOnWithoutNotify(reducedMotionOn);
+            if (_highContrastToggle != null) _highContrastToggle.SetIsOnWithoutNotify(highContrastOn);
 
             ApplyToggleStyle(_musicPanel, _musicLabel, _musicBaseText, musicOn);
             ApplyToggleStyle(_soundPanel, _soundLabel, _soundBaseText, soundOn);
             ApplyToggleStyle(_hapticsPanel, _hapticsLabel, _hapticsBaseText, hapticsOn);
             ApplyToggleStyle(_reducedMotionPanel, _reducedMotionLabel, _reducedMotionBaseText, reducedMotionOn);
+            ApplyToggleStyle(_highContrastPanel, _highContrastLabel, _highContrastBaseText, highContrastOn);
 
             if (_joystickSizeSlider != null)
             {
-                _joystickSizeSlider.minValue = MinJoystickSize;
-                _joystickSizeSlider.maxValue = MaxJoystickSize;
+                _joystickSizeSlider.minValue = SaveLogic.SmallJoystickSize;
+                _joystickSizeSlider.maxValue = SaveLogic.LargeJoystickSize;
                 float snapped = SaveLogic.SnapJoystickSize(state?.JoystickSize ?? 1f);
                 _joystickSizeSlider.SetValueWithoutNotify(snapped);
                 UpdateJoystickSizeLabel(snapped);
@@ -112,6 +118,7 @@ namespace CapySwarm.UI
             if (_soundToggle != null) _soundToggle.onValueChanged.AddListener(OnSoundToggled);
             if (_hapticsToggle != null) _hapticsToggle.onValueChanged.AddListener(OnHapticsToggled);
             if (_reducedMotionToggle != null) _reducedMotionToggle.onValueChanged.AddListener(OnReducedMotionToggled);
+            if (_highContrastToggle != null) _highContrastToggle.onValueChanged.AddListener(OnHighContrastToggled);
             if (_joystickSizeSlider != null) _joystickSizeSlider.onValueChanged.AddListener(OnJoystickSizeChanged);
             if (_joystickModeDropdown != null) _joystickModeDropdown.onValueChanged.AddListener(OnJoystickModeChanged);
             if (_closeButton != null) _closeButton.onClick.AddListener(OnClosePressed);
@@ -128,6 +135,7 @@ namespace CapySwarm.UI
             if (_soundToggle != null) _soundToggle.onValueChanged.RemoveListener(OnSoundToggled);
             if (_hapticsToggle != null) _hapticsToggle.onValueChanged.RemoveListener(OnHapticsToggled);
             if (_reducedMotionToggle != null) _reducedMotionToggle.onValueChanged.RemoveListener(OnReducedMotionToggled);
+            if (_highContrastToggle != null) _highContrastToggle.onValueChanged.RemoveListener(OnHighContrastToggled);
             if (_joystickSizeSlider != null)
             {
                 _joystickSizeSlider.onValueChanged.RemoveListener(OnJoystickSizeChanged);
@@ -182,6 +190,13 @@ namespace CapySwarm.UI
             ApplyToggleStyle(_reducedMotionPanel, _reducedMotionLabel, _reducedMotionBaseText, enabled);
         }
 
+        private void OnHighContrastToggled(bool enabled)
+        {
+            if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.Toggle);
+            if (GlobalState.Instance != null) GlobalState.Instance.SetHighContrastMode(enabled);
+            ApplyToggleStyle(_highContrastPanel, _highContrastLabel, _highContrastBaseText, enabled);
+        }
+
         private void OnJoystickSizeChanged(float value)
         {
             float size = SaveLogic.SnapJoystickSize(value);
@@ -206,8 +221,8 @@ namespace CapySwarm.UI
 
         private static string JoystickSizeName(float size)
         {
-            if (Mathf.Abs(size - MinJoystickSize) < 0.01f) return "Small";
-            if (Mathf.Abs(size - MaxJoystickSize) < 0.01f) return "Large";
+            if (Mathf.Abs(size - SaveLogic.SmallJoystickSize) < 0.01f) return "Small";
+            if (Mathf.Abs(size - SaveLogic.LargeJoystickSize) < 0.01f) return "Large";
             return "Medium";
         }
 

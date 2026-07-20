@@ -31,9 +31,8 @@ namespace CapySwarm.Editor.Build
     ///     Pickups       — PickupPool (4 pickup prefabs wired)
     ///   Camera          — orthographic Camera + FollowCamera
     ///   Canvas          — Screen-Space Overlay, CanvasScaler 1080×1920 match 0.5
-    ///     HUD           — Joystick, PauseMenu overlay,
-    ///                     HudSafeContent (SafeAreaFitter — TopBar time/herd/lives/score/coins/pause
-    ///                     + GoalChips), Results overlay
+    ///     HUD           — TopBar (time/herd/lives/score/coins/pause), Joystick,
+    ///                     PauseMenu overlay, Results overlay
     ///   EventSystem     — EventSystem + InputSystemUIInputModule (required for uGUI input
     ///                     since the project's activeInputHandler is Input-System-only, mapping 04
     ///                     §4 touch/click routing — the legacy StandaloneInputModule would not work)
@@ -52,7 +51,6 @@ namespace CapySwarm.Editor.Build
         private const string HedgehogSetPath = "Assets/CapySwarm/Content/Art/Characters/Enemies/Hedgehog/HedgehogAnimationSet.asset";
         private const string EnemyAnimationCatalogPath = "Assets/CapySwarm/Content/Prefabs/Herd/EnemyAnimationCatalog.asset";
         private const string ShadowSpritePath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
-        private const string AbilityLineMaterialPath = "Assets/CapySwarm/Content/Art/Materials/AbilityLine.mat";
 
         // Terresquall Virtual Joystick Pack's vendored visual pair -- replaces the old
         // base.png/knob.png custom art.
@@ -167,7 +165,7 @@ namespace CapySwarm.Editor.Build
             cameraGo.transform.position = new Vector3(0f, 0f, -10f);
             var camera = cameraGo.AddComponent<Camera>();
             camera.orthographic = true;
-            camera.orthographicSize = ResponsiveZoomMath.ReferenceOrthographicSize;
+            camera.orthographicSize = 10f;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(0.10f, 0.12f, 0.16f, 1f);
             camera.nearClipPlane = 0.1f;
@@ -223,20 +221,8 @@ namespace CapySwarm.Editor.Build
         {
             TouchJoystick joystick = BuildJoystick(hudParent);
             PauseMenu pauseMenu = BuildPauseMenu(hudParent, controller, font);
-
-            // The top HUD (TopBar stats + GoalChips) lives under a full-stretch SafeAreaFitter
-            // container so its timer/stats/Pause button stay inside Screen.safeArea on notched or
-            // rounded-corner devices instead of being occluded. Created here -- after PauseMenu,
-            // before the overlays -- so it takes TopBar's former child slot: above JoystickLayer
-            // (index 0) and PauseMenu, below every overlay, so the overlays still draw over it.
-            var safeContentGo = new GameObject("HudSafeContent", typeof(RectTransform));
-            safeContentGo.transform.SetParent(hudParent, false);
-            StretchFull((RectTransform)safeContentGo.transform);
-            safeContentGo.AddComponent<SafeAreaFitter>();
-            Transform hudSafeContent = safeContentGo.transform;
-
-            BuildTopBar(hudSafeContent, controller, pauseMenu, font);
-            BuildGoalChips(hudSafeContent, controller, font);
+            BuildTopBar(hudParent, controller, pauseMenu, font);
+            BuildGoalChips(hudParent, controller, font);
             BuildResultsOverlay(hudParent, controller, font);
             AbilityChoiceOverlayController abilityOverlay = BuildAbilityChoiceOverlay(hudParent, controller, font);
             DemoLabPanelController demoLabPanel = BuildDemoLabPanel(hudParent, controller, font);
@@ -397,7 +383,7 @@ namespace CapySwarm.Editor.Build
             dynamicSurfaceGo.transform.SetParent(safeRegionRt, false);
             var dynamicSurfaceRt = (RectTransform)dynamicSurfaceGo.transform;
             dynamicSurfaceRt.anchorMin = new Vector2(0f, 0f);
-            dynamicSurfaceRt.anchorMax = new Vector2(1f, 1f / 3f);
+            dynamicSurfaceRt.anchorMax = new Vector2(1f, JoystickGeometry.DynamicRegionTopFraction);
             dynamicSurfaceRt.offsetMin = Vector2.zero;
             dynamicSurfaceRt.offsetMax = Vector2.zero;
             var dynamicSurfaceImage = dynamicSurfaceGo.AddComponent<Image>();
@@ -408,7 +394,7 @@ namespace CapySwarm.Editor.Build
             var fixedRootGo = new GameObject("FixedRoot", typeof(RectTransform));
             fixedRootGo.transform.SetParent(safeRegionRt, false);
             var fixedRootRt = (RectTransform)fixedRootGo.transform;
-            fixedRootRt.anchorMin = fixedRootRt.anchorMax = new Vector2(0.5f, 0.2f);
+            fixedRootRt.anchorMin = fixedRootRt.anchorMax = new Vector2(JoystickGeometry.FixedAnchorX, JoystickGeometry.FixedAnchorY);
             fixedRootRt.pivot = new Vector2(0.5f, 0.5f);
             fixedRootRt.sizeDelta = Vector2.zero;
             fixedRootRt.anchoredPosition = Vector2.zero;
@@ -424,14 +410,16 @@ namespace CapySwarm.Editor.Build
             // (BuildJoystick runs from BuildHud, which BuildScene calls post-NewScene) — see
             // BuildScene's staleness note.
             var fixedBaseRt = CreateJoystickVisual(fixedRootRt, "FixedBase",
-                LoadRequired<Sprite>(JoystickBaseSpritePath), 128f);
+                LoadRequired<Sprite>(JoystickBaseSpritePath), JoystickGeometry.BaseDiameterPx);
 
             var fixedSurfaceGo = new GameObject("FixedSurface", typeof(RectTransform));
             fixedSurfaceGo.transform.SetParent(fixedRootRt, false);
             var fixedSurfaceRt = (RectTransform)fixedSurfaceGo.transform;
             fixedSurfaceRt.anchorMin = fixedSurfaceRt.anchorMax = new Vector2(0.5f, 0.5f);
             fixedSurfaceRt.pivot = new Vector2(0.5f, 0.5f);
-            fixedSurfaceRt.sizeDelta = new Vector2(128f, 128f);
+            // Matches the base diameter by design: CircularHitFilter inscribes the acquisition circle
+            // in this rect, so the Fixed hit area tracks the visible base rather than a separate size.
+            fixedSurfaceRt.sizeDelta = new Vector2(JoystickGeometry.BaseDiameterPx, JoystickGeometry.BaseDiameterPx);
             fixedSurfaceRt.anchoredPosition = Vector2.zero;
             var fixedSurfaceImage = fixedSurfaceGo.AddComponent<Image>();
             fixedSurfaceImage.color = new Color(0f, 0f, 0f, 0f);
@@ -448,11 +436,12 @@ namespace CapySwarm.Editor.Build
             var fixedStick = fixedStickGo.AddComponent<OnScreenStick>();
             fixedStick.behaviour = OnScreenStick.Behaviour.RelativePositionWithStaticOrigin;
             fixedStick.controlPath = "<Gamepad>/leftStick";
-            // TouchJoystick.ApplyModeAndSize always overrides this at runtime, but the authored
-            // value should match rather than carry the misleading OnScreenStick class default (50).
-            fixedStick.movementRange = 100f;
+            // TouchJoystick.ApplyModeAndSize overrides this at runtime; authoring the same shared value
+            // (not the misleading OnScreenStick class default of 50) keeps the baked scene and the
+            // runtime range from diverging, now that both read one owner.
+            fixedStick.movementRange = JoystickGeometry.MovementRangePx;
             var fixedKnobRt = CreateJoystickVisual(fixedStickRt, "Knob",
-                LoadRequired<Sprite>(JoystickKnobSpritePath), 64f);
+                LoadRequired<Sprite>(JoystickKnobSpritePath), JoystickGeometry.KnobDiameterPx);
 
             // --- DynamicVisualRoot: full-canvas-stretch, center pivot; nudge offset applied here ---
             var dynamicVisualRootGo = new GameObject("DynamicVisualRoot", typeof(RectTransform));
@@ -466,7 +455,7 @@ namespace CapySwarm.Editor.Build
             dynamicCanvasGroup.blocksRaycasts = false; // art only -- DynamicSurface (sibling) owns raycasting.
 
             var dynamicBaseRt = CreateJoystickVisual(dynamicVisualRootRt, "DynamicBase",
-                LoadRequired<Sprite>(JoystickBaseSpritePath), 128f);
+                LoadRequired<Sprite>(JoystickBaseSpritePath), JoystickGeometry.BaseDiameterPx);
 
             var dynamicStickGo = new GameObject("DynamicStick", typeof(RectTransform));
             dynamicStickGo.transform.SetParent(dynamicVisualRootRt, false);
@@ -478,11 +467,12 @@ namespace CapySwarm.Editor.Build
             var dynamicStick = dynamicStickGo.AddComponent<OnScreenStick>();
             dynamicStick.behaviour = OnScreenStick.Behaviour.ExactPositionWithDynamicOrigin;
             dynamicStick.controlPath = "<Gamepad>/leftStick";
-            // TouchJoystick.ApplyModeAndSize always overrides this at runtime, but the authored
-            // value should match rather than carry the misleading OnScreenStick class default (50).
-            dynamicStick.movementRange = 100f;
+            // TouchJoystick.ApplyModeAndSize overrides this at runtime; authoring the same shared value
+            // (not the misleading OnScreenStick class default of 50) keeps the baked scene and the
+            // runtime range from diverging, now that both read one owner.
+            dynamicStick.movementRange = JoystickGeometry.MovementRangePx;
             var dynamicKnobRt = CreateJoystickVisual(dynamicStickRt, "Knob",
-                LoadRequired<Sprite>(JoystickKnobSpritePath), 64f);
+                LoadRequired<Sprite>(JoystickKnobSpritePath), JoystickGeometry.KnobDiameterPx);
 
             // --- Cross-wire the two activation surfaces to their sticks + the facade ---
             var touchJoystick = layerGo.AddComponent<TouchJoystick>();
@@ -977,7 +967,6 @@ namespace CapySwarm.Editor.Build
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
-            go.AddComponent<AnimatedButton>(); // plain Image/Button, no GlowPanel — _glowPanel stays null, scale + haptics only.
 
             var text = CreateText(go.transform, "Label", label, width, height, 24, font, TextAlignmentOptions.Center);
             StretchFull((RectTransform)text.transform);
@@ -1046,8 +1035,6 @@ namespace CapySwarm.Editor.Build
             // opens over it (see GameController.OpenAbilityOverlay / PauseMenu.HideForOverlay).
             so.FindProperty("_pauseMenu").objectReferenceValue = pauseMenu;
             so.FindProperty("_abilityOverlay").objectReferenceValue = abilityOverlay;
-            so.FindProperty("_abilityLineMaterial").objectReferenceValue =
-                LoadRequired<Material>(AbilityLineMaterialPath);
             so.FindProperty("_demoLabPanel").objectReferenceValue = demoLabPanel;
             so.FindProperty("_onboardingOverlay").objectReferenceValue = onboardingOverlay;
             // ArenaFillBackground asset refs, loaded fresh here (same staleness-avoidance rule as

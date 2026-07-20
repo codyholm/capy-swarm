@@ -43,14 +43,15 @@ namespace CapySwarm.Tests
                 Coins = 1234,
                 BestScore = 777,
                 // "banana" must actually be unlocked for this to be a valid state to round-trip -
-                // resets SelectedSkinId to "default" on load if it points at a locked skin.
+                // SaveLogic.ReconcileSelectedSkin resets SelectedSkinId to "default" on load if it
+                // points at a locked skin.
                 SelectedSkinId = "banana",
                 Skins = SaveLogic.ReconcileSkins(new List<string> { "banana" }),
                 MusicEnabled = false,
                 SoundEnabled = false,
                 HapticsEnabled = false,
                 JoystickSize = 1.25f,
-                JoystickMode = 2,
+                JoystickMode = 0,
                 HighContrastMode = true,
                 ReducedMotionMode = true,
                 HasSeenInGameOnboarding = true
@@ -66,7 +67,7 @@ namespace CapySwarm.Tests
             AssertBool(loaded.SoundEnabled).IsFalse();
             AssertBool(loaded.HapticsEnabled).IsFalse();
             AssertFloat(loaded.JoystickSize).IsEqual(1.25f);
-            AssertInt(loaded.JoystickMode).IsEqual(2);
+            AssertInt(loaded.JoystickMode).IsEqual(0);
             AssertBool(loaded.HighContrastMode).IsTrue();
             AssertBool(loaded.ReducedMotionMode).IsTrue();
             AssertBool(loaded.HasSeenInGameOnboarding).IsTrue();
@@ -324,6 +325,38 @@ namespace CapySwarm.Tests
             AssertFloat(loaded.JoystickSize).IsEqual(1.0f);
         }
 
+        // ==================== Joystick mode normalization on load ====================
+
+        [TestCase]
+        public void Load_JoystickModeRetiredThirdModeValue_NormalizesToDynamic()
+        {
+            File.WriteAllText(SavePathProvider.SaveFilePath, "{ \"joystickMode\": 2 }");
+
+            var loaded = SaveService.Load();
+
+            AssertInt(loaded.JoystickMode).IsEqual(1);
+        }
+
+        [TestCase]
+        public void Load_JoystickModeOutOfRange_NormalizesToDynamic()
+        {
+            File.WriteAllText(SavePathProvider.SaveFilePath, "{ \"joystickMode\": 99 }");
+
+            var loaded = SaveService.Load();
+
+            AssertInt(loaded.JoystickMode).IsEqual(1);
+        }
+
+        [TestCase]
+        public void Load_JoystickModeFixed_PassesThroughUnchanged()
+        {
+            File.WriteAllText(SavePathProvider.SaveFilePath, "{ \"joystickMode\": 0 }");
+
+            var loaded = SaveService.Load();
+
+            AssertInt(loaded.JoystickMode).IsEqual(0);
+        }
+
         // ==================== Skins reconciliation on load ====================
 
         [TestCase]
@@ -362,6 +395,7 @@ namespace CapySwarm.Tests
             AssertBool(nonDefault.All(s => !s.Unlocked)).IsTrue();
         }
 
+        // A save file whose selectedSkinId points at a
         // skin that ends up locked (here: "banana" is a real skin but wasn't in unlockedSkinIds,
         // so ReconcileSkins leaves it locked) must fall back to "default" on load rather than
         // silently select an unowned/locked skin.
@@ -414,8 +448,9 @@ namespace CapySwarm.Tests
             AssertBool(File.Exists(SavePathProvider.TempFilePath)).IsFalse();
         }
 
+        // ==================== overflow-safe numeric reading regression tests ====================
         //
-        // F1 blocker: JTokenType.Integer spans long/BigInteger, but every reader used to narrow-
+        // JTokenType.Integer spans long/BigInteger, but every reader used to narrow-
         // cast straight to int/float, so an out-of-Int32-range JSON integer threw an
         // OverflowException that escaped Load() entirely — including for `saveVersion` itself,
         // BEFORE the future-version guard it exists to protect got a chance to run. Fixed by
@@ -489,7 +524,7 @@ namespace CapySwarm.Tests
             AssertBool(File.Exists(SavePathProvider.BackupFilePath)).IsFalse();
         }
 
-        // F4: Enum.TryParse<ArenaId> alone accepts numeric strings as a raw underlying-value cast
+        // Enum.TryParse<ArenaId> alone accepts numeric strings as a raw underlying-value cast
         // (e.g. "99" -> (ArenaId)99, a value with no named member) instead of failing the way a
         // non-numeric garbage string already does. Every arena-id parse site now additionally
         // requires Enum.IsDefined.
@@ -518,6 +553,7 @@ namespace CapySwarm.Tests
             AssertInt(loaded.ArenaHighScores[ArenaId.Mall]).IsEqual(300);
         }
 
+        // Save() must never throw - it sits on gameplay paths.
 
         [TestCase]
         public void Save_NeverThrows_WhenDirectoryCreationFails()
@@ -546,7 +582,7 @@ namespace CapySwarm.Tests
             }
         }
 
-        // F8: TryParse calls use CultureInfo.InvariantCulture so a device set to a comma-decimal
+        // TryParse calls use CultureInfo.InvariantCulture so a device set to a comma-decimal
         // locale still parses save-file numbers correctly.
 
         [TestCase]

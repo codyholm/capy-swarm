@@ -12,15 +12,6 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
     using CapySwarm.UI;
 
-    /// <summary>
-    /// <c>Scripts/Autoload/GlobalState.cs</c> (AddCoins/SpendCoins :52-66, UpdateBestScore :70-80,
-    /// ApplyRoundResults :82-130, ArenaHighScore :134-162, skins :180-198, settings :204-269) per
-    /// ArenaUnlocked-per-newly-unlocked-arena, CoinsChanged/BestScoreChanged fire only on change).
-    ///
-    /// All IO goes through <see cref="SavePathProvider"/> redirected to a per-test temp directory.
-    /// Each test builds its own GlobalState GameObject (Awake runs synchronously in EditMode) and
-    /// destroys it in TearDown so GlobalState.Instance never leaks between tests.
-    /// </summary>
     [TestFixture]
     public class GlobalStateTests
     {
@@ -140,6 +131,7 @@ namespace CapySwarm.Tests
             Assert.IsFalse(fired);
         }
 
+        // SpendCoins(-n) must not grant coins.
         [Test]
         public void SpendCoins_NegativeAmount_ReturnsFalse_DoesNotGrantCoins_NoEvent()
         {
@@ -311,6 +303,7 @@ namespace CapySwarm.Tests
         [Test]
         public void PurchaseSkin_AlreadyUnlocked_ReturnsFalse()
         {
+            // Fund with plenty of headroom (500, banana costs 200) so the second
             // purchase attempt has more than enough coins - the ONLY thing that can reject it is the
             // already-Unlocked guard. Previously funding with exactly 200 left 0 coins after the
             // first purchase, so a broken/deleted Unlocked check would have been masked by the
@@ -450,36 +443,39 @@ namespace CapySwarm.Tests
 
         // ==================== Joystick ====================
 
+        // SetJoystickSize snaps via SaveLogic.SnapJoystickSize (replacing the old 0.5-1.5
+        // continuous clamp) so only the three buckets (0.75/1.0/1.25) ever persist.
+
         [Test]
-        public void SetJoystickSize_ClampsBelowMin()
+        public void SetJoystickSize_BelowSmallBoundary_SnapsToSmall()
         {
             var gs = CreateGlobalState();
 
             gs.SetJoystickSize(0.1f);
 
-            Assert.AreEqual(0.5f, gs.State.JoystickSize);
+            Assert.AreEqual(0.75f, gs.State.JoystickSize);
         }
 
         [Test]
-        public void SetJoystickSize_ClampsAboveMax()
+        public void SetJoystickSize_AboveLargeBoundary_SnapsToLarge()
         {
             var gs = CreateGlobalState();
 
             gs.SetJoystickSize(5.0f);
 
-            Assert.AreEqual(1.5f, gs.State.JoystickSize);
+            Assert.AreEqual(1.25f, gs.State.JoystickSize);
         }
 
         [Test]
-        public void SetJoystickSize_WithinRange_SetsExactValueAndFiresSettingsChanged()
+        public void SetJoystickSize_MidRangeValue_SnapsToNearestBucket_AndFiresSettingsChanged()
         {
             var gs = CreateGlobalState();
             bool fired = false;
             gs.SettingsChanged += () => fired = true;
 
-            gs.SetJoystickSize(1.1f);
+            gs.SetJoystickSize(1.1f); // SaveLogic.SnapJoystickSize buckets 1.1 -> Medium.
 
-            Assert.AreEqual(1.1f, gs.State.JoystickSize, 0.0001f);
+            Assert.AreEqual(1.0f, gs.State.JoystickSize, 0.0001f);
             Assert.IsTrue(fired);
         }
 
@@ -488,10 +484,21 @@ namespace CapySwarm.Tests
         {
             var gs = CreateGlobalState();
 
-            gs.SetJoystickMode(VirtualJoystickMode.Following);
+            gs.SetJoystickMode(VirtualJoystickMode.Fixed);
 
-            Assert.AreEqual((int)VirtualJoystickMode.Following, gs.State.JoystickMode);
-            Assert.AreEqual((int)VirtualJoystickMode.Following, SaveService.Load().JoystickMode);
+            Assert.AreEqual((int)VirtualJoystickMode.Fixed, gs.State.JoystickMode);
+            Assert.AreEqual((int)VirtualJoystickMode.Fixed, SaveService.Load().JoystickMode);
+        }
+
+        [Test]
+        public void SetJoystickMode_OutOfRangeValue_NormalizesToDynamicBeforePersisting()
+        {
+            var gs = CreateGlobalState();
+
+            gs.SetJoystickMode((VirtualJoystickMode)99);
+
+            Assert.AreEqual(1, gs.State.JoystickMode);
+            Assert.AreEqual(1, SaveService.Load().JoystickMode);
         }
 
         // ==================== ApplyRoundResults ====================
@@ -655,6 +662,7 @@ namespace CapySwarm.Tests
             Assert.Contains(250, reloaded.EndlessBestScores[ArenaId.Mall]);
         }
 
+        // A zero/negative final score is a legitimate round (e.g. a
         // player who collected coins but never scored) - ProgressionHelper.RecordScore rejects
         // scores <= 0 (no table entry), but coins must still be awarded unconditionally.
         [Test]
@@ -685,6 +693,8 @@ namespace CapySwarm.Tests
             Assert.IsFalse(gs.State.EndlessBestScores.ContainsKey(ArenaId.Mall));
         }
 
+        // Arena unlocks are derived from best scores via
+        // ProgressionHelper - ApplyRoundResults never touches the
         // legacy explicit UnlockedArenaIds list (that's UnlockArena's job, a separate producer -
         // see ArenaUnlocked's doc comment).
         [Test]
@@ -698,6 +708,7 @@ namespace CapySwarm.Tests
             CollectionAssert.AreEqual(before, gs.State.UnlockedArenaIds);
         }
 
+        // ==================== Duplicate instance ====================
 
         [Test]
         public void DuplicateInstance_StateDelegatesToRealInstance_NoDataWipe()

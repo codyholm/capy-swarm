@@ -4,8 +4,9 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
 
     /// <summary>
-    /// <see cref="ResultsFlowTests"/>/<see cref="VirtualJoystickMathTests"/> precedent: no
-    /// Canvas/Button/GameController needed to verify the show/skip decision.
+    /// Pure gate-decision tests for <see cref="OnboardingFlow"/>, mirroring the
+    /// <see cref="ResultsFlowTests"/> precedent (and every other pure-brain UI decision seam in this
+    /// codebase): no Canvas/Button/GameController needed to verify the show/skip decision.
     /// </summary>
     [TestFixture]
     public sealed class OnboardingFlowTests
@@ -40,6 +41,7 @@ namespace CapySwarm.Tests
             Assert.IsFalse(OnboardingFlow.ShouldShow(demoModeEnabled: true, demoHideUi: true, hasSeenOnboarding: true));
         }
 
+        // ==================== ShouldAutoDismiss ====================
 
         [Test]
         public void ShouldAutoDismiss_BeforeDuration_ReturnsFalse()

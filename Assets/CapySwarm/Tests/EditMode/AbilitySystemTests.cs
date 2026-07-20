@@ -19,6 +19,15 @@ namespace CapySwarm.Tests
     public class AbilitySystemTests
     {
         [TestCase]
+        public void Constructor_ThrowsForMissingEffectContext()
+        {
+            var exception = NUnit.Framework.Assert.Throws<ArgumentNullException>(
+                () => new AbilitySystem(null));
+
+            AssertThat(exception.ParamName).IsEqual("context");
+        }
+
+        [TestCase]
         public void ResetFromState_CreatesRuntimeStateForEquippedAbility()
         {
             var state = new RoundState { Mode = GameMode.Endless };
@@ -134,6 +143,7 @@ namespace CapySwarm.Tests
 
             AssertThat(system.TryConsumeBubbleGuardCharge()).IsFalse();
             AssertInt(counters.ShieldVisualRefreshes).IsEqual(2);
+            // The invulnerability grant is gated the same as the break pop itself (Tier >= 5) --
             // stage 0/1 charge depletion (tier 2 here) must never reach it.
             AssertInt(counters.TimedShieldsGranted).IsEqual(0);
         }
@@ -531,7 +541,8 @@ namespace CapySwarm.Tests
             for (int i = 0; i < 5; i++)
                 AbilityChoiceSystem.Apply(state, AbilityId.ThunderLash);
 
-            // (20 degrees, placeholder) off the first cast's direction instead of repeating it dead-on
+            // The tier-5 second lash forks by ThunderLashTwinTempestForkDegrees (20 degrees) off the
+            // first cast's direction instead of repeating it dead-on. Bot 0 sits on
             // the FIRST lash's line (player direction "right"); bot 1 sits exactly on the SECOND
             // lash's forked line -- each lash can only ever reach its own bot, proving the fork
             // geometrically rather than by coupling to the private constant's exact value.
@@ -852,7 +863,7 @@ namespace CapySwarm.Tests
                 {
                     counters.EffectsAdded++;
                     counters.LastEffectNode = effectNode;
-                    // stubbed behind CreateVisualEffectNodes=false), so there is nothing to destroy.
+                    // Headless visual creation passes null, so there is nothing to destroy.
                 },
                 spawnPopup: (_, _, _) => counters.PopupsSpawned++,
                 applyPlayerFoodTick: (_, source) =>

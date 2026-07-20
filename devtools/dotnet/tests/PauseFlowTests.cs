@@ -113,6 +113,7 @@ namespace CapySwarm.Tests
                 PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true, isChoosingAbility: false));
         }
 
+        // ==================== DecideEscapeToggle: nested-modal dismissal ====================
 
         [Test]
         public void DecideEscapeToggle_Escape_And_NestedModalOpen_ReturnsCloseNestedModal_NotClose()

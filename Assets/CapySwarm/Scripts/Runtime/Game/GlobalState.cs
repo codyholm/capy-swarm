@@ -20,12 +20,11 @@ namespace CapySwarm.Game
         // ==================== dev flags (IDevFlags; runtime only, never persisted) ====================
         public bool ShowSpriteShowcase { get; set; }
 
-        // ==================== persistent state (real IO; the earlier in-memory-only stub is gone) ====================
+        // ==================== persistent state (real IO; the in-memory stub is gone) ====================
         //
         // EnsureInitialized() gate mirrors HerdView's lazy-init convention
-        // (Assets/CapySwarm/Scripts/Runtime/Game/HerdView.cs:149-153). Root cause: Awake() DOES fire for a freshly
-        // `AddComponent`'d MonoBehaviour in EditMode tests — a diagnostic Debug.LogError proved
-        // that. What actually
+        // (Assets/CapySwarm/Scripts/Runtime/Game/HerdView.cs:149-153). Root cause: Awake() DOES fire for a freshly `AddComponent`'d
+        // MonoBehaviour in EditMode tests — a diagnostic Debug.LogError proved that. What actually
         // happened: Awake() called DontDestroyOnLoad(gameObject) unconditionally, which throws
         // InvalidOperationException ("...cannot be part of an editor script") for a script-built
         // GameObject outside Play Mode. That exception aborted the REST of Awake() silently (no
@@ -98,7 +97,7 @@ namespace CapySwarm.Game
 
             if (Instance != null && Instance != this)
             {
-                // Destroy() (deferred, Play Mode only) throws InvalidOperationException in Edit
+                // F4: Destroy() (deferred, Play Mode only) throws InvalidOperationException in Edit
                 // Mode the same way DontDestroyOnLoad does below — use DestroyImmediate there.
                 if (Application.isPlaying)
                     Destroy(gameObject);
@@ -115,8 +114,8 @@ namespace CapySwarm.Game
             // why BootstrapSceneTests' EditorSceneManager.OpenScene-driven Awake never hit this).
             // EditMode tests that build a GlobalState via plain
             // `new GameObject().AddComponent<GlobalState>()` are NOT in Play Mode and are NOT a
-            // scene load, so this throws every time without the guard — confirmed empirically
-            // before this fix.
+            // scene load, so this throws every time without the guard - confirmed via a real gate
+            // run (see plan Surprises for the full diagnostic trail) before this fix.
             if (Application.isPlaying)
                 DontDestroyOnLoad(gameObject);
 
@@ -124,8 +123,8 @@ namespace CapySwarm.Game
 
             // AudioManager already exists; ReducedMotionMode/JoystickSize/JoystickMode are read
             // directly from State by their Unity consumers (SettingsModal wires all three; the
-            // Results count-up and AmbientParticlesUI read State.ReducedMotionMode directly)
-            // rather than needing a mirrored static class.
+            // Results count-up reads State.ReducedMotionMode directly) rather than needing a
+            // mirrored static class.
             if (AudioManager.Instance != null) AudioManager.Instance.SetMusicEnabled(_state.MusicEnabled);
             if (AudioManager.Instance != null) AudioManager.Instance.SetSoundsEnabled(_state.SoundEnabled);
         }
@@ -316,6 +315,13 @@ namespace CapySwarm.Game
         public void SetHapticsEnabled(bool enabled)
         {
             State.HapticsEnabled = enabled;
+            SaveService.Save(State);
+            SettingsChanged?.Invoke();
+        }
+
+        public void SetHighContrastMode(bool enabled)
+        {
+            State.HighContrastMode = enabled;
             SaveService.Save(State);
             SettingsChanged?.Invoke();
         }

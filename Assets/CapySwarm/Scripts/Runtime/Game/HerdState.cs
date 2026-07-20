@@ -77,6 +77,7 @@ namespace CapySwarm.Game
         public EnemyType? EnemyType => _enemyType;
 
         public Vector2 LeaderPosition => _leaderPosition;
+        /// <summary>Gameplay-space heading: always exact zero or unit length, never an analog throttle.</summary>
         public Vector2 TargetDirection => _targetDirection;
 
         public int FollowerCount => _followerCount;
@@ -115,10 +116,23 @@ namespace CapySwarm.Game
 
         // ==================== PUBLIC API (mirrors HerdController) ====================
 
-        /// <summary>Set movement direction (player input / bot AI). Normalized; zero when released.</summary>
+        /// <summary>
+        /// Set the gameplay-space heading for player, keyboard, deterministic <c>--demo</c>, or bot
+        /// callers. Exact zero remains zero; every finite exact-nonzero value becomes a unit heading.
+        /// </summary>
         public void SetDirection(Vector2 direction)
         {
-            _targetDirection = direction.sqrMagnitude > 0.01f ? direction.normalized : Vector2.zero;
+            if (direction.x == 0f && direction.y == 0f)
+            {
+                _targetDirection = Vector2.zero;
+                return;
+            }
+
+            // Scale into [-1, 1] before squaring so finite nonzero inputs normalize without
+            // underflow near float.Epsilon or overflow near float.MaxValue.
+            float maxComponent = Mathf.Max(Mathf.Abs(direction.x), Mathf.Abs(direction.y));
+            Vector2 scaled = direction / maxComponent;
+            _targetDirection = scaled / Mathf.Sqrt(scaled.sqrMagnitude);
         }
 
         /// <summary>Teleport the leader and re-seed the whole trail to <paramref name="positionPx"/>.</summary>

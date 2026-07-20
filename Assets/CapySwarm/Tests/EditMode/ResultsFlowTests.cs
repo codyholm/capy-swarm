@@ -6,9 +6,11 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
 
     /// <summary>
-    /// <see cref="ResultsOverlay"/>. Mirrors the <see cref="VirtualJoystickMathTests"/> precedent: no
-    /// Canvas/Button/GameController is needed to verify the Play Again → restart + hide and the
+    /// Pure decision-logic tests for <see cref="ResultsFlow"/>, the engine-free seam behind
+    /// <see cref="ResultsOverlay"/>. Mirrors every other pure-brain UI decision seam's test precedent
+    /// in this codebase: no Canvas/Button/GameController is needed to verify the Play Again → restart + hide and the
     /// round-ended → show + score decisions (mapping 04 §3 "Results/Play Again"). The actual
+    /// button→<c>GameController.RestartRound()</c> glue is exercised by the PlayMode smoke; the
     /// decision it delegates to is locked here.
     /// </summary>
     [TestFixture]
@@ -61,9 +63,10 @@ namespace CapySwarm.Tests
             Assert.AreEqual(-50, action.Score);
         }
 
+        // ==================== FormatRankBadge (name + progress-to-next) ====================
         //
-        // Boundary scores per the plan's Validation and Acceptance section: "Results shows correct
-        // rank tier for boundary scores (199→Bronze, 200→Silver, 900→Diamond, 2000→Mythic)".
+        // Boundary scores: rank tier must be correct at each tier boundary
+        // (199→Bronze, 200→Silver, 900→Diamond, 2000→Mythic).
 
         [Test]
         public void FormatRankBadge_NullRank_ReturnsNull()
@@ -103,6 +106,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual("Mythic Capy", ResultsFlow.FormatRankBadge(rank, bestScore: 2000));
         }
 
+        // ==================== GetBadgeCallout (precedence) ====================
 
         [Test]
         public void GetBadgeCallout_NullSummary_ReturnsNull()
@@ -138,6 +142,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual("NEW BEST!", ResultsFlow.GetBadgeCallout(summary));
         }
 
+        // ==================== FormatTopScores ====================
 
         [Test]
         public void FormatTopScores_NullSummary_ReturnsNull()
@@ -174,6 +179,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual("Top Scores (Battle): 500", ResultsFlow.FormatTopScores(summary));
         }
 
+        // ==================== FormatUnlocks ====================
 
         [Test]
         public void FormatUnlocks_NullSummary_ReturnsNull()
@@ -208,6 +214,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual("Unlocked (Battle): Ohio Streets, Pool Party Panic", ResultsFlow.FormatUnlocks(summary));
         }
 
+        // ==================== FormatMissionLines / FormatAchievementLines ====================
 
         [Test]
         public void FormatMissionLines_NoCompletedMissions_ShowsPlaceholder()
@@ -241,6 +248,7 @@ namespace CapySwarm.Tests
             CollectionAssert.Contains(lines, "Full Recovery");
         }
 
+        // ==================== GetDisplayedScore (count-up) ====================
 
         [Test]
         public void GetDisplayedScore_ReducedMotion_ReturnsFinalScoreImmediately()

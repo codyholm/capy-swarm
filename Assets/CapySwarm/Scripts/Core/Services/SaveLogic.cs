@@ -7,14 +7,36 @@ namespace CapySwarm.Services
 {
     public static class SaveLogic
     {
+        /// <summary>Small joystick size bucket, and the size slider's lower bound.</summary>
+        public const float SmallJoystickSize = 0.75f;
+
+        /// <summary>Medium joystick size bucket, the snap fall-through.</summary>
+        public const float MediumJoystickSize = 1f;
+
+        /// <summary>Large joystick size bucket, and the size slider's upper bound.</summary>
+        public const float LargeJoystickSize = 1.25f;
+
         /// <summary>
-        /// Snap joystick size to discrete values: Small (0.75), Medium (1.0), Large (1.25)
+        /// Snap joystick size to the discrete buckets Small (0.75), Medium (1.0), Large (1.25). The
+        /// thresholds are the midpoints between adjacent buckets, derived from the bucket constants so
+        /// they cannot drift if a bucket value is ever tuned. The bucket values are exact in float, so
+        /// each midpoint is exactly the former literal (0.875, 1.125).
         /// </summary>
         public static float SnapJoystickSize(float size)
         {
-            if (size <= 0.875f) return 0.75f;   // Small
-            if (size >= 1.125f) return 1.25f;   // Large
-            return 1.0f;                        // Medium
+            if (size <= (SmallJoystickSize + MediumJoystickSize) / 2f) return SmallJoystickSize;   // Small
+            if (size >= (MediumJoystickSize + LargeJoystickSize) / 2f) return LargeJoystickSize;   // Large
+            return MediumJoystickSize;                                                             // Medium
+        }
+
+        /// <summary>
+        /// Normalizes a persisted joystick-mode int to the current {0=Fixed, 1=Dynamic} contract.
+        /// Any value outside that set normalizes to Dynamic (1), keeping load behavior predictable
+        /// for malformed or future data.
+        /// </summary>
+        public static int NormalizeJoystickMode(int mode)
+        {
+            return mode == 0 || mode == 1 ? mode : 1;
         }
 
         /// <summary>
@@ -86,11 +108,6 @@ namespace CapySwarm.Services
             return skins;
         }
 
-        /// <summary>
-        /// Pure state mutation for a skin purchase (no file IO — the caller, <c>GlobalState</c> in
-        /// (<c>Scripts/Services/SaveService.cs:281-293</c>): fails silently (returns false, no
-        /// mutation) for an unknown id, an already-unlocked skin, or insufficient coins.
-        /// </summary>
         public static bool TryPurchaseSkin(GamePersistentState state, string skinId)
         {
             if (state?.Skins == null) return false;

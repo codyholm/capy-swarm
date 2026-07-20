@@ -100,9 +100,10 @@ namespace CapySwarm.Game.Orchestrators
             RoundEnded?.Invoke(state, summary);
         }
 
-        /// <summary>Zero the player + bot movement directions so herds stop drifting once the round
-        /// GameController.FixedUpdate (which early-returns on game over); zeroing the view direction
-        /// + the brain's TargetDirection makes the next Rigidbody velocity zero.</summary>
+        /// <summary>
+        /// Zero player and bot movement directions to prevent drift beneath the results state.
+        /// This is intentional end-of-round behavior.
+        /// </summary>
         public void StopAllHerdMovement(GameContext ctx)
         {
             if (ctx == null) return;

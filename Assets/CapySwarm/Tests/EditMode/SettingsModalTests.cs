@@ -47,7 +47,7 @@ namespace CapySwarm.Tests
 
             _globalStateGo = new GameObject("GlobalStateHost");
             var globalState = _globalStateGo.AddComponent<GlobalState>();
-            _ = globalState.State; // force EnsureInitialized (EditMode Awake is not reliable).
+            _ = globalState.State; // force EnsureInitialized (EditMode Awake is not reliable — see the memo).
         }
 
         [TearDown]
@@ -63,7 +63,7 @@ namespace CapySwarm.Tests
             if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true);
         }
 
-        private (SettingsModal modal, Toggle music, Toggle sound, Toggle haptics, Toggle reducedMotion,
+        private (SettingsModal modal, Toggle music, Toggle sound, Toggle haptics, Toggle reducedMotion, Toggle highContrast,
             GlowPanel musicPanel, Slider joystickSlider, Button closeButton, Button backgroundButton,
             Button unlockAllButton, Button addCoinsButton, Button showcaseButton, TextMeshProUGUI showcaseLabel,
             Button howToPlayButton) Build()
@@ -74,6 +74,7 @@ namespace CapySwarm.Tests
             var (sound, _, soundLabel) = CreateToggleRow(_modalGo.transform, "SoundToggle");
             var (haptics, _, hapticsLabel) = CreateToggleRow(_modalGo.transform, "HapticsToggle");
             var (reducedMotion, _, reducedMotionLabel) = CreateToggleRow(_modalGo.transform, "ReducedMotionToggle");
+            var (highContrast, _, highContrastLabel) = CreateToggleRow(_modalGo.transform, "HighContrastToggle");
 
             var sliderGo = new GameObject("JoystickSizeSlider", typeof(RectTransform), typeof(Slider));
             sliderGo.transform.SetParent(_modalGo.transform, false);
@@ -117,6 +118,8 @@ namespace CapySwarm.Tests
             so.FindProperty("_hapticsLabel").objectReferenceValue = hapticsLabel;
             so.FindProperty("_reducedMotionToggle").objectReferenceValue = reducedMotion;
             so.FindProperty("_reducedMotionLabel").objectReferenceValue = reducedMotionLabel;
+            so.FindProperty("_highContrastToggle").objectReferenceValue = highContrast;
+            so.FindProperty("_highContrastLabel").objectReferenceValue = highContrastLabel;
             so.FindProperty("_joystickSizeSlider").objectReferenceValue = slider;
             so.FindProperty("_joystickSizeLabel").objectReferenceValue = joystickLabel;
             so.FindProperty("_closeButton").objectReferenceValue = closeButton;
@@ -132,7 +135,7 @@ namespace CapySwarm.Tests
             so.ApplyModifiedPropertiesWithoutUndo();
             InvokePrivate(modal, "Awake");
 
-            return (modal, music, sound, haptics, reducedMotion, musicPanel, slider,
+            return (modal, music, sound, haptics, reducedMotion, highContrast, musicPanel, slider,
                 closeButton, backgroundButton, unlockAllButton, addCoinsButton, showcaseButton, showcaseLabel,
                 howToPlayButton);
         }
@@ -172,26 +175,28 @@ namespace CapySwarm.Tests
         // ==================== init from GlobalState ====================
 
         [TestCase]
-        public void Awake_InitializesAllFourTogglesFromGlobalState()
+        public void Awake_InitializesAllFiveTogglesFromGlobalState()
         {
             GlobalState.Instance.SetMusicEnabled(false);
             GlobalState.Instance.SetSoundEnabled(false);
             GlobalState.Instance.SetHapticsEnabled(false);
             GlobalState.Instance.SetReducedMotionMode(true);
+            GlobalState.Instance.SetHighContrastMode(true);
 
-            var (_, music, sound, haptics, reducedMotion, _, _, _, _, _, _, _, _, _) = Build();
+            var (_, music, sound, haptics, reducedMotion, highContrast, _, _, _, _, _, _, _, _, _) = Build();
 
             AssertBool(music.isOn).IsFalse();
             AssertBool(sound.isOn).IsFalse();
             AssertBool(haptics.isOn).IsFalse();
             AssertBool(reducedMotion.isOn).IsTrue();
+            AssertBool(highContrast.isOn).IsTrue();
         }
 
         [TestCase]
         public void Awake_SnapsJoystickSliderToPersistedBucket()
         {
             GlobalState.Instance.State.JoystickSize = 1.3f;
-            var (_, _, _, _, _, _, slider, _, _, _, _, _, _, _) = Build();
+            var (_, _, _, _, _, _, _, slider, _, _, _, _, _, _, _) = Build();
 
             AssertFloat(slider.value).IsEqual(1.25f); // SaveLogic.SnapJoystickSize buckets 1.3 -> Large.
         }
@@ -201,7 +206,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void EachToggle_UpdatesItsOwnCorrespondingGlobalStateSetting_NotACopyPastedSibling()
         {
-            var (_, music, sound, haptics, reducedMotion, _, _, _, _, _, _, _, _, _) = Build();
+            var (_, music, sound, haptics, reducedMotion, highContrast, _, _, _, _, _, _, _, _, _) = Build();
 
             music.isOn = false;
             AssertBool(GlobalState.Instance.State.MusicEnabled).IsFalse();
@@ -216,12 +221,16 @@ namespace CapySwarm.Tests
 
             reducedMotion.isOn = true;
             AssertBool(GlobalState.Instance.State.ReducedMotionMode).IsTrue();
+            AssertBool(GlobalState.Instance.State.HighContrastMode).IsFalse();
+
+            highContrast.isOn = true;
+            AssertBool(GlobalState.Instance.State.HighContrastMode).IsTrue();
         }
 
         [TestCase]
         public void MusicToggle_Off_RestylesItsPanelToSettingsToggleOff()
         {
-            var (_, music, _, _, _, musicPanel, _, _, _, _, _, _, _, _) = Build();
+            var (_, music, _, _, _, _, musicPanel, _, _, _, _, _, _, _, _) = Build();
 
             music.isOn = false;
 
@@ -233,7 +242,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void DraggingTheSlider_NeverWritesToGlobalState_OnlyUpdatesTheLiveLabel()
         {
-            var (_, _, _, _, _, _, slider, _, _, _, _, _, _, _) = Build();
+            var (_, _, _, _, _, _, _, slider, _, _, _, _, _, _, _) = Build();
             float before = GlobalState.Instance.State.JoystickSize;
 
             slider.value = 0.8f;
@@ -246,7 +255,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void ReleasingTheSlider_CommitsExactlyOnce_WithTheSnappedValue()
         {
-            var (_, _, _, _, _, _, slider, _, _, _, _, _, _, _) = Build();
+            var (_, _, _, _, _, _, _, slider, _, _, _, _, _, _, _) = Build();
             slider.value = 0.9f; // between buckets — snaps to Medium (1.0) per SaveLogic.SnapJoystickSize.
 
             int saveCount = 0;
@@ -264,7 +273,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void JoystickModeChanged_DispatchesTheOrdinalMatchedMode()
         {
-            var (modal, _, _, _, _, _, _, _, _, _, _, _, _, _) = Build();
+            var (modal, _, _, _, _, _, _, _, _, _, _, _, _, _, _) = Build();
 
             InvokePrivate(modal, "OnJoystickModeChanged", (int)VirtualJoystickMode.Fixed);
 
@@ -276,7 +285,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void UnlockAllArenasButton_UnlocksEveryArenaId()
         {
-            var (_, _, _, _, _, _, _, _, _, unlockAllButton, _, _, _, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, unlockAllButton, _, _, _, _) = Build();
 
             unlockAllButton.onClick.Invoke();
 
@@ -294,7 +303,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void UnlockAllArenasButton_MakesEveryCarouselArenaSelectable_ViaTheLiveGatingPredicate()
         {
-            var (_, _, _, _, _, _, _, _, _, unlockAllButton, _, _, _, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, unlockAllButton, _, _, _, _) = Build();
             var state = GlobalState.Instance.State;
             // Precondition: everything past the always-free first arena starts locked on a fresh save
             // (ArenaOrder[0] is unconditionally unlocked, so it's excluded from this locked-check).
@@ -310,7 +319,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void AddCoinsButton_Adds10000Coins()
         {
-            var (_, _, _, _, _, _, _, _, _, _, addCoinsButton, _, _, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, addCoinsButton, _, _, _) = Build();
             int before = GlobalState.Instance.State.Coins;
 
             addCoinsButton.onClick.Invoke();
@@ -321,7 +330,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void ShowSpriteShowcaseButton_TogglesTheRuntimeOnlyDevFlag_AndUpdatesItsOwnLabel()
         {
-            var (_, _, _, _, _, _, _, _, _, _, _, showcaseButton, showcaseLabel, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, showcaseButton, showcaseLabel, _) = Build();
             AssertBool(GlobalState.Instance.ShowSpriteShowcase).IsFalse();
 
             showcaseButton.onClick.Invoke();
@@ -340,7 +349,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void HowToPlayButton_OpensATutorialOverlay()
         {
-            var (_, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
 
             howToPlayButton.onClick.Invoke();
 
@@ -350,7 +359,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void HowToPlayButton_PressedTwiceWhileOpen_DoesNotOpenASecondOverlay()
         {
-            var (_, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
 
             howToPlayButton.onClick.Invoke();
             howToPlayButton.onClick.Invoke();
@@ -361,7 +370,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void TutorialOverlayClosed_ClearsTheGuard_SoPressingHowToPlayAgainOpensAFreshOverlay()
         {
-            var (_, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
 
             howToPlayButton.onClick.Invoke();
             var firstOverlay = _modalGo.GetComponentInChildren<TutorialOverlay>(true);
@@ -376,7 +385,7 @@ namespace CapySwarm.Tests
             AssertInt(_modalGo.GetComponentsInChildren<TutorialOverlay>(true).Length).IsEqual(1);
         }
 
-        // ==================== cascade guard ====================
+        // ==================== cascade guard ====
         // Close() must never destroy this modal while a
         // Tutorial it opened is still alive on top of it (the Tutorial is a SIBLING, not a child, so
         // destroying this GameObject would NOT take it down) — regardless of caller (close button,
@@ -385,7 +394,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void Close_WhileTutorialOverlayOpen_DismissesOnlyTheTutorial_LeavesSettingsAlive()
         {
-            var (modal, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
+            var (modal, _, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
             howToPlayButton.onClick.Invoke();
             AssertBool(modal.HasActiveNestedOverlay).IsTrue();
 
@@ -398,7 +407,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void Close_CalledAgain_AfterTutorialDismissed_ActuallyClosesSettings()
         {
-            var (modal, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
+            var (modal, _, _, _, _, _, _, _, _, _, _, _, _, _, howToPlayButton) = Build();
             howToPlayButton.onClick.Invoke();
 
             InvokePrivate(modal, "Close"); // dismisses the Tutorial only (see test above)
@@ -412,7 +421,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void CloseButton_FiresClosed_AndDestroysTheModal()
         {
-            var (modal, _, _, _, _, _, _, closeButton, _, _, _, _, _, _) = Build();
+            var (modal, _, _, _, _, _, _, _, closeButton, _, _, _, _, _, _) = Build();
             bool closedFired = false;
             modal.Closed += () => closedFired = true;
 
@@ -430,7 +439,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void BackgroundTap_AlsoCloses_MatchingTheCloseButton()
         {
-            var (modal, _, _, _, _, _, _, _, backgroundButton, _, _, _, _, _) = Build();
+            var (modal, _, _, _, _, _, _, _, _, backgroundButton, _, _, _, _, _) = Build();
             bool closedFired = false;
             modal.Closed += () => closedFired = true;
 

@@ -6,9 +6,19 @@ using UnityEngine.InputSystem;
 
 namespace CapySwarm.Game.Orchestrators
 {
+    /// <summary>
+    /// Frame step 1 (pinned order): resolve the player's movement direction and push it to the herd.
+    /// Sources, in priority: deterministic command-line <c>--demo</c> autopilot → active external
+    /// native joystick direction (<see cref="ExternalDirection"/>) → desktop keyboard (WASD/arrows,
+    /// read via the new Input System since the project's activeInputHandler is Input-System-only).
+    /// Demo steering is gameplay-pixel space (+Y down); joystick/keyboard directions are VIEW space
+    /// (+Y up), and HerdView handles the conversion.
+    /// </summary>
     public sealed class InputOrchestrator
     {
-        /// mode. Zero magnitude means "no external input, fall back to keyboard".</summary>
+        /// <summary>Native-processed analog view direction set by the joystick or a test harness.
+        /// It is consumed whenever external input is active and not in <c>--demo</c> mode; a centered
+        /// active input still stops the herd.</summary>
         public Vector2 ExternalDirection { get; set; }
         public bool ExternalActive { get; set; }
 
@@ -40,9 +50,9 @@ namespace CapySwarm.Game.Orchestrators
                 return;
             }
 
-            if (ExternalActive && ExternalDirection.sqrMagnitude > 0.0001f)
+            if (ExternalActive)
             {
-                ctx.PlayerHerd.SetDirection(ExternalDirection);
+                ctx.PlayerHerd.SetAnalogDirection(ExternalDirection);
                 return;
             }
 

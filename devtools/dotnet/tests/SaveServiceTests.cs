@@ -1,7 +1,6 @@
 namespace CapySwarm.Tests
 {
     using CapySwarm.Services;
-    using CapySwarm.Types;
     using static CapySwarm.Testing.Assertions;
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
     using TestCase = NUnit.Framework.TestCaseAttribute;
@@ -110,25 +109,6 @@ namespace CapySwarm.Tests
             AssertThat(outputs).Contains(0.75f);
             AssertThat(outputs).Contains(1.0f);
             AssertThat(outputs).Contains(1.25f);
-        }
-
-        // --- GamePersistentState.HighContrastMode retention: the High Contrast toggle is removed
-        // from the Settings UI, but the persisted field must remain intact. The actual JSON
-        // round-trip lives in SaveService (Runtime-only IO, not linked into this dotnet tier) and
-        // is covered by the EditMode SaveServiceIOTests; this proves the engine-free half. ---
-
-        [TestCase]
-        public void GamePersistentState_HighContrastMode_DefaultsToFalse()
-        {
-            var state = new GamePersistentState();
-            AssertBool(state.HighContrastMode).IsFalse();
-        }
-
-        [TestCase]
-        public void GamePersistentState_HighContrastMode_RetainsAssignedValue_WithNoUIAttached()
-        {
-            var state = new GamePersistentState { HighContrastMode = true };
-            AssertBool(state.HighContrastMode).IsTrue();
         }
 
         // --- NormalizeJoystickMode ---

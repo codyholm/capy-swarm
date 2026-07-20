@@ -104,10 +104,6 @@ namespace CapySwarm.Types
         WaterCooler
     }
 
-    /// <summary>
-    /// (Pickup_Food/Pickup_Coin/Pickup_Shield/Pickup_Energy), each a differently-configured
-    /// instance of the same pickup composition (shadow + glow ring + icon sprite).
-    /// </summary>
     public enum PickupType
     {
         Food,
@@ -369,7 +365,7 @@ namespace CapySwarm.Types
         public bool SoundEnabled { get; set; } = true;
         public bool HapticsEnabled { get; set; } = true;
         public float JoystickSize { get; set; } = 1.0f;
-        public int JoystickMode { get; set; } = 1; // 0=Fixed, 1=Dynamic, 2=Following
+        public int JoystickMode { get; set; } = 1; // 0=Fixed, 1=Dynamic
 
         // Accessibility
         public bool HighContrastMode { get; set; } = false;

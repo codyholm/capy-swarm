@@ -64,6 +64,7 @@ namespace CapySwarm.Editor.Build
                 var (soundToggle, soundPanel, soundLabel) = CreateToggleRow(content, "SoundToggle", "Sound Effects", font, palette);
                 var (hapticsToggle, hapticsPanel, hapticsLabel) = CreateToggleRow(content, "HapticsToggle", "Haptics", font, palette);
                 var (reducedMotionToggle, reducedMotionPanel, reducedMotionLabel) = CreateToggleRow(content, "ReducedMotionToggle", "Reduced Motion", font, palette);
+                var (highContrastToggle, highContrastPanel, highContrastLabel) = CreateToggleRow(content, "HighContrastToggle", "High Contrast", font, palette);
 
                 CreateSpacer(content, "Spacer1");
 
@@ -76,7 +77,7 @@ namespace CapySwarm.Editor.Build
                 CreateSpacer(content, "Spacer2");
 
                 Button closeButton = CreateActionButton(content, "CloseButton", "Close", CloseHeight,
-                    StyleFactory.BtnNormal(), palette.ButtonFontColor, font, palette.SizeScale.MD, ownerStyled: false);
+                    StyleFactory.BtnNormal(), palette.ButtonFontColor, font, palette.SizeScale.MD);
 
                 TextMeshProUGUI versionLabel = CreateRowText(content, "VersionLabel", Application.version, SmallLabelHeight, palette.SizeScale.XS, font, FontStyles.Normal);
                 versionLabel.color = new Color(0.6f, 0.6f, 0.6f, 1f);
@@ -99,20 +100,16 @@ namespace CapySwarm.Editor.Build
                 devLabel.color = new Color(1f, 0.5f, 0f, 1f);
 
                 Color devTextColor = new Color(1f, 0.8f, 0.4f, 1f);
-                // Owner-styled, not component-styled: these four are authored with the cyan
-                // btn_secondary family, which StyleFactory.ButtonStyle doesn't know about (Close above
-                // is the gold btn_normal family, so it stays component-styled) — see
-                // AnimatedButton._ownerStyled's own doc.
                 Button unlockAllButton = CreateActionButton(devMenuGo.transform, "UnlockAllArenasButton", "Unlock All Arenas", RowHeight,
-                    StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM, ownerStyled: true);
+                    StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM);
                 Button addCoinsButton = CreateActionButton(devMenuGo.transform, "AddCoinsButton", "Add 10000 Coins", RowHeight,
-                    StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM, ownerStyled: true);
+                    StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM);
                 (Button showSpriteShowcaseButton, TextMeshProUGUI showSpriteShowcaseLabel) = CreateActionButtonWithLabel(devMenuGo.transform,
-                    "ShowSpriteShowcaseButton", "DemoLab Entry: OFF", RowHeight, StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM, ownerStyled: true);
+                    "ShowSpriteShowcaseButton", "DemoLab Entry: OFF", RowHeight, StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM);
                 // Dev-menu-only entry point for TutorialOverlay until the user separately decides on
                 // a player-facing trigger.
                 Button howToPlayButton = CreateActionButton(devMenuGo.transform, "HowToPlayButton", "How to Play", RowHeight,
-                    StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM, ownerStyled: true);
+                    StyleFactory.BtnSecondary(), devTextColor, font, palette.SizeScale.SM);
 
                 GameObject tutorialOverlayPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TutorialOverlayPrefabBuilder.PrefabPath);
                 if (tutorialOverlayPrefab == null)
@@ -133,6 +130,9 @@ namespace CapySwarm.Editor.Build
                 so.FindProperty("_reducedMotionToggle").objectReferenceValue = reducedMotionToggle;
                 so.FindProperty("_reducedMotionPanel").objectReferenceValue = reducedMotionPanel;
                 so.FindProperty("_reducedMotionLabel").objectReferenceValue = reducedMotionLabel;
+                so.FindProperty("_highContrastToggle").objectReferenceValue = highContrastToggle;
+                so.FindProperty("_highContrastPanel").objectReferenceValue = highContrastPanel;
+                so.FindProperty("_highContrastLabel").objectReferenceValue = highContrastLabel;
                 so.FindProperty("_joystickSizeSlider").objectReferenceValue = joystickSizeSlider;
                 so.FindProperty("_joystickSizeLabel").objectReferenceValue = joystickSizeLabel;
                 so.FindProperty("_joystickModeDropdown").objectReferenceValue = joystickModeDropdown;
@@ -178,8 +178,6 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // tap-anywhere-outside-the-panel-to-close catcher, no tint feedback needed.
-            // No AnimatedButton on this scrim — it's a full-screen dismiss catcher, not a real action
-            // button; scale/haptic feedback on every background tap would read as spurious feel.
 
             return button;
         }
@@ -366,15 +364,15 @@ namespace CapySwarm.Editor.Build
         // ==================== action buttons ====================
 
         private static Button CreateActionButton(Transform parent, string name, string label, float height,
-            GlowStyle style, Color textColor, TMP_FontAsset font, float fontSize, bool ownerStyled)
+            GlowStyle style, Color textColor, TMP_FontAsset font, float fontSize)
         {
-            return CreateActionButtonWithLabel(parent, name, label, height, style, textColor, font, fontSize, ownerStyled).button;
+            return CreateActionButtonWithLabel(parent, name, label, height, style, textColor, font, fontSize).button;
         }
 
         private static (Button button, TextMeshProUGUI label) CreateActionButtonWithLabel(Transform parent, string name, string label, float height,
-            GlowStyle style, Color textColor, TMP_FontAsset font, float fontSize, bool ownerStyled)
+            GlowStyle style, Color textColor, TMP_FontAsset font, float fontSize)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(LayoutElement), typeof(AnimatedButton));
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
 
             var layoutElement = go.GetComponent<LayoutElement>();
@@ -388,18 +386,6 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // GlowPanel owns the visual, matching every other button in this codebase.
-
-            // ownerStyled is false for the gold btn_normal family (Close) — nothing else rewrites that
-            // panel, so AnimatedButton drives its own hover/press/disabled style; a DevMenu label swap
-            // (e.g. ShowSpriteShowcaseButton's ON/OFF text) is not a GlowPanel restyle either way. It's
-            // true for the cyan btn_secondary family (the four dev-menu buttons), which
-            // StyleFactory.ButtonStyle doesn't know about — see AnimatedButton._ownerStyled's own doc.
-            var animatedButton = go.GetComponent<AnimatedButton>();
-            var animatedSo = new SerializedObject(animatedButton);
-            animatedSo.FindProperty("_glowPanel").objectReferenceValue = panel;
-            animatedSo.FindProperty("_ownerStyled").boolValue = ownerStyled;
-            animatedSo.ApplyModifiedPropertiesWithoutUndo();
-            EditorUtility.SetDirty(animatedButton);
 
             var text = CreateText(panel.ContentRect, "Label", label, 0f, 0f, fontSize, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);
