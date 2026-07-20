@@ -82,9 +82,6 @@ namespace CapySwarm.Game
 
         internal static int GetInitialBotCountForState(RoundState state)
         {
-            if (state?.ArenaId == ArenaId.SpriteShowcase)
-                return 0;
-
             if (state?.Mode == GameMode.Arcade)
             {
                 int arenaIndex = (int)state.ArenaId;
@@ -92,7 +89,9 @@ namespace CapySwarm.Game
                 return state.ArenaConfig?.Tuning?.ArcadeBotCountOverride ?? formulaBotCount;
             }
 
-            return GameConstants.EndlessInitialBotCount;
+            int maxBotCount = state?.ArenaConfig?.Tuning?.EndlessMaxBotCountOverride
+                ?? GameConstants.EndlessMaxBotCount;
+            return Math.Min(GameConstants.EndlessInitialBotCount, maxBotCount);
         }
 
         public void SpawnEnemyType(RoundState state, Vector2 playerPos, float arenaBotSpeedMultiplier, EnemyType enemyType, int count)

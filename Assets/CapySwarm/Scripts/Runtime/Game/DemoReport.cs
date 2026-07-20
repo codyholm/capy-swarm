@@ -19,6 +19,7 @@ namespace CapySwarm.Game
         private static readonly List<Dictionary<string, object>> _snapshots = new();
         private static readonly List<Dictionary<string, object>> _abilityPicks = new();
         private static readonly List<Dictionary<string, object>> _abilityEvents = new();
+        private static readonly List<Dictionary<string, object>> _pickupEvents = new();
         private static readonly List<Dictionary<string, object>> _failures = new();
 
         private static string _arena = "unknown";
@@ -48,6 +49,7 @@ namespace CapySwarm.Game
             _snapshots.Clear();
             _abilityPicks.Clear();
             _abilityEvents.Clear();
+            _pickupEvents.Clear();
             _failures.Clear();
 
             _counters["total_spawns"] = 0;
@@ -152,6 +154,261 @@ namespace CapySwarm.Game
             Inc("ability_events", 1);
         }
 
+        public static void AddPickupEvent(
+            int frame,
+            float tSeconds,
+            string stream,
+            string source,
+            int pendingBefore,
+            int newRequest,
+            int attempted,
+            int normalSpawned,
+            int replaced,
+            int pendingAfter,
+            int streamActive,
+            int sourceActive,
+            int totalActive,
+            string normalPositions,
+            string replacementPositions)
+        {
+            if (!IsEnabled)
+                return;
+
+            _pickupEvents.Add(new Dictionary<string, object>
+            {
+                ["frame"] = frame,
+                ["t_seconds"] = tSeconds,
+                ["event"] = "pickup_stream_attempt",
+                ["stream"] = stream,
+                ["source"] = source,
+                ["pending_before"] = pendingBefore,
+                ["new_request"] = newRequest,
+                ["attempted"] = attempted,
+                ["normal_spawned"] = normalSpawned,
+                ["replaced"] = replaced,
+                ["pending_after"] = pendingAfter,
+                ["stream_active"] = streamActive,
+                ["source_active"] = sourceActive,
+                ["total_active"] = totalActive,
+                ["normal_positions"] = normalPositions,
+                ["replacement_positions"] = replacementPositions,
+            });
+        }
+
+        public static void AddPickupProofSetup(
+            int frame,
+            float tSeconds,
+            int computedBound,
+            int prefillTotal,
+            int foodCap,
+            int ambientCoinCap,
+            int shieldCap,
+            int energyCap,
+            int rewardCap,
+            float playerX,
+            float playerY,
+            float earnedRewardX,
+            float earnedRewardY,
+            int accountingStartTotal,
+            int ambientStartTotal,
+            int rewardStartTotal,
+            bool setupOk)
+        {
+            if (!IsEnabled)
+                return;
+
+            _pickupEvents.Add(new Dictionary<string, object>
+            {
+                ["frame"] = frame,
+                ["t_seconds"] = tSeconds,
+                ["event"] = "pickup_proof_setup",
+                ["computed_bound"] = computedBound,
+                ["prefill_total"] = prefillTotal,
+                ["food_cap"] = foodCap,
+                ["ambient_coin_cap"] = ambientCoinCap,
+                ["shield_cap"] = shieldCap,
+                ["energy_cap"] = energyCap,
+                ["reward_cap"] = rewardCap,
+                ["player_x"] = playerX,
+                ["player_y"] = playerY,
+                ["earned_reward_x"] = earnedRewardX,
+                ["earned_reward_y"] = earnedRewardY,
+                ["accounting_start_total"] = accountingStartTotal,
+                ["ambient_start_total"] = ambientStartTotal,
+                ["reward_start_total"] = rewardStartTotal,
+                ["setup_ok"] = setupOk,
+            });
+        }
+
+        public static void AddPickupProofMember(
+            int frame,
+            float tSeconds,
+            string stream,
+            string role,
+            string type,
+            string source,
+            int acquisitionId,
+            float positionX,
+            float positionY,
+            float ageAtSetup,
+            float eligibleAtSeconds)
+        {
+            if (!IsEnabled)
+                return;
+
+            _pickupEvents.Add(new Dictionary<string, object>
+            {
+                ["frame"] = frame,
+                ["t_seconds"] = tSeconds,
+                ["event"] = "pickup_proof_member",
+                ["stream"] = stream,
+                ["role"] = role,
+                ["type"] = type,
+                ["source"] = source,
+                ["acquisition_id"] = acquisitionId,
+                ["position_x"] = positionX,
+                ["position_y"] = positionY,
+                ["age_at_setup"] = ageAtSetup,
+                ["eligible_at_seconds"] = eligibleAtSeconds,
+            });
+        }
+
+        public static void AddPickupProofObservation(
+            int frame,
+            float tSeconds,
+            string stream,
+            int protectedAcquisitionId,
+            bool protectedActive,
+            string protectedType,
+            string protectedSource,
+            float protectedPositionX,
+            float protectedPositionY,
+            int eligibleAcquisitionId,
+            bool eligibleActive,
+            int replacementOriginAcquisitionId,
+            int replacementAcquisitionId,
+            float replacementPositionX,
+            float replacementPositionY)
+        {
+            if (!IsEnabled)
+                return;
+
+            _pickupEvents.Add(new Dictionary<string, object>
+            {
+                ["frame"] = frame,
+                ["t_seconds"] = tSeconds,
+                ["event"] = "pickup_proof_observation",
+                ["stream"] = stream,
+                ["protected_acquisition_id"] = protectedAcquisitionId,
+                ["protected_active"] = protectedActive,
+                ["protected_type"] = protectedType,
+                ["protected_source"] = protectedSource,
+                ["protected_position_x"] = protectedPositionX,
+                ["protected_position_y"] = protectedPositionY,
+                ["eligible_acquisition_id"] = eligibleAcquisitionId,
+                ["eligible_active"] = eligibleActive,
+                ["replacement_origin_acquisition_id"] = replacementOriginAcquisitionId,
+                ["replacement_acquisition_id"] = replacementAcquisitionId,
+                ["replacement_position_x"] = replacementPositionX,
+                ["replacement_position_y"] = replacementPositionY,
+            });
+        }
+
+        public static void AddPickupProofCapture(
+            int frame,
+            float tSeconds,
+            int captureIndex,
+            string stream,
+            string phase,
+            int subjectAcquisitionId,
+            bool subjectActive,
+            string subjectType,
+            string subjectSource,
+            float subjectPositionX,
+            float subjectPositionY)
+        {
+            if (!IsEnabled)
+                return;
+
+            _pickupEvents.Add(new Dictionary<string, object>
+            {
+                ["frame"] = frame,
+                ["t_seconds"] = tSeconds,
+                ["event"] = "pickup_proof_capture",
+                ["capture_index"] = captureIndex,
+                ["stream"] = stream,
+                ["phase"] = phase,
+                ["subject_acquisition_id"] = subjectAcquisitionId,
+                ["subject_active"] = subjectActive,
+                ["subject_type"] = subjectType,
+                ["subject_source"] = subjectSource,
+                ["subject_position_x"] = subjectPositionX,
+                ["subject_position_y"] = subjectPositionY,
+            });
+        }
+
+        public static void AddPickupEvent(
+            int frame,
+            float tSeconds,
+            int requested,
+            int spawned,
+            int overflowForfeited,
+            int activeBefore,
+            int activeAfter,
+            float defeatX,
+            float defeatY)
+        {
+            if (!IsEnabled)
+                return;
+
+            _pickupEvents.Add(new Dictionary<string, object>
+            {
+                ["frame"] = frame,
+                ["t_seconds"] = tSeconds,
+                ["event"] = "pickup_reward_batch",
+                ["requested"] = requested,
+                ["spawned"] = spawned,
+                ["overflow_forfeited"] = overflowForfeited,
+                ["active_before"] = activeBefore,
+                ["active_after"] = activeAfter,
+                ["defeat_x"] = defeatX,
+                ["defeat_y"] = defeatY,
+            });
+        }
+
+        public static void AddPickupEvent(
+            int frame,
+            float tSeconds,
+            string action,
+            string type,
+            string source,
+            int sourceActiveBefore,
+            int sourceActiveAfter,
+            int totalActiveBefore,
+            int totalActiveAfter,
+            float positionX,
+            float positionY)
+        {
+            if (!IsEnabled)
+                return;
+
+            _pickupEvents.Add(new Dictionary<string, object>
+            {
+                ["frame"] = frame,
+                ["t_seconds"] = tSeconds,
+                ["event"] = "pickup_lifecycle",
+                ["action"] = action,
+                ["type"] = type,
+                ["source"] = source,
+                ["source_active_before"] = sourceActiveBefore,
+                ["source_active_after"] = sourceActiveAfter,
+                ["total_active_before"] = totalActiveBefore,
+                ["total_active_after"] = totalActiveAfter,
+                ["position_x"] = positionX,
+                ["position_y"] = positionY,
+            });
+        }
+
         public static void AddFailure(string id, string message, int frame)
         {
             if (!IsEnabled)
@@ -188,6 +445,7 @@ namespace CapySwarm.Game
                 ["snapshots"] = _snapshots,
                 ["ability_picks"] = _abilityPicks,
                 ["ability_events"] = _abilityEvents,
+                ["pickup_events"] = _pickupEvents,
             };
 
             try

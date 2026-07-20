@@ -4,12 +4,16 @@ using UnityEngine;
 using CapySwarm.Game;
 using CapySwarm.Types;
 
+/// <summary>
+/// Arena configurations for Capy Swarm
+/// Base configuration owns arena content and tuning; arena prefabs supply bounds and obstacles.
+/// </summary>
 namespace CapySwarm.Config
 {
     public static class Arenas
     {
         /// <summary>
-        /// All arena base configurations (data only — no obstacle/world-size generation, per D3).
+        /// All arena base configurations; prefab loading supplies each arena's geometry.
         /// </summary>
         public static readonly Dictionary<ArenaId, ArenaConfigBase> BaseArenas = new()
         {
@@ -22,7 +26,7 @@ namespace CapySwarm.Config
                 RecommendedMode = ArenaRecommendedMode.Both,
                 BackgroundColor = ColorHex.Parse("E8E8E8"),
                 FoodSpawnRatePerSecond = 4f,
-                MaxFoodCount = 40,
+                MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
                     "POV: you're a capybara at the mall",
@@ -45,7 +49,7 @@ namespace CapySwarm.Config
                 RecommendedMode = ArenaRecommendedMode.Both,
                 BackgroundColor = ColorHex.Parse("4A4A4A"),
                 FoodSpawnRatePerSecond = 4f,
-                MaxFoodCount = 40,
+                MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
                     "POV: you're a capybara in Ohio",
@@ -69,7 +73,7 @@ namespace CapySwarm.Config
                 UnlockThreshold = 300,
                 BackgroundColor = ColorHex.Parse("35b6ff"),
                 FoodSpawnRatePerSecond = 4f,
-                MaxFoodCount = 40,
+                MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
                     "POV: You crashed the neighborhood pool party",
@@ -92,7 +96,7 @@ namespace CapySwarm.Config
                 UnlockThreshold = 400,
                 BackgroundColor = ColorHex.Parse("e2d46b"),
                 FoodSpawnRatePerSecond = 4f,
-                MaxFoodCount = 40,
+                MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
                     "POV: You no-clipped into an all-you-can-eat buffet",
@@ -115,7 +119,7 @@ namespace CapySwarm.Config
                 UnlockThreshold = 500,
                 BackgroundColor = ColorHex.Parse("1a1a2e"),
                 FoodSpawnRatePerSecond = 4f,
-                MaxFoodCount = 40,
+                MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
                     "POV: You just turned the night market into a capybara buffet",
@@ -138,7 +142,7 @@ namespace CapySwarm.Config
                 UnlockThreshold = 600,
                 BackgroundColor = ColorHex.Parse("3d2817"),
                 FoodSpawnRatePerSecond = 4f,
-                MaxFoodCount = 40,
+                MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
                     "POV: The floor is lava, but the buffet is endless",
@@ -168,11 +172,19 @@ namespace CapySwarm.Config
                     "POV: Dev mode activated",
                     "POV: Sprite showcase time"
                 },
-                Tuning = new ArenaTuning { BotSpeedMultiplier = 0.8f, EndlessMaxBotCountOverride = 0 },  // Slower bots for observation
+                Tuning = new ArenaTuning
+                {
+                    BotSpeedMultiplier = 0.8f,
+                    ArcadeBotCountOverride = 0,
+                    EndlessMaxBotCountOverride = 0,
+                }, // Default bots stay disabled for an uncluttered sprite inspection arena.
                 PrerequisiteArenaId = null  // Always available (dev arena)
             }
         };
 
+        /// <summary>
+        /// Gets a deterministic random POV caption. RangeInclusive keeps the final template eligible.
+        /// </summary>
         public static string GetRandomPovCaption(ArenaId arenaId)
         {
             var templates = BaseArenas[arenaId].PovTemplates;
@@ -181,7 +193,7 @@ namespace CapySwarm.Config
     }
 
     /// <summary>
-    /// prefab scans instead of code generators.
+    /// Base arena content and tuning. Runtime prefab loading supplies geometry-derived fields.
     /// </summary>
     public class ArenaConfigBase
     {

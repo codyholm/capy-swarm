@@ -14,14 +14,9 @@ namespace CapySwarm.Editor.Build
 
         private static readonly Color BackgroundColor = new Color(0.753f, 0.753f, 0.753f, 1f);
 
-        private static readonly Vector2 authoredCenter = new Vector2(512f, 400f);
-
         private const string SolidWhitePath = ArenaSharedAssets.SolidWhitePath;
         private const string PrefabPath = "Assets/CapySwarm/Content/Prefabs/Arenas/SpriteShowcase.prefab";
         private const string RegistryPath = "Assets/CapySwarm/Content/Prefabs/Arenas/ArenaRegistry.asset";
-
-        private static readonly Vector2 FoodSpawnauthored = new Vector2(512f, 400f);
-        private static readonly Vector2 BotSpawnauthored = new Vector2(300f, 500f);
 
         [MenuItem("CapySwarm/Rebuild SpriteShowcase Arena Prefab")]
         public static void RebuildMenu()
@@ -86,11 +81,6 @@ namespace CapySwarm.Editor.Build
 
                 BuildBackground(arena.transform, def.WorldBounds);
 
-                var spawnPoints = new GameObject(ArenaDefinition.SpawnPointsChildName);
-                spawnPoints.transform.SetParent(arena.transform, false);
-                AddSpawnMarker(spawnPoints.transform, "FoodSpawn", FoodSpawnauthored);
-                AddSpawnMarker(spawnPoints.transform, "BotSpawn", BotSpawnauthored);
-
                 var prefab = PrefabUtility.SaveAsPrefabAsset(arena, PrefabPath);
                 if (prefab == null)
                     throw new InvalidOperationException($"Failed to save SpriteShowcase prefab '{PrefabPath}'.");
@@ -117,13 +107,6 @@ namespace CapySwarm.Editor.Build
             sr.sprite = LoadSprite(SolidWhitePath);
             sr.color = BackgroundColor;
             sr.sortingOrder = -1000;
-        }
-
-        private static void AddSpawnMarker(Transform parent, string name, Vector2 authoredPosition)
-        {
-            var marker = new GameObject(name);
-            marker.transform.SetParent(parent, false);
-            marker.transform.localPosition = AuthoredPositionToUnity(authoredPosition);
         }
 
         // -- upsert is the norm; every prior arena builder carries an identical copy of this method).
@@ -165,9 +148,6 @@ namespace CapySwarm.Editor.Build
         // ======================================================================================
         //  Conversion + asset helpers
         // ======================================================================================
-
-        private static Vector3 AuthoredPositionToUnity(Vector2 authoredPosition)
-            => AuthoredCoordinateConverter.PosToUnity(authoredPosition, authoredCenter, PPU);
 
         private static Sprite LoadSprite(string path)
         {

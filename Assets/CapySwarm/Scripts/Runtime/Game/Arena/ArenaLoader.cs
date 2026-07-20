@@ -23,16 +23,10 @@ namespace CapySwarm.Game
 
         /// <summary>Obstacles in gameplay-pixel config space, ready to drop into ArenaConfig.</summary>
         public List<ObstacleConfig> Obstacles = new List<ObstacleConfig>();
-
-        /// <summary>Food spawn markers in gameplay-pixel config space.</summary>
-        public List<Vector2> FoodSpawnsPx = new List<Vector2>();
-
-        /// <summary>Bot spawn markers in gameplay-pixel config space.</summary>
-        public List<Vector2> BotSpawnsPx = new List<Vector2>();
     }
 
     /// <summary>
-    /// Instantiates an arena prefab and reads its bounds/obstacles/spawn points into a
+    /// Instantiates an arena prefab and reads its bounds and obstacles into a
     /// crosses into the gameplay-pixels layer (see <see cref="ViewScale"/>): every position/radius is
     /// converted units → pixels (× 96) and centered-+Y-up → corner-origin-+Y-down here.
     ///
@@ -97,7 +91,7 @@ namespace CapySwarm.Game
             // prefab's root is at local-identity (so SetParent(mount, false) preserves it).
             // GameSceneTests.WorldMount_IsAtWorldIdentity and ...ArenaRoot_AfterLoadAndParenting_
             // IsAtWorldIdentity guard this — if either drifts, the local-space and world-space
-            // gameplay-pixel conversions diverge and obstacles/spawns land in the wrong place.
+            // gameplay-pixel conversions diverge and obstacles land in the wrong place.
             foreach (var obstacle in instance.GetComponentsInChildren<ArenaObstacle>())
             {
                 Vector2 configPx = ToConfigPoint(root.InverseTransformPoint(obstacle.transform.position), bounds, ppu);
@@ -110,12 +104,6 @@ namespace CapySwarm.Game
                     Radius = obstacle.EffectiveRadius * ppu,
                 });
             }
-
-            foreach (var t in def.GetFoodSpawnPoints())
-                result.FoodSpawnsPx.Add(ToConfigPoint(root.InverseTransformPoint(t.position), bounds, ppu));
-
-            foreach (var t in def.GetBotSpawnPoints())
-                result.BotSpawnsPx.Add(ToConfigPoint(root.InverseTransformPoint(t.position), bounds, ppu));
 
             return result;
         }

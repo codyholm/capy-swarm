@@ -1,7 +1,10 @@
 namespace CapySwarm.Tests
 {
+    using System;
     using System.Collections.Generic;
+    using System.IO;
     using System.Reflection;
+    using System.Text.Json;
     using CapySwarm.Game;
     using static CapySwarm.Testing.Assertions;
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
@@ -49,9 +52,111 @@ namespace CapySwarm.Tests
             AssertInt((int)snapshot["energy_spawn_rate_level"]).IsEqual(2);
         }
 
+        [TestCase]
+        public void PickupEvents_PreserveOrderedSchemasAndBeginResetsThem()
+        {
+            DemoReport.Enable("memory://demo_report.json");
+            DemoReport.Begin("mall", "endless", seed: 42, runSeconds: 24);
+
+            DemoReport.AddPickupEvent(
+                240, 4f, "ambient_coin", "ambient", 2, 2, 2, 1, 1, 0,
+                100, 109, 309, "10,20", "30,40");
+            DemoReport.AddPickupEvent(241, 4.1f, 5, 5, 3, 198, 200, 500f, 700f);
+            DemoReport.AddPickupEvent(
+                242, 4.2f, "expired", "coin", "battle_reward",
+                200, 199, 309, 308, 1900f, 800f);
+
+            List<Dictionary<string, object>> events = GetPickupEvents();
+            AssertInt(events.Count).IsEqual(3);
+            AssertString(string.Join(",", events[0].Keys)).IsEqual(
+                "frame,t_seconds,event,stream,source,pending_before,new_request,attempted," +
+                "normal_spawned,replaced,pending_after,stream_active,source_active,total_active," +
+                "normal_positions,replacement_positions");
+            AssertString((string)events[0]["event"]).IsEqual("pickup_stream_attempt");
+            AssertString((string)events[1]["event"]).IsEqual("pickup_reward_batch");
+            AssertString((string)events[2]["event"]).IsEqual("pickup_lifecycle");
+
+            DemoReport.Begin("park", "arcade", seed: 7, runSeconds: 12);
+            AssertInt(GetPickupEvents().Count).IsEqual(0);
+        }
+
+        [TestCase]
+        public void Write_IncludesPickupEventsArrayWithStableShape()
+        {
+            string path = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(), $"capy_pickup_report_{Guid.NewGuid():N}.json");
+            try
+            {
+                DemoReport.Enable(path);
+                DemoReport.Begin("mall", "endless", seed: 42, runSeconds: 24);
+                DemoReport.AddPickupEvent(
+                    60, 1f, "collected", "coin", "ambient",
+                    3, 2, 4, 3, 10.5f, 20.25f);
+
+                DemoReport.Write(finalPlayerSize: 2, finalBotCount: 1);
+
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+                JsonElement events = document.RootElement.GetProperty("pickup_events");
+                AssertInt(events.GetArrayLength()).IsEqual(1);
+                JsonElement entry = events[0];
+                AssertString(entry.GetProperty("event").GetString()).IsEqual("pickup_lifecycle");
+                AssertString(entry.GetProperty("action").GetString()).IsEqual("collected");
+                AssertString(entry.GetProperty("source").GetString()).IsEqual("ambient");
+                AssertFloat((float)entry.GetProperty("position_x").GetDouble()).IsEqual(10.5f);
+            }
+            finally
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
+
+        [TestCase]
+        public void PickupProofMetadata_RecordsDerivedBoundMembersAndCaptureLabelsInOrder()
+        {
+            DemoReport.Enable("memory://pickup_proof.json");
+            DemoReport.Begin("mall", "endless", seed: 42, runSeconds: 24);
+
+            DemoReport.AddPickupProofMember(
+                0, 0f, "shield", "protected", "shield", "ambient",
+                1, 100f, 200f, 0f, 0f);
+            DemoReport.AddPickupProofMember(
+                0, 0f, "shield", "eligible", "shield", "ambient",
+                2, 2500f, 200f, 15f, 0f);
+            DemoReport.AddPickupProofObservation(
+                1200, 20f, "shield", 1, true, "shield", "ambient",
+                100f, 200f, 2, false, 2, 3, 3000f, 400f);
+            DemoReport.AddPickupProofCapture(
+                1260, 21f, 9, "shield", "after", 1, true,
+                "shield", "ambient", 100f, 200f);
+            DemoReport.AddPickupProofSetup(
+                0, 0f, 371, 370, 60, 100, 3, 8, 200,
+                4860f, 4860f, 3000f, 4000f, 170, 170, 0, true);
+
+            List<Dictionary<string, object>> events = GetPickupEvents();
+            AssertInt(events.Count).IsEqual(5);
+            AssertString((string)events[0]["role"]).IsEqual("protected");
+            AssertString((string)events[1]["role"]).IsEqual("eligible");
+            AssertInt((int)events[0]["acquisition_id"]).IsEqual(1);
+            AssertString((string)events[2]["event"]).IsEqual("pickup_proof_observation");
+            AssertString((string)events[3]["event"]).IsEqual("pickup_proof_capture");
+            AssertInt((int)events[3]["capture_index"]).IsEqual(9);
+            AssertString((string)events[3]["subject_source"]).IsEqual("ambient");
+            AssertInt((int)events[4]["computed_bound"]).IsEqual(371);
+            AssertInt((int)events[4]["shield_cap"]).IsEqual(3);
+            AssertThat((bool)events[4]["setup_ok"]).IsTrue();
+        }
+
         private static List<Dictionary<string, object>> GetSnapshots()
         {
             var field = typeof(DemoReport).GetField("_snapshots", BindingFlags.NonPublic | BindingFlags.Static);
+            return (List<Dictionary<string, object>>)field.GetValue(null);
+        }
+
+        private static List<Dictionary<string, object>> GetPickupEvents()
+        {
+            var field = typeof(DemoReport).GetField(
+                "_pickupEvents", BindingFlags.NonPublic | BindingFlags.Static);
             return (List<Dictionary<string, object>>)field.GetValue(null);
         }
     }

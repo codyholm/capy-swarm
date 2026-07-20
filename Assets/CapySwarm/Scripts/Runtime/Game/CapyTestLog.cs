@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace CapySwarm.Game
@@ -56,7 +57,9 @@ namespace CapySwarm.Game
 
             foreach (var (key, value) in fields)
             {
-                var v = value?.ToString() ?? "none";
+                var v = value is IFormattable formattable
+                    ? formattable.ToString(null, CultureInfo.InvariantCulture)
+                    : value?.ToString() ?? "none";
                 // Escape spaces in values
                 if (v.Contains(' '))
                     v = $"\"{v}\"";
@@ -106,6 +109,100 @@ namespace CapySwarm.Game
         public static void Pickup(string type, string by, int playerSize)
         {
             Log("pickup", ("type", type), ("by", by), ("player_size", playerSize));
+        }
+
+        public static void PickupStreamAttempt(
+            int frame,
+            float tSeconds,
+            string stream,
+            string source,
+            int pendingBefore,
+            int newRequest,
+            int attempted,
+            int normalSpawned,
+            int replaced,
+            int pendingAfter,
+            int streamActive,
+            int sourceActive,
+            int totalActive,
+            string normalPositions,
+            string replacementPositions)
+        {
+            if (!_enabled)
+                return;
+
+            Log("pickup_stream_attempt",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("stream", stream),
+                ("source", source),
+                ("pending_before", pendingBefore),
+                ("new_request", newRequest),
+                ("attempted", attempted),
+                ("normal_spawned", normalSpawned),
+                ("replaced", replaced),
+                ("pending_after", pendingAfter),
+                ("stream_active", streamActive),
+                ("source_active", sourceActive),
+                ("total_active", totalActive),
+                ("normal_positions", normalPositions),
+                ("replacement_positions", replacementPositions));
+        }
+
+        public static void PickupRewardBatch(
+            int frame,
+            float tSeconds,
+            int requested,
+            int spawned,
+            int overflowForfeited,
+            int activeBefore,
+            int activeAfter,
+            float defeatX,
+            float defeatY)
+        {
+            if (!_enabled)
+                return;
+
+            Log("pickup_reward_batch",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("requested", requested),
+                ("spawned", spawned),
+                ("overflow_forfeited", overflowForfeited),
+                ("active_before", activeBefore),
+                ("active_after", activeAfter),
+                ("defeat_x", defeatX),
+                ("defeat_y", defeatY));
+        }
+
+        public static void PickupLifecycle(
+            int frame,
+            float tSeconds,
+            string action,
+            string type,
+            string source,
+            int sourceActiveBefore,
+            int sourceActiveAfter,
+            int totalActiveBefore,
+            int totalActiveAfter,
+            float positionX,
+            float positionY)
+        {
+            if (!_enabled)
+                return;
+
+            Log("pickup_lifecycle",
+                ("frame", frame),
+                ("t_seconds", tSeconds),
+                ("action", action),
+                ("type", type),
+                ("source", source),
+                ("source_active_before", sourceActiveBefore),
+                ("source_active_after", sourceActiveAfter),
+                ("total_active_before", totalActiveBefore),
+                ("total_active_after", totalActiveAfter),
+                ("position_x", positionX),
+                ("position_y", positionY));
         }
 
         public static void AbilityChoiceOpened(int frame, float tSeconds, string source)

@@ -64,6 +64,71 @@ namespace CapySwarm.Tests
             AssertFloat(state.LastEnergySpawnRateRampTime).IsEqual(state.ElapsedTime);
         }
 
+        [TestCase]
+        public void Update_EndlessBotSpawnIntervalOverride_UsesAuthoredCadenceForCatchUp()
+        {
+            int botCount = 0;
+            var state = NewEndlessState();
+            state.ArenaConfig.Tuning = new ArenaTuning { EndlessBotSpawnIntervalOverride = 20f };
+            state.ElapsedTime = 60f;
+
+            var manager = new DifficultyManager(
+                getCurrentBotCount: () => botCount,
+                spawnAdditionalBot: () => botCount++,
+                applyBotSpeedMultiplier: () => { });
+
+            manager.Update(state);
+
+            AssertInt(botCount).IsEqual(3);
+            AssertFloat(state.LastBotSpawnTime).IsEqual(60f);
+        }
+
+        [TestCase]
+        public void Update_NullEndlessBotSpawnIntervalOverride_UsesGlobalCadence()
+        {
+            int botCount = 0;
+            var state = NewEndlessState();
+            state.ArenaConfig.Tuning = new ArenaTuning { EndlessBotSpawnIntervalOverride = null };
+            state.ElapsedTime = GameConstants.EndlessBotSpawnInterval;
+
+            var manager = new DifficultyManager(
+                getCurrentBotCount: () => botCount,
+                spawnAdditionalBot: () => botCount++,
+                applyBotSpeedMultiplier: () => { });
+
+            manager.Update(state);
+
+            AssertInt(botCount).IsEqual(1);
+            AssertFloat(state.LastBotSpawnTime).IsEqual(GameConstants.EndlessBotSpawnInterval);
+        }
+
+        [TestCase]
+        public void Update_EndlessBotSpawnIntervalOverride_DoesNotMoveGlobalSpeedRampAnchor()
+        {
+            int botCount = 0;
+            int speedApplications = 0;
+            float speedStartTime = GameConstants.EndlessBotSpawnInterval + GameConstants.EndlessSpeedIncreaseOffset;
+            var state = NewEndlessState();
+            state.ArenaConfig.Tuning = new ArenaTuning { EndlessBotSpawnIntervalOverride = 20f };
+
+            var manager = new DifficultyManager(
+                getCurrentBotCount: () => botCount,
+                spawnAdditionalBot: () => botCount++,
+                applyBotSpeedMultiplier: () => speedApplications++);
+
+            state.ElapsedTime = speedStartTime - 1f;
+            manager.Update(state);
+            AssertFloat(state.CurrentSpeedMultiplier).IsEqual(1f);
+            AssertInt(speedApplications).IsEqual(0);
+
+            state.ElapsedTime = speedStartTime;
+            manager.Update(state);
+
+            AssertFloat(state.CurrentSpeedMultiplier).IsEqual(1f + GameConstants.EndlessSpeedIncreasePercent);
+            AssertFloat(state.LastSpeedIncreaseTime).IsEqual(speedStartTime);
+            AssertInt(speedApplications).IsEqual(1);
+        }
+
         // loops, not just pressure/energy. Regression guard: a single big ElapsedTime jump must
         // land in the exact same RoundState as the equivalent sequence of small per-second ticks
         // — this is the property that single-step `if`-based ramps would fail (they'd silently

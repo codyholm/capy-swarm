@@ -12,6 +12,7 @@ namespace CapySwarm.Game
         private const string FlagDemo = "--demo";
         private const string FlagHideUi = "--demo_hide_ui";
         private const string FlagShowJoystick = "--demo_show_joystick";
+        private const string FlagPickupStreamProof = "--demo_pickup_stream_proof";
         private const string ArenaPrefix = "--demo_arena=";
         private const string ModePrefix = "--demo_mode=";
         private const string CaptureDirPrefix = "--demo_capture_dir=";
@@ -68,6 +69,8 @@ namespace CapySwarm.Game
         public static bool HideUi() => HasFlag(FlagHideUi);
 
         public static bool ShowJoystick() => HasFlag(FlagShowJoystick);
+
+        public static bool PickupStreamProof() => HasFlag(FlagPickupStreamProof);
 
         public static ArenaId? GetArenaOverride()
         {

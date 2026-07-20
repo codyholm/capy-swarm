@@ -177,9 +177,6 @@ namespace CapySwarm.Editor.Build
             new PropInstance("StreetLight", "Light4", 768, 600),
         };
 
-        private static readonly Vector2 FoodSpawnauthored = new Vector2(512, 400);
-        private static readonly Vector2 BotSpawnauthored = new Vector2(768, 300);
-
         private static readonly Color StreetLightPostColor = new Color(0.3f, 0.3f, 0.35f, 1f);
         private static readonly Vector2 StreetLightPostSizePx = new Vector2(8f, 40f);
         private static readonly Vector2 StreetLightPostCenterPx = new Vector2(0f, -10f);
@@ -377,8 +374,7 @@ namespace CapySwarm.Editor.Build
 
                 BuildBackground(arena.transform, def.WorldBounds);
 
-                // Props spread outward to fill the arena; FoodSpawn stays unstretched at the arena
-                // center while BotSpawn stretches like the props (see the spawn-marker calls below).
+                // Props spread outward from the authored layout center to fill the arena.
                 Vector2 stretch = AuthoredCoordinateConverter.ComputeStretch(authoredCenter, def.WorldBounds.width * PPU, MaxStretch);
 
                 var props = new GameObject("Props");
@@ -394,11 +390,6 @@ namespace CapySwarm.Editor.Build
                     if (inst.RotationRadians != 0f)
                         go.transform.localRotation = Quaternion.Euler(0f, 0f, authoredRotationToUnityDegrees(inst.RotationRadians));
                 }
-
-                var spawnPoints = new GameObject(ArenaDefinition.SpawnPointsChildName);
-                spawnPoints.transform.SetParent(arena.transform, false);
-                AddSpawnMarker(spawnPoints.transform, "FoodSpawn", FoodSpawnauthored);
-                AddStretchedSpawnMarker(spawnPoints.transform, "BotSpawn", BotSpawnauthored, stretch);
 
                 var prefab = PrefabUtility.SaveAsPrefabAsset(arena, OhioPrefabPath);
                 if (prefab == null)
@@ -428,20 +419,6 @@ namespace CapySwarm.Editor.Build
             sr.size = new Vector2(boundsUnits.width / scale, boundsUnits.height / scale);
             sr.color = BackgroundTint;
             sr.sortingOrder = -1000;
-        }
-
-        private static void AddSpawnMarker(Transform parent, string name, Vector2 authoredPosition)
-        {
-            var marker = new GameObject(name);
-            marker.transform.SetParent(parent, false);
-            marker.transform.localPosition = AuthoredPositionToUnity(authoredPosition);
-        }
-
-        private static void AddStretchedSpawnMarker(Transform parent, string name, Vector2 authoredPosition, Vector2 stretch)
-        {
-            var marker = new GameObject(name);
-            marker.transform.SetParent(parent, false);
-            marker.transform.localPosition = AuthoredCoordinateConverter.PosToUnityStretched(authoredPosition, authoredCenter, stretch, PPU);
         }
 
         // Upserts the Ohio entry WITHOUT touching any other arena's registration -- Mall's (and every
@@ -485,10 +462,6 @@ namespace CapySwarm.Editor.Build
         //  Conversion + asset helpers
         // ======================================================================================
 
-        // third arena builder never re-duplicates this a third time).
-
-        private static Vector3 AuthoredPositionToUnity(Vector2 authoredPosition)
-            => AuthoredCoordinateConverter.PosToUnity(authoredPosition, authoredCenter, PPU);
 
         private static Vector3 PixelOffsetToWorld(Vector2 offsetPx)
             => AuthoredCoordinateConverter.OffsetToUnity(offsetPx, PPU);

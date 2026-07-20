@@ -6,6 +6,10 @@ namespace CapySwarm.Tests
     using CapySwarm.Game;
     using CapySwarm.Types;
 
+    /// <summary>
+    /// Verifies that inclusive integer ranges can produce both endpoints. The bot-size and POV
+    /// caption domains both require their configured final value to remain reachable.
+    /// </summary>
     [TestFixture]
     public sealed class InclusiveRngRangeTests
     {
@@ -21,7 +25,7 @@ namespace CapySwarm.Tests
         [Test]
         public void BotStartingSize_TopValue8_IsReachableAndBounded()
         {
-            int min = GameConstants.BotStartingSizeMin;            // 3
+            int min = GameConstants.BotStartingSizeMin;
             int top = GameConstants.BotStartingSizeMax + 1;
             SeedRng(42);
 
@@ -36,30 +40,7 @@ namespace CapySwarm.Tests
 
             Assert.IsTrue(seen.Contains(min), "min (3) must be reachable");
             Assert.IsTrue(seen.Contains(top),
-                "top value 8 must be reachable — the old Range(min, max+1) dropped it (task 5b fix). " +
-                "If this fails, RangeInclusive is not being used at the bot-size call site.");
-        }
-
-        [Test]
-        public void CoinBurstAmount_TopValue4_IsReachableAndBounded()
-        {
-            int min = GameConstants.CoinSpawnAmountMin;          // 1
-            int top = GameConstants.CoinSpawnAmountMax + 1;       // 4 (one past the named max 3)
-            SeedRng(42);
-
-            var seen = new HashSet<int>();
-            for (int i = 0; i < DrawCount; i++)
-            {
-                int roll = SpawnController.GetRandomCoinSpawnAmount(
-                    GameConstants.CoinSpawnAmountMin, GameConstants.CoinSpawnAmountMax);
-                Assert.GreaterOrEqual(roll, min, $"coin burst {roll} below min {min}");
-                Assert.LessOrEqual(roll, top, $"coin burst {roll} above top {top}");
-                seen.Add(roll);
-            }
-
-            Assert.IsTrue(seen.Contains(min), "min (1) must be reachable");
-            Assert.IsTrue(seen.Contains(top),
-                "top value 4 must be reachable — the old GetRandomCoinSpawnAmount dropped it (task 5b fix).");
+                "top value 8 must be reachable through the inclusive bot-size range.");
         }
 
         [Test]
@@ -81,7 +62,7 @@ namespace CapySwarm.Tests
 
             // The LAST template (the one the old exclusive range dropped) must now be reachable.
             Assert.IsTrue(seen.Contains(templates[templates.Length - 1]),
-                "the last POV template must be reachable — the old Range(0, len-1) dropped it (task 5b sweep fix).");
+                "the last POV template must be reachable through the inclusive caption range.");
         }
 
         // ==================== helpers ====================

@@ -116,14 +116,44 @@ namespace CapySwarm.Types
         Energy
     }
 
+    public enum PickupSource
+    {
+        Ambient,
+        BattleReward
+    }
+
+    public enum PickupStreamId
+    {
+        Food,
+        AmbientCoin,
+        Shield,
+        Energy
+    }
+
     // ==================== ARENA CONFIGURATION ====================
 
     public class ArenaTuning
     {
+        private float? _endlessBotSpawnIntervalOverride;
+
         public float FoodSpawnRateMultiplier { get; set; } = 1f;
         public float BotSpeedMultiplier { get; set; } = 1f;
         public int? ArcadeBotCountOverride { get; set; }
         public int? EndlessMaxBotCountOverride { get; set; }
+
+        /// <summary>Optional endless bot-spawn cadence in seconds; null uses the global interval.
+        /// Authored values must be finite and positive.</summary>
+        public float? EndlessBotSpawnIntervalOverride
+        {
+            get => _endlessBotSpawnIntervalOverride;
+            set
+            {
+                if (value.HasValue && (!(value.Value > 0f) || float.IsInfinity(value.Value)))
+                    throw new System.ArgumentOutOfRangeException(nameof(value), "Endless bot spawn interval override must be finite and positive.");
+
+                _endlessBotSpawnIntervalOverride = value;
+            }
+        }
     }
 
     public enum FormationTemplateId

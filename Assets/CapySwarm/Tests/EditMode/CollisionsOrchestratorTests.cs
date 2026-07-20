@@ -23,6 +23,7 @@ namespace CapySwarm.Tests
     {
         private const string FoodPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Food.prefab";
         private const string CoinPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Coin.prefab";
+        private const string EnergyPrefabPath = "Assets/CapySwarm/Content/Prefabs/Pickups/Energy.prefab";
         private const string BotPrefabPath = "Assets/CapySwarm/Content/Prefabs/Herd/Bot.prefab";
 
         private const float LeaderX = 200f;
@@ -39,6 +40,9 @@ namespace CapySwarm.Tests
                     Object.DestroyImmediate(_spawned[i]);
             }
             _spawned.Clear();
+            CapyTestLog.Disable();
+            CapyTestLog.PrintAction = null;
+            DemoReport.Enable(null);
         }
 
         [Test]
@@ -56,8 +60,8 @@ namespace CapySwarm.Tests
             Assert.IsFalse(AnyWithin(ctx.PlayerSegments, newFollowerPos, coinRadius),
                 "test setup invalid: the coin slot is already within reach of an existing segment");
 
-            var food = pool.Acquire(PickupType.Food, herd.LeaderPosition); // at the leader → eaten
-            var coin = pool.Acquire(PickupType.Coin, newFollowerPos);      // at the unborn follower
+            var food = pool.Acquire(PickupType.Food, PickupSource.Ambient, herd.LeaderPosition); // at the leader → eaten
+            var coin = pool.Acquire(PickupType.Coin, PickupSource.Ambient, newFollowerPos);      // at the unborn follower
             var collisions = new CollisionsOrchestrator();
 
             collisions.CheckPlayerCollisions(ctx);
@@ -80,7 +84,7 @@ namespace CapySwarm.Tests
             var ctx = BuildContext(out HerdView herd, out PickupPool pool);
 
             Vector2 newFollowerPos = herd.State.ComputeFollowerSpawnPosition(3);
-            var coin = pool.Acquire(PickupType.Coin, newFollowerPos); // no food → no growth this tick
+            var coin = pool.Acquire(PickupType.Coin, PickupSource.Ambient, newFollowerPos); // no food → no growth this tick
             var collisions = new CollisionsOrchestrator();
 
             collisions.CheckPlayerCollisions(ctx);
@@ -88,6 +92,70 @@ namespace CapySwarm.Tests
             Assert.AreEqual(4, herd.TotalSize, "no food present → herd stays at size 4 (hero + 3)");
             Assert.IsTrue(IsActive(pool, coin),
                 "without food-driven growth, the coin at the unborn follower's slot is unreachable");
+        }
+
+        [TestCase(PickupSource.Ambient)]
+        [TestCase(PickupSource.BattleReward)]
+        public void CoinCollision_BothSourcesUseCollectedCurrencyPath(PickupSource source)
+        {
+            var ctx = BuildContext(out HerdView herd, out PickupPool pool);
+            Pickup coin = pool.Acquire(PickupType.Coin, source, herd.LeaderPosition);
+
+            new CollisionsOrchestrator().CheckPlayerCollisions(ctx);
+
+            Assert.IsFalse(IsActive(pool, coin));
+            Assert.AreEqual(1, ctx.State.CoinPickupsCollected);
+            Assert.AreEqual(1, ctx.State.CoinsCollected);
+            Assert.AreEqual(source, coin.Source,
+                "collection must snapshot and preserve the active lifetime's provenance before reuse");
+        }
+
+        [Test]
+        public void EnergyCollision_AtMaximumLivesIsSilentAndLeavesPickupActive()
+        {
+            var ctx = BuildContext(out HerdView herd, out PickupPool pool);
+            ctx.State.LivesRemaining = GameConstants.EndlessMaxLives;
+            Pickup energy = pool.Acquire(
+                PickupType.Energy, PickupSource.Ambient, herd.LeaderPosition);
+            int pulseRequestsBefore = herd.PulseLeaderRequests;
+
+            CapyTestLog.PrintAction = _ => { };
+            CapyTestLog.Enable();
+            CapyTestLog.Pickup("sentinel", "test", herd.TotalSize);
+            string logBefore = CapyTestLog.LastFormattedLine;
+            DemoReport.Enable("memory://max-lives-energy.json");
+            DemoReport.Begin("mall", "endless", seed: 1, runSeconds: 1);
+            int reportBefore = DemoReport.GetCounter("total_pickups");
+
+            new CollisionsOrchestrator().CheckPlayerCollisions(ctx);
+
+            Assert.AreEqual(GameConstants.EndlessMaxLives, ctx.State.LivesRemaining);
+            Assert.IsTrue(IsActive(pool, energy));
+            Assert.AreEqual(logBefore, CapyTestLog.LastFormattedLine);
+            Assert.AreEqual(reportBefore, DemoReport.GetCounter("total_pickups"));
+            Assert.AreEqual(pulseRequestsBefore, herd.PulseLeaderRequests);
+        }
+
+        [Test]
+        public void EnergyCollision_WithMissingLifeRestoresAndCollects()
+        {
+            var ctx = BuildContext(out HerdView herd, out PickupPool pool);
+            ctx.State.LivesRemaining = GameConstants.EndlessMaxLives - 1;
+            Pickup energy = pool.Acquire(
+                PickupType.Energy, PickupSource.Ambient, herd.LeaderPosition);
+
+            CapyTestLog.PrintAction = _ => { };
+            CapyTestLog.Enable();
+            DemoReport.Enable("memory://missing-life-energy.json");
+            DemoReport.Begin("mall", "endless", seed: 1, runSeconds: 1);
+
+            new CollisionsOrchestrator().CheckPlayerCollisions(ctx);
+
+            Assert.AreEqual(GameConstants.EndlessMaxLives, ctx.State.LivesRemaining);
+            Assert.IsFalse(IsActive(pool, energy));
+            StringAssert.Contains("event=pickup", CapyTestLog.LastFormattedLine);
+            StringAssert.Contains("type=energy", CapyTestLog.LastFormattedLine);
+            Assert.AreEqual(1, DemoReport.GetCounter("total_pickups"));
         }
 
         [Test]
@@ -99,7 +167,7 @@ namespace CapySwarm.Tests
             HerdView bot = botManager.Bots[0];
             ctx.BotManager = botManager;
             int sizeBefore = bot.TotalSize;
-            Pickup food = pool.Acquire(PickupType.Food, bot.LeaderPosition);
+            Pickup food = pool.Acquire(PickupType.Food, PickupSource.Ambient, bot.LeaderPosition);
 
             Assert.IsTrue(bot.IsSpawnProtected, "the fixture must exercise food during activation protection");
 
@@ -164,9 +232,11 @@ namespace CapySwarm.Tests
 
             var food = AssetDatabase.LoadAssetAtPath<Pickup>(FoodPrefabPath);
             var coin = AssetDatabase.LoadAssetAtPath<Pickup>(CoinPrefabPath);
+            var energy = AssetDatabase.LoadAssetAtPath<Pickup>(EnergyPrefabPath);
             Assert.IsNotNull(food, $"missing {FoodPrefabPath}");
             Assert.IsNotNull(coin, $"missing {CoinPrefabPath}");
-            pool.Configure(food, coin, null, null);
+            Assert.IsNotNull(energy, $"missing {EnergyPrefabPath}");
+            pool.Configure(food, coin, null, energy);
             return pool;
         }
 

@@ -15,6 +15,8 @@ namespace CapySwarm.Game
         [SerializeField] private Pickup _shieldPrefab;
         [SerializeField] private Pickup _energyPrefab;
 
+        // These serialized seeds support isolated prefab smoke tests. Production round bootstrap
+        // expands them to the complete authored bounds through PrepareForRound before initial Food.
         [SerializeField] private int _foodPrewarm = GameConstants.InitialFoodCount;
         [SerializeField] private int _coinPrewarm = 8;
         [SerializeField] private int _shieldPrewarm = GameConstants.ShieldMaxCount;
@@ -28,6 +30,7 @@ namespace CapySwarm.Game
 
         private Rect _boundsUnits = ArenaDefinition.DefaultWorldBoundsUnits;
         private bool _initialized;
+        private int _nextAcquisitionId = 1;
 
         /// <summary>Every currently-active (acquired, not yet released) pickup.</summary>
         public IReadOnlyList<Pickup> Active => _active;
@@ -86,17 +89,76 @@ namespace CapySwarm.Game
             return n;
         }
 
+        /// <summary>Count of active pickups matching both visual/effect type and lifecycle source.</summary>
+        public int ActiveCount(PickupType type, PickupSource source)
+        {
+            int n = 0;
+            for (int i = 0; i < _active.Count; i++)
+            {
+                Pickup pickup = _active[i];
+                if (pickup.Type == type && pickup.Source == source)
+                    n++;
+            }
+            return n;
+        }
+
+        /// <summary>Whether this exact instance is currently active in this pool.</summary>
+        public bool IsActive(Pickup pickup)
+        {
+            if (pickup == null)
+                return false;
+
+            for (int i = 0; i < _active.Count; i++)
+            {
+                if (ReferenceEquals(_active[i], pickup))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Reserves the complete per-round pickup bound and prewarms every type to its maximum
+        /// simultaneous count. Repeated calls only enlarge existing storage.
+        /// </summary>
+        public void PrepareForRound(
+            int foodCap,
+            int ambientCoinCap,
+            int shieldCap,
+            int energyCap,
+            int rewardCap)
+        {
+            if (foodCap < 0) throw new ArgumentOutOfRangeException(nameof(foodCap));
+            if (ambientCoinCap < 0) throw new ArgumentOutOfRangeException(nameof(ambientCoinCap));
+            if (shieldCap < 0) throw new ArgumentOutOfRangeException(nameof(shieldCap));
+            if (energyCap < 0) throw new ArgumentOutOfRangeException(nameof(energyCap));
+            if (rewardCap < 0) throw new ArgumentOutOfRangeException(nameof(rewardCap));
+
+            EnsureInitialized();
+
+            int coinCap = checked(ambientCoinCap + rewardCap);
+            int totalCap = checked(foodCap + coinCap + shieldCap + energyCap);
+            if (_active.Capacity < totalCap)
+                _active.Capacity = totalCap;
+
+            EnsureAvailable(PickupType.Food, foodCap);
+            EnsureAvailable(PickupType.Coin, coinCap);
+            EnsureAvailable(PickupType.Shield, shieldCap);
+            EnsureAvailable(PickupType.Energy, energyCap);
+        }
+
         /// <summary>
         /// Acquire (rent-or-instantiate) a pickup of <paramref name="type"/> at a GAMEPLAY-PIXEL
         /// position (corner-origin, +Y down).
         /// </summary>
-        public Pickup Acquire(PickupType type, Vector2 positionPx)
+        public Pickup Acquire(PickupType type, PickupSource source, Vector2 positionPx)
         {
             EnsureInitialized();
 
             var pickup = Rent(type);
             Vector3 positionUnits = PxToUnits(positionPx);
-            pickup.OnAcquired(positionPx, positionUnits);
+            int acquisitionId = _nextAcquisitionId;
+            _nextAcquisitionId = checked(_nextAcquisitionId + 1);
+            pickup.OnAcquired(source, positionPx, positionUnits, acquisitionId);
             pickup.gameObject.SetActive(true);
             _active.Add(pickup);
             return pickup;
@@ -122,6 +184,24 @@ namespace CapySwarm.Game
             EnsureInitialized();
             for (int i = _active.Count - 1; i >= 0; i--)
                 Release(_active[i]);
+            _nextAcquisitionId = 1;
+        }
+
+        /// <summary>Finds the currently-active lifecycle with the given per-round identity.</summary>
+        public bool TryGetActiveAcquisition(int acquisitionId, out Pickup pickup)
+        {
+            for (int i = 0; i < _active.Count; i++)
+            {
+                Pickup candidate = _active[i];
+                if (candidate != null && candidate.AcquisitionId == acquisitionId)
+                {
+                    pickup = candidate;
+                    return true;
+                }
+            }
+
+            pickup = null;
+            return false;
         }
 
         private Pickup Rent(PickupType type)
@@ -146,6 +226,22 @@ namespace CapySwarm.Game
                 instance.gameObject.SetActive(false);
                 stack.Push(instance);
             }
+        }
+
+        private void EnsureAvailable(PickupType type, int targetCount)
+        {
+            int activeOfType = ActiveCount(type);
+            int missing = targetCount - activeOfType - _inactive[type].Count;
+            if (missing > 0)
+                Prewarm(type, missing);
+        }
+
+        internal int ActiveCapacity => _active.Capacity;
+
+        internal int AvailableCount(PickupType type)
+        {
+            EnsureInitialized();
+            return ActiveCount(type) + _inactive[type].Count;
         }
 
         private Pickup InstantiatePrefab(PickupType type)

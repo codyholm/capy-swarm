@@ -17,7 +17,7 @@ namespace CapySwarm.Game
         [SerializeField] private SpriteRenderer _glow;
 
         [Tooltip("Food-only: variant icons GameRng-selects among on every Acquire (authored " +
-                 "SpawnController.SpawnFood + PickupIconFactory.GetFoodVariantIcon intent — see the " +
+                 "ambient Food factory + PickupIconFactory.GetFoodVariantIcon intent — see the " +
                  "earlier requirement Decision Log for why real authored never actually shows the variety). Left empty " +
                  "on the Coin/Shield/Energy prefabs.")]
         [SerializeField] private Sprite[] _foodVariantIcons = Array.Empty<Sprite>();
@@ -32,9 +32,23 @@ namespace CapySwarm.Game
 
         public PickupType Type => _type;
 
+        /// <summary>Lifecycle provenance assigned on every pool acquisition.</summary>
+        public PickupSource Source { get; private set; }
+
+        /// <summary>
+        /// Deterministic per-round identity for this acquisition. A pooled object receives a fresh
+        /// value every time it is rented, so object identity cannot make two distinct lifecycles
+        /// look like the same pickup.
+        /// </summary>
+        public int AcquisitionId { get; private set; }
+
         /// <summary>Last position this pickup was placed at, in GAMEPLAY PIXELS (corner-origin, +Y
         /// down) — the space SpawnController/SpawnHelper produce. Set by <see cref="PickupPool"/>.</summary>
         public Vector2 PositionPx { get; private set; }
+
+        /// <summary>Accumulated gameplay lifetime in seconds. SpawningOrchestrator advances this with
+        /// injected simulation dt; it is intentionally independent of the cosmetic glow animation.</summary>
+        public float AgeSeconds { get; internal set; }
 
         public SpriteRenderer Icon => _icon;
         public SpriteRenderer Shadow => _shadow;
@@ -80,12 +94,19 @@ namespace CapySwarm.Game
         /// instance carries variants, and resets the glow pulse phase/scale so a reused pooled
         /// instance doesn't inherit stale pulse state from its previous life.
         /// </summary>
-        internal void OnAcquired(Vector2 positionPx, Vector3 positionUnits)
+        internal void OnAcquired(
+            PickupSource source,
+            Vector2 positionPx,
+            Vector3 positionUnits,
+            int acquisitionId)
         {
             CacheChildren();
             CaptureGlowBaseScale();
 
             PositionPx = positionPx;
+            Source = source;
+            AcquisitionId = acquisitionId;
+            AgeSeconds = 0f;
             transform.position = positionUnits;
 
             if (_foodVariantIcons != null && _foodVariantIcons.Length > 0)

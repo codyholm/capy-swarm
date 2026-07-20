@@ -123,6 +123,11 @@ namespace CapySwarm.Game
         internal int CaptureIndex => _captureIndex;
         internal int PeriodicCaptureLimit => _periodicCaptureLimit;
         internal int PeriodicCaptureCount => _periodicCaptureCount;
+        internal bool WillCaptureOnNextTick =>
+            IsEnabled &&
+            !_busy &&
+            _periodicCaptureCount < _periodicCaptureLimit &&
+            _frameCounter + 1 >= _everyFrames;
 
         private void CaptureCurrent(Camera viewport)
         {

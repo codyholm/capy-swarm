@@ -632,7 +632,8 @@ namespace CapySwarm.Game.Orchestrators
             if (type != PickupType.Food || ctx?.Pickups == null || ctx.State?.ArenaConfig == null)
                 return AbilityPickupSpawnAttemptResult.AtCapacity;
 
-            if (ctx.ActiveCount(PickupType.Food) >= ctx.State.ArenaConfig.MaxFoodCount)
+            if (ctx.ActiveCount(PickupType.Food, PickupSource.Ambient) >=
+                ctx.State.ArenaConfig.MaxFoodCount)
                 return AbilityPickupSpawnAttemptResult.AtCapacity;
 
             float foodClearance = GameConstants.FoodRadius + 6f;
@@ -645,7 +646,8 @@ namespace CapySwarm.Game.Orchestrators
                 return AbilityPickupSpawnAttemptResult.InvalidPlacement;
             }
 
-            SpawnController.SpawnFood(ctx.Pickups, positionPx);
+            SpawnController.SpawnPickup(
+                ctx.Pickups, PickupType.Food, PickupSource.Ambient, positionPx);
             return AbilityPickupSpawnAttemptResult.Spawned;
         }
 

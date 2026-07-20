@@ -124,13 +124,69 @@ namespace CapySwarm.Tests
         [Test]
         public void Acquire_ActivatesAndTracksInstance()
         {
-            var pickup = _pool.Acquire(PickupType.Coin, new Vector2(4860f, 4860f));
+            var pickup = _pool.Acquire(PickupType.Coin, PickupSource.Ambient, new Vector2(4860f, 4860f));
 
             Assert.IsNotNull(pickup);
             Assert.IsTrue(pickup.gameObject.activeSelf, "Acquired pickup must be active.");
             Assert.AreEqual(PickupType.Coin, pickup.Type);
+            Assert.AreEqual(PickupSource.Ambient, pickup.Source);
             Assert.AreEqual(1, _pool.ActiveCount(PickupType.Coin));
             Assert.AreEqual(1, _pool.Active.Count);
+        }
+
+        [Test]
+        public void ReleaseAndReacquire_ResetsSourceAndAgeInBothDirections()
+        {
+            Pickup pickup = _pool.Acquire(
+                PickupType.Coin, PickupSource.BattleReward, Vector2.zero);
+            int rewardAcquisitionId = pickup.AcquisitionId;
+            pickup.AgeSeconds = 37f;
+            _pool.Release(pickup);
+
+            Pickup ambient = _pool.Acquire(
+                PickupType.Coin, PickupSource.Ambient, Vector2.one);
+            int ambientAcquisitionId = ambient.AcquisitionId;
+            Assert.AreSame(pickup, ambient);
+            Assert.Greater(ambient.AcquisitionId, rewardAcquisitionId);
+            Assert.AreEqual(PickupSource.Ambient, ambient.Source);
+            Assert.AreEqual(0f, ambient.AgeSeconds);
+
+            ambient.AgeSeconds = 12f;
+            _pool.Release(ambient);
+            Pickup reward = _pool.Acquire(
+                PickupType.Coin, PickupSource.BattleReward, Vector2.zero);
+            Assert.AreSame(ambient, reward);
+            Assert.Greater(reward.AcquisitionId, ambientAcquisitionId);
+            Assert.AreEqual(PickupSource.BattleReward, reward.Source);
+            Assert.AreEqual(0f, reward.AgeSeconds);
+        }
+
+        [Test]
+        public void ActiveCount_WithSourceSeparatesAmbientAndRewardCoins()
+        {
+            _pool.Acquire(PickupType.Coin, PickupSource.Ambient, Vector2.zero);
+            _pool.Acquire(PickupType.Coin, PickupSource.BattleReward, Vector2.zero);
+
+            Assert.AreEqual(2, _pool.ActiveCount(PickupType.Coin));
+            Assert.AreEqual(1, _pool.ActiveCount(PickupType.Coin, PickupSource.Ambient));
+            Assert.AreEqual(1, _pool.ActiveCount(PickupType.Coin, PickupSource.BattleReward));
+        }
+
+        [Test]
+        public void PrepareForRound_ReservesAndPrewarmsFullBoundIdempotently()
+        {
+            _pool.PrepareForRound(60, 100, 3, 8, 200);
+
+            Assert.GreaterOrEqual(_pool.ActiveCapacity, 371);
+            Assert.GreaterOrEqual(_pool.AvailableCount(PickupType.Food), 60);
+            Assert.GreaterOrEqual(_pool.AvailableCount(PickupType.Coin), 300);
+            Assert.GreaterOrEqual(_pool.AvailableCount(PickupType.Shield), 3);
+            Assert.GreaterOrEqual(_pool.AvailableCount(PickupType.Energy), 8);
+
+            int childCount = _poolGo.transform.childCount;
+            _pool.PrepareForRound(20, 10, 1, 3, 20);
+            Assert.AreEqual(childCount, _poolGo.transform.childCount,
+                "Equal-or-smaller preparation must not instantiate again.");
         }
 
         [Test]
@@ -139,7 +195,7 @@ namespace CapySwarm.Tests
             // Default bounds (ArenaDefinition.DefaultWorldBoundsUnits) are centered on the origin;
             // (4860, 4860) is the exact gameplay-px arena center (9720/2) per ArenaLoader's own
             // hand-verified conversions.
-            var pickup = _pool.Acquire(PickupType.Food, new Vector2(4860f, 4860f));
+            var pickup = _pool.Acquire(PickupType.Food, PickupSource.Ambient, new Vector2(4860f, 4860f));
             Assert.AreEqual(Vector3.zero, pickup.transform.position);
         }
 
@@ -148,7 +204,7 @@ namespace CapySwarm.Tests
         {
             // Gameplay px origin (0,0) is the corner-origin, +Y-down top-left of the arena; in view
             // units (centered, +Y up) that's (boundsMin.x, boundsMax.y) — top-left of the bounds Rect.
-            var pickup = _pool.Acquire(PickupType.Shield, new Vector2(0f, 0f));
+            var pickup = _pool.Acquire(PickupType.Shield, PickupSource.Ambient, new Vector2(0f, 0f));
             var pos = pickup.transform.position;
             Assert.AreEqual(-BoundsHalfExtentUnits, pos.x, 1e-3f);
             Assert.AreEqual(BoundsHalfExtentUnits, pos.y, 1e-3f);
@@ -158,14 +214,14 @@ namespace CapySwarm.Tests
         public void Acquire_RecordsPositionPx_Verbatim()
         {
             var px = new Vector2(1234f, 5678f);
-            var pickup = _pool.Acquire(PickupType.Energy, px);
+            var pickup = _pool.Acquire(PickupType.Energy, PickupSource.Ambient, px);
             Assert.AreEqual(px, pickup.PositionPx);
         }
 
         [Test]
         public void Release_DeactivatesAndUntracks()
         {
-            var pickup = _pool.Acquire(PickupType.Shield, Vector2.zero);
+            var pickup = _pool.Acquire(PickupType.Shield, PickupSource.Ambient, Vector2.zero);
             _pool.Release(pickup);
 
             Assert.IsFalse(pickup.gameObject.activeSelf, "Released pickup must be deactivated.");
@@ -176,9 +232,9 @@ namespace CapySwarm.Tests
         [Test]
         public void Release_ThenAcquireSameType_ReusesTheSameInstance()
         {
-            var first = _pool.Acquire(PickupType.Energy, Vector2.zero);
+            var first = _pool.Acquire(PickupType.Energy, PickupSource.Ambient, Vector2.zero);
             _pool.Release(first);
-            var second = _pool.Acquire(PickupType.Energy, new Vector2(100f, 100f));
+            var second = _pool.Acquire(PickupType.Energy, PickupSource.Ambient, new Vector2(100f, 100f));
 
             Assert.AreSame(first, second, "PickupPool must reuse a released instance, not instantiate a new one.");
         }
@@ -186,35 +242,44 @@ namespace CapySwarm.Tests
         [Test]
         public void Acquire_BeyondPrewarm_GrowsPoolWithNewInstances()
         {
-            // ShieldMaxCount=1 -> the default shield prewarm is exactly 1; acquiring two shields
-            // concurrently (both active, none released) must lazily grow the pool with a distinct
-            // second instance rather than throwing or returning the same one twice.
-            var first = _pool.Acquire(PickupType.Shield, Vector2.zero);
-            var second = _pool.Acquire(PickupType.Shield, Vector2.zero);
+            // ShieldMaxCount=3 -> the default shield prewarm is exactly 3; acquiring four shields
+            // concurrently (all active, none released) must lazily grow the pool with a distinct
+            // fourth instance rather than throwing or returning an active instance twice.
+            var first = _pool.Acquire(PickupType.Shield, PickupSource.Ambient, Vector2.zero);
+            var second = _pool.Acquire(PickupType.Shield, PickupSource.Ambient, Vector2.zero);
+            var third = _pool.Acquire(PickupType.Shield, PickupSource.Ambient, Vector2.zero);
+            var fourth = _pool.Acquire(PickupType.Shield, PickupSource.Ambient, Vector2.zero);
 
             Assert.AreNotSame(first, second);
-            Assert.AreEqual(2, _pool.ActiveCount(PickupType.Shield));
+            Assert.AreNotSame(second, third);
+            Assert.AreNotSame(third, fourth);
+            Assert.AreEqual(4, _pool.ActiveCount(PickupType.Shield));
         }
 
         [Test]
         public void ReleaseAll_ClearsEveryActivePickup()
         {
-            _pool.Acquire(PickupType.Food, Vector2.zero);
-            _pool.Acquire(PickupType.Coin, Vector2.zero);
-            _pool.Acquire(PickupType.Shield, Vector2.zero);
-            _pool.Acquire(PickupType.Energy, Vector2.zero);
+            _pool.Acquire(PickupType.Food, PickupSource.Ambient, Vector2.zero);
+            _pool.Acquire(PickupType.Coin, PickupSource.Ambient, Vector2.zero);
+            _pool.Acquire(PickupType.Shield, PickupSource.Ambient, Vector2.zero);
+            _pool.Acquire(PickupType.Energy, PickupSource.Ambient, Vector2.zero);
             Assert.AreEqual(4, _pool.Active.Count);
 
             _pool.ReleaseAll();
 
             Assert.AreEqual(0, _pool.Active.Count);
+
+            Pickup firstNextRound = _pool.Acquire(
+                PickupType.Food, PickupSource.Ambient, Vector2.zero);
+            Assert.AreEqual(1, firstNextRound.AcquisitionId,
+                "round reset must restart deterministic acquisition identity");
         }
 
         [Test]
         public void Acquire_Food_RollsIconFromTheFourRealVariants()
         {
             var validNames = new[] { "tomato", "cabbage", "corn", "turnip" };
-            var pickup = _pool.Acquire(PickupType.Food, Vector2.zero);
+            var pickup = _pool.Acquire(PickupType.Food, PickupSource.Ambient, Vector2.zero);
 
             CollectionAssert.Contains(validNames, pickup.Icon.sprite.texture.name,
                 "Food's rolled icon must be one of the four real authored-sourced variant textures.");
@@ -223,13 +288,13 @@ namespace CapySwarm.Tests
         [Test]
         public void Acquire_NonFoodTypes_NeverChangeTheirBakedIcon()
         {
-            var coin = _pool.Acquire(PickupType.Coin, Vector2.zero);
+            var coin = _pool.Acquire(PickupType.Coin, PickupSource.Ambient, Vector2.zero);
             Assert.AreEqual("coin", coin.Icon.sprite.texture.name);
 
-            var shield = _pool.Acquire(PickupType.Shield, Vector2.zero);
+            var shield = _pool.Acquire(PickupType.Shield, PickupSource.Ambient, Vector2.zero);
             Assert.AreEqual("shield", shield.Icon.sprite.texture.name);
 
-            var energy = _pool.Acquire(PickupType.Energy, Vector2.zero);
+            var energy = _pool.Acquire(PickupType.Energy, PickupSource.Ambient, Vector2.zero);
             Assert.AreEqual("energy", energy.Icon.sprite.texture.name);
         }
     }

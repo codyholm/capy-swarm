@@ -73,6 +73,28 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void FoodDistributionTuning_MatchesApprovedValues()
+        {
+            AssertFloat(GameConstants.PickupSpawnSpreadFactor).IsEqual(0.9f);
+            AssertFloat(GameConstants.BotSpawnSpreadFactor).IsEqual(0.9f);
+        }
+
+        [TestCase]
+        public void PickupStreamTuning_MatchesApprovedValues()
+        {
+            AssertFloat(GameConstants.AmbientReplacementMinimumAgeSeconds).IsEqual(15f);
+            AssertFloat(GameConstants.AmbientReplacementProtectedRangePx).IsEqual(1400f);
+            AssertInt(GameConstants.AmbientCoinMaxCount).IsEqual(100);
+            AssertFloat(GameConstants.AmbientCoinSpawnIntervalSeconds).IsEqual(4f);
+            AssertInt(GameConstants.AmbientCoinRequestCount).IsEqual(2);
+            AssertInt(GameConstants.ShieldMaxCount).IsEqual(3);
+            AssertFloat(GameConstants.ShieldSpawnInterval).IsEqual(20f);
+            AssertFloat(GameConstants.RewardCoinExpiryMinimumAgeSeconds).IsEqual(60f);
+            AssertFloat(GameConstants.RewardCoinExpiryProtectedRangePx).IsEqual(1400f);
+            AssertInt(GameConstants.RewardCoinHardCap).IsEqual(200);
+        }
+
+        [TestCase]
         public void CalculateScore_MaxHerd10_Bots5_Returns200()
         {
             // 10*10 + 5*20 = 100 + 100 = 200
@@ -123,5 +145,6 @@ namespace CapySwarm.Tests
             AssertFloat(GameConstants.DefaultBotLeaderScale).IsEqual(1.0f);
             AssertFloat(GameConstants.DefaultBotFollowerScale).IsEqual(1.0f);
         }
+
     }
 }

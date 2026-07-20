@@ -1,5 +1,6 @@
 namespace CapySwarm.Tests
 {
+    using System.Globalization;
     using CapySwarm.Game;
     using static CapySwarm.Testing.Assertions;
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
@@ -108,6 +109,49 @@ namespace CapySwarm.Tests
             AssertString(CapyTestLog.LastFormattedLine).Contains("player_size=5");
 
             CapyTestLog.Disable();
+        }
+
+        [TestCase]
+        public void PickupStreamAttempt_WhenEnabled_LogsExactOrderedSchemaWithInvariantNumbers()
+        {
+            CultureInfo previous = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            CapyTestLog.Enable();
+            try
+            {
+                CapyTestLog.PickupStreamAttempt(
+                    240, 4.5f, "ambient_coin", "ambient", 1, 2, 2, 1, 1, 0,
+                    100, 109, 309, "10.25,20.5", "30.75,40.125");
+
+                AssertString(CapyTestLog.LastFormattedLine).IsEqual(
+                    "CAPYTEST v=1 event=pickup_stream_attempt frame=240 t_seconds=4.5 " +
+                    "stream=ambient_coin source=ambient pending_before=1 new_request=2 attempted=2 " +
+                    "normal_spawned=1 replaced=1 pending_after=0 stream_active=100 source_active=109 " +
+                    "total_active=309 normal_positions=10.25,20.5 replacement_positions=30.75,40.125");
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        }
+
+        [TestCase]
+        public void PickupRewardAndLifecycle_WhenEnabled_LogExactOrderedSchemas()
+        {
+            CapyTestLog.Enable();
+
+            CapyTestLog.PickupRewardBatch(300, 5f, 5, 5, 3, 198, 200, 500f, 700f);
+            AssertString(CapyTestLog.LastFormattedLine).IsEqual(
+                "CAPYTEST v=1 event=pickup_reward_batch frame=300 t_seconds=5 requested=5 spawned=5 " +
+                "overflow_forfeited=3 active_before=198 active_after=200 defeat_x=500 defeat_y=700");
+
+            CapyTestLog.PickupLifecycle(
+                301, 5.25f, "expired", "coin", "battle_reward",
+                200, 199, 371, 370, 1900.5f, 800.25f);
+            AssertString(CapyTestLog.LastFormattedLine).IsEqual(
+                "CAPYTEST v=1 event=pickup_lifecycle frame=301 t_seconds=5.25 action=expired " +
+                "type=coin source=battle_reward source_active_before=200 source_active_after=199 " +
+                "total_active_before=371 total_active_after=370 position_x=1900.5 position_y=800.25");
         }
 
         [TestCase]

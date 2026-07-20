@@ -190,6 +190,134 @@ namespace CapySwarm.Tests
             yield break;
         }
 
+        [UnityTest]
+        public IEnumerator TrySpawnPickup_PicnicPatchFoodJoinsAmbientMembership()
+        {
+            Pickup initialFood = null;
+            for (int i = 0; i < _ctx.Pickups.Active.Count; i++)
+            {
+                Pickup pickup = _ctx.Pickups.Active[i];
+                if (pickup.Type == PickupType.Food)
+                {
+                    Assert.AreEqual(PickupSource.Ambient, pickup.Source,
+                        "round-start Food must share ordinary ambient membership");
+                    initialFood = pickup;
+                    break;
+                }
+            }
+            Assert.IsNotNull(initialFood, "round bootstrap must create initial Food");
+            int before = _ctx.ActiveCount(PickupType.Food, PickupSource.Ambient);
+
+            AbilityPickupSpawnAttemptResult result = _context.TrySpawnPickup(
+                initialFood.PositionPx, PickupType.Food);
+
+            Assert.AreEqual(AbilityPickupSpawnAttemptResult.Spawned, result);
+            Assert.AreEqual(before + 1,
+                _ctx.ActiveCount(PickupType.Food, PickupSource.Ambient));
+            Pickup gardenFood = _ctx.Pickups.Active[_ctx.Pickups.Active.Count - 1];
+            Assert.AreEqual(PickupType.Food, gardenFood.Type);
+            Assert.AreEqual(PickupSource.Ambient, gardenFood.Source);
+            yield break;
+        }
+
+        [UnityTest]
+        public IEnumerator TrySpawnPickup_AtFoodCapDoesNotEvictOrReplace()
+        {
+            Pickup retained = null;
+            for (int i = 0; i < _ctx.Pickups.Active.Count; i++)
+            {
+                Pickup pickup = _ctx.Pickups.Active[i];
+                if (pickup.Type == PickupType.Food)
+                {
+                    retained = pickup;
+                    break;
+                }
+            }
+            Assert.IsNotNull(retained);
+            retained.AgeSeconds = 30f;
+
+            int foodCap = _ctx.State.ArenaConfig.MaxFoodCount;
+            while (_ctx.ActiveCount(PickupType.Food, PickupSource.Ambient) < foodCap)
+            {
+                SpawnController.SpawnPickup(
+                    _ctx.Pickups,
+                    PickupType.Food,
+                    PickupSource.Ambient,
+                    _controller.PlayerHerd.LeaderPosition);
+            }
+
+            AbilityPickupSpawnAttemptResult result = _context.TrySpawnPickup(
+                retained.PositionPx, PickupType.Food);
+
+            Assert.AreEqual(AbilityPickupSpawnAttemptResult.AtCapacity, result);
+            Assert.AreEqual(foodCap,
+                _ctx.ActiveCount(PickupType.Food, PickupSource.Ambient));
+            Assert.IsTrue(_ctx.Pickups.IsActive(retained));
+            Assert.AreEqual(30f, retained.AgeSeconds,
+                "Garden admission must not invoke ambient replacement when Food is full");
+            yield break;
+        }
+
+        [UnityTest]
+        public IEnumerator TrySpawnPickup_PicnicPatchFoodParticipatesInAmbientReplacement()
+        {
+            Vector2 playerPosition = _controller.PlayerHerd.LeaderPosition;
+            var candidates = new[]
+            {
+                playerPosition + new Vector2(2000f, 0f),
+                playerPosition + new Vector2(-2000f, 0f),
+                playerPosition + new Vector2(0f, 2000f),
+                playerPosition + new Vector2(0f, -2000f),
+            };
+            float clearance = GameConstants.FoodRadius + 6f;
+            Vector2 gardenPosition = default;
+            bool found = false;
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (!SpawningOrchestrator.IsSpawnCandidateValid(
+                        _ctx, candidates[i], clearance, clearance))
+                {
+                    continue;
+                }
+
+                gardenPosition = candidates[i];
+                found = true;
+                break;
+            }
+            Assert.IsTrue(found, "fixture requires one valid distant Garden candidate");
+            Assert.AreEqual(
+                AbilityPickupSpawnAttemptResult.Spawned,
+                _context.TrySpawnPickup(gardenPosition, PickupType.Food));
+            Pickup gardenFood = _ctx.Pickups.Active[_ctx.Pickups.Active.Count - 1];
+
+            for (int i = 0; i < _ctx.Pickups.Active.Count; i++)
+            {
+                Pickup pickup = _ctx.Pickups.Active[i];
+                if (pickup.Type == PickupType.Food)
+                    pickup.AgeSeconds = object.ReferenceEquals(pickup, gardenFood) ? 15f : 0f;
+            }
+
+            int foodCap = _ctx.State.ArenaConfig.MaxFoodCount;
+            while (_ctx.ActiveCount(PickupType.Food, PickupSource.Ambient) < foodCap)
+            {
+                SpawnController.SpawnPickup(
+                    _ctx.Pickups,
+                    PickupType.Food,
+                    PickupSource.Ambient,
+                    playerPosition);
+            }
+
+            PickupStreamDefinition foodDefinition = _ctx.GetPickupStreamDefinition(PickupStreamId.Food);
+            new SpawningOrchestrator().UpdateSpawning(_ctx, foodDefinition.CadenceSeconds);
+
+            Assert.AreEqual(foodCap,
+                _ctx.ActiveCount(PickupType.Food, PickupSource.Ambient));
+            Assert.IsTrue(_ctx.Pickups.IsActive(gardenFood));
+            Assert.AreEqual(0f, gardenFood.AgeSeconds,
+                "the eligible Garden member should be recycled through ordinary ambient replacement");
+            yield break;
+        }
+
 
         [UnityTest]
         public IEnumerator DamageBotHerd_NonLethalDamageShrinksBotWithoutDefeat()
@@ -216,6 +344,8 @@ namespace CapySwarm.Tests
 
             int botsDefeatedBefore = _ctx.State.BotsDefeated;
             int pendingBefore = _ctx.PendingBotRespawns.Count;
+            int rewardsBefore = _ctx.ActiveCount(PickupType.Coin, PickupSource.BattleReward);
+            int expectedRewards = BattleHelper.GetDefeatCoins(bot.TotalSize);
 
             bool defeated = _context.DamageBotHerd(snapshot.Handle, 999, AbilityId.ThunderLash, bot.LeaderPosition);
 
@@ -225,6 +355,10 @@ namespace CapySwarm.Tests
             Assert.AreEqual(botsDefeatedBefore + 1, _ctx.State.BotsDefeated);
             Assert.AreEqual(pendingBefore + 1, _ctx.PendingBotRespawns.Count,
                 "the ability defeat must schedule a respawn through the SAME path battle defeats use (shared behavior).");
+            Assert.AreEqual(
+                rewardsBefore + expectedRewards,
+                _ctx.ActiveCount(PickupType.Coin, PickupSource.BattleReward),
+                "ability defeats must use the same earned-reward lifecycle as battle defeats");
             StringAssert.Contains("event=ability_defeat", CapyTestLog.LastFormattedLine);
             StringAssert.Contains("ability_id=ThunderLash", CapyTestLog.LastFormattedLine);
             yield break;

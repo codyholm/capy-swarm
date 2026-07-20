@@ -132,9 +132,6 @@ namespace CapySwarm.Editor.Build
             new PropInstance("MallSign", "MallSign", 512, 50),
         };
 
-        private static readonly Vector2 FoodSpawnauthored = new Vector2(512, 400);
-        private static readonly Vector2 BotSpawnauthored = new Vector2(768, 250);
-
         // ======================================================================================
         //  Entry points
         // ======================================================================================
@@ -262,8 +259,7 @@ namespace CapySwarm.Editor.Build
 
                 BuildBackground(arena.transform, def.WorldBounds);
 
-                // Props spread outward to fill the arena; FoodSpawn stays unstretched at the arena
-                // center while BotSpawn stretches like the props (see the spawn-marker calls below).
+                // Props spread outward to fill the arena.
                 Vector2 stretch = AuthoredCoordinateConverter.ComputeStretch(authoredCenter, def.WorldBounds.width * PPU, MaxStretch);
 
                 var props = new GameObject("Props");
@@ -277,11 +273,6 @@ namespace CapySwarm.Editor.Build
                     go.name = inst.Name;
                     go.transform.localPosition = AuthoredCoordinateConverter.PosToUnityStretched(inst.authoredPos, authoredCenter, stretch, PPU);
                 }
-
-                var spawnPoints = new GameObject(ArenaDefinition.SpawnPointsChildName);
-                spawnPoints.transform.SetParent(arena.transform, false);
-                AddSpawnMarker(spawnPoints.transform, "FoodSpawn", FoodSpawnauthored);
-                AddStretchedSpawnMarker(spawnPoints.transform, "BotSpawn", BotSpawnauthored, stretch);
 
                 var prefab = PrefabUtility.SaveAsPrefabAsset(arena, MallPrefabPath);
                 if (prefab == null)
@@ -312,20 +303,6 @@ namespace CapySwarm.Editor.Build
             sr.tileMode = SpriteTileMode.Continuous;
             sr.size = new Vector2(boundsUnits.width / scale, boundsUnits.height / scale);
             sr.sortingOrder = -1000; // behind every prop/shadow
-        }
-
-        private static void AddSpawnMarker(Transform parent, string name, Vector2 authoredPosition)
-        {
-            var marker = new GameObject(name);
-            marker.transform.SetParent(parent, false);
-            marker.transform.localPosition = AuthoredPositionToUnity(authoredPosition);
-        }
-
-        private static void AddStretchedSpawnMarker(Transform parent, string name, Vector2 authoredPosition, Vector2 stretch)
-        {
-            var marker = new GameObject(name);
-            marker.transform.SetParent(parent, false);
-            marker.transform.localPosition = AuthoredCoordinateConverter.PosToUnityStretched(authoredPosition, authoredCenter, stretch, PPU);
         }
 
         // Upserts the Mall entry WITHOUT touching any other arena's registration (decision
@@ -369,9 +346,6 @@ namespace CapySwarm.Editor.Build
         // ======================================================================================
         //  Conversion + asset helpers
         // ======================================================================================
-
-        private static Vector3 AuthoredPositionToUnity(Vector2 authoredPosition)
-            => AuthoredCoordinateConverter.PosToUnity(authoredPosition, authoredCenter, PPU);
 
         private static Vector3 PixelOffsetToWorld(Vector2 offsetPx)
             => AuthoredCoordinateConverter.OffsetToUnity(offsetPx, PPU);

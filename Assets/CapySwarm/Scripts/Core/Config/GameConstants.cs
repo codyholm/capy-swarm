@@ -229,18 +229,34 @@ public static class GameConstants
 
     // ==================== FOOD SYSTEM ====================
     public const float FoodSpawnRatePerSecond = 4f;   // Food spawns per second
-    public const int FoodMaxCount = 40;               // Max food items at once
+
+    // ==================== SPAWN / AMBIENT DISTRIBUTION TUNING ====================
+    /// <summary>Minimum pickup age before distant ambient supply may be replaced.</summary>
+    public const float AmbientReplacementMinimumAgeSeconds = 15f;
+    public const float AmbientReplacementProtectedRangePx = 1400f;
+
+    /// <summary>Design-viewport half-size multiplier for the pickup spawn and respawn halo.</summary>
+    public const float PickupSpawnSpreadFactor = 0.9f;
+
+    /// <summary>Design-viewport half-size multiplier for bot spawn and respawn placement.</summary>
+    public const float BotSpawnSpreadFactor = 0.9f;
+
     public const int InitialFoodCount = 20;           // Food spawned at round start
+
+    // ==================== FOOD COLLECTION / GROWTH ====================
     public const int FoodGrowthAmount = 1;            // Segments added per food collected
     public const int FoodPerSegment = 1;              // Food required to grow 1 segment
 
     // ==================== COIN SYSTEM ====================
     public const int CoinSpawnBase = 1;               // Base coins per bot defeated
     public const float CoinSpawnRatio = 0.5f;         // Multiply bot size by this ratio
-    public const int CoinMaxCount = 60;               // Max coins on ground at once
-    public const float CoinSpawnInterval = 5f;        // Seconds between random coin spawns
-    public const int CoinSpawnAmountMin = 1;
-    public const int CoinSpawnAmountMax = 3;
+    public const int AmbientCoinMaxCount = 100;
+    public const float AmbientCoinSpawnIntervalSeconds = 4f;
+    public const int AmbientCoinRequestCount = 2;
+
+    public const float RewardCoinExpiryMinimumAgeSeconds = 60f;
+    public const float RewardCoinExpiryProtectedRangePx = 1400f;
+    public const int RewardCoinHardCap = 200;
 
     // ==================== ENERGY SYSTEM ====================
     public const int EnergyMaxCount = 8;              // Max energy pickups on ground at once
@@ -334,7 +350,7 @@ public static class GameConstants
 
     // ==================== SHIELD PICKUP SETTINGS ====================
     public const float ShieldDuration = 10f;          // 10 seconds of immunity
-    public const int ShieldMaxCount = 1;
+    public const int ShieldMaxCount = 3;
     public const float ShieldSpawnInterval = 20f;     // Try to spawn every 20s
     public const float ShieldCollisionRadius = 30f;
 

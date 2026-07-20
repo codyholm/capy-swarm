@@ -37,6 +37,8 @@ namespace CapySwarm.Tests
                     Object.DestroyImmediate(_spawned[i]);
             }
             _spawned.Clear();
+            DemoRng.Reset();
+            DemoRng.ResetDelegates();
         }
 
         // ============================== battle branches ==============================
@@ -76,9 +78,18 @@ namespace CapySwarm.Tests
         [Test]
         public void Battle_Defeat_SpawnsCoinsAndSchedulesRespawn()
         {
-            // player 3 > bot 2 -> player +1, bot -1 -> bot 1 (defeated). GetDefeatCoins(2) = 2 coins.
+            // player 3 > bot 2 -> player +1, bot -1 -> bot 1 (defeated).
             var (ctx, playerHerd, bot) = SetupBattle(playerSize: 3, botSize: 2, botType: EnemyType.Hedgehog);
-            int coinsBefore = ctx.Pickups.ActiveCount(PickupType.Coin);
+            for (int i = 0; i < GameConstants.AmbientCoinMaxCount; i++)
+            {
+                SpawnController.SpawnPickup(
+                    ctx.Pickups,
+                    PickupType.Coin,
+                    PickupSource.Ambient,
+                    new Vector2(100f, 100f));
+            }
+            int ambientBefore = ctx.ActiveCount(PickupType.Coin, PickupSource.Ambient);
+            int rewardsBefore = ctx.ActiveCount(PickupType.Coin, PickupSource.BattleReward);
 
             new CollisionsOrchestrator().CheckBotBattles(ctx, playerHerd.LeaderPosition);
 
@@ -87,8 +98,169 @@ namespace CapySwarm.Tests
             Assert.IsFalse(bot.Visible, "defeated bot is hidden (Visible=false) pending respawn");
             Assert.AreEqual(1, ctx.PendingBotRespawns.Count, "defeated bot is scheduled for respawn");
             Assert.AreSame(bot, ctx.PendingBotRespawns[0].view, "the scheduled bot is the defeated one");
-            Assert.AreEqual(coinsBefore + BattleHelper.GetDefeatCoins(2), ctx.Pickups.ActiveCount(PickupType.Coin),
-                "defeat spawns BattleHelper.GetDefeatCoins(botSizeBefore) coins (1 for botSize 2)");
+            Assert.AreEqual(ambientBefore, ctx.ActiveCount(PickupType.Coin, PickupSource.Ambient),
+                "a full ambient supply must not suppress earned rewards");
+            Assert.AreEqual(
+                rewardsBefore + BattleHelper.GetDefeatCoins(2),
+                ctx.ActiveCount(PickupType.Coin, PickupSource.BattleReward),
+                "defeat spawns BattleHelper.GetDefeatCoins(botSizeBefore) reward coins");
+
+            for (int i = 0; i < ctx.Pickups.Active.Count; i++)
+            {
+                Pickup pickup = ctx.Pickups.Active[i];
+                if (pickup.Type != PickupType.Coin || pickup.Source != PickupSource.BattleReward)
+                    continue;
+
+                Vector2 offset = pickup.PositionPx - bot.LeaderPosition;
+                Assert.That(offset.x, Is.InRange(-20f, 20f));
+                Assert.That(offset.y, Is.InRange(-20f, 20f));
+            }
+        }
+
+        [Test]
+        public void RewardBatch_UsesSeededOffsetsAroundDefeatPosition()
+        {
+            PickupPool pool = BuildPool();
+            GameContext ctx = BuildContext(null, null, pool, elapsed: 0f, hasShield: false);
+            Vector2 defeatPosition = new Vector2(300f, 700f);
+            var expectedRng = new System.Random(42);
+            Vector2 expectedOffset = new Vector2(
+                -20f + ((float)expectedRng.NextDouble() * 40f),
+                -20f + ((float)expectedRng.NextDouble() * 40f));
+            DemoRng.PrintAction = _ => { };
+            DemoRng.WarnAction = _ => { };
+            DemoRng.SeedAction = _ => { };
+            DemoRng.Initialize(42);
+
+            RewardBatchOutcome outcome = SpawningOrchestrator.SpawnBattleRewardCoins(
+                ctx, defeatPosition, 1);
+
+            Assert.AreEqual(1, outcome.Requested);
+            Assert.AreEqual(1, outcome.Spawned);
+            Assert.AreEqual(0, outcome.OverflowForfeited);
+            Assert.AreEqual(0, outcome.ActiveBefore);
+            Assert.AreEqual(1, outcome.ActiveAfter);
+            Pickup reward = FindActive(pool, PickupType.Coin, PickupSource.BattleReward);
+            Assert.AreEqual(defeatPosition + expectedOffset, reward.PositionPx);
+        }
+
+        [Test]
+        public void RewardBatch_AtHardCapForfeitsStableOldestAndSpawnsNewest()
+        {
+            PickupPool pool = BuildPool();
+            GameContext ctx = BuildContext(null, null, pool, elapsed: 0f, hasShield: false);
+            Pickup firstOldest = null;
+            Pickup secondOldest = null;
+            for (int i = 0; i < GameConstants.RewardCoinHardCap; i++)
+            {
+                Pickup reward = SpawnController.SpawnPickup(
+                    pool, PickupType.Coin, PickupSource.BattleReward, new Vector2(i, 0f));
+                reward.AgeSeconds = i < 2 ? 100f : 10f;
+                if (i == 0) firstOldest = reward;
+                if (i == 1) secondOldest = reward;
+            }
+
+            RewardBatchOutcome outcome = SpawningOrchestrator.SpawnBattleRewardCoins(
+                ctx, new Vector2(500f, 500f), 1);
+
+            Assert.AreEqual(1, outcome.Requested);
+            Assert.AreEqual(1, outcome.Spawned);
+            Assert.AreEqual(1, outcome.OverflowForfeited);
+            Assert.AreEqual(GameConstants.RewardCoinHardCap, outcome.ActiveBefore);
+            Assert.AreEqual(GameConstants.RewardCoinHardCap, outcome.ActiveAfter);
+            Assert.AreSame(firstOldest, pool.Active[pool.Active.Count - 1],
+                "equal-age ties must select the first active reward and append its reused instance last");
+            Assert.AreEqual(0f, firstOldest.AgeSeconds);
+            Assert.AreEqual(100f, secondOldest.AgeSeconds,
+                "strict-greater oldest selection must preserve the later equal-age reward");
+        }
+
+        [Test]
+        public void RewardBatch_CrossingHardCapReconcilesWithoutDirectCurrencyCredit()
+        {
+            PickupPool pool = BuildPool();
+            GameContext ctx = BuildContext(null, null, pool, elapsed: 0f, hasShield: false);
+            ctx.State.CoinPickupsCollected = 7;
+            ctx.State.CoinsCollected = 9;
+            for (int i = 0; i < GameConstants.RewardCoinHardCap - 2; i++)
+            {
+                Pickup reward = SpawnController.SpawnPickup(
+                    pool, PickupType.Coin, PickupSource.BattleReward, new Vector2(i, 0f));
+                reward.AgeSeconds = i;
+            }
+
+            RewardBatchOutcome outcome = SpawningOrchestrator.SpawnBattleRewardCoins(
+                ctx, new Vector2(500f, 500f), 5);
+
+            Assert.AreEqual(5, outcome.Requested);
+            Assert.AreEqual(5, outcome.Spawned);
+            Assert.AreEqual(3, outcome.OverflowForfeited);
+            Assert.AreEqual(GameConstants.RewardCoinHardCap - 2, outcome.ActiveBefore);
+            Assert.AreEqual(GameConstants.RewardCoinHardCap, outcome.ActiveAfter);
+            Assert.AreEqual(
+                outcome.ActiveBefore + outcome.Spawned - outcome.OverflowForfeited,
+                outcome.ActiveAfter);
+            Assert.AreEqual(7, ctx.State.CoinPickupsCollected);
+            Assert.AreEqual(9, ctx.State.CoinsCollected,
+                "ground overflow must never convert forfeited rewards into currency");
+        }
+
+        [Test]
+        public void RewardExpiry_UsesAgeAndStrictDistanceBoundariesWithoutTouchingAmbient()
+        {
+            HerdView player = BuildPlayerHerd(1, new Vector2(CenterX, CenterY));
+            PickupPool pool = BuildPool();
+            GameContext ctx = BuildContext(player, null, pool, elapsed: 0f, hasShield: false);
+            ctx.ConfigurePickupStreams();
+
+            Pickup expires = AcquireCoin(
+                pool, PickupSource.BattleReward,
+                player.LeaderPosition + new Vector2(GameConstants.RewardCoinExpiryProtectedRangePx + 1f, 0f),
+                GameConstants.RewardCoinExpiryMinimumAgeSeconds);
+            Pickup exactRange = AcquireCoin(
+                pool, PickupSource.BattleReward,
+                player.LeaderPosition + new Vector2(GameConstants.RewardCoinExpiryProtectedRangePx, 0f),
+                GameConstants.RewardCoinExpiryMinimumAgeSeconds);
+            Pickup young = AcquireCoin(
+                pool, PickupSource.BattleReward,
+                player.LeaderPosition + new Vector2(GameConstants.RewardCoinExpiryProtectedRangePx + 1f, 0f),
+                GameConstants.RewardCoinExpiryMinimumAgeSeconds - 1.01f);
+            Pickup reachesThresholdAfterAging = AcquireCoin(
+                pool, PickupSource.BattleReward,
+                player.LeaderPosition + new Vector2(GameConstants.RewardCoinExpiryProtectedRangePx + 1f, 0f),
+                GameConstants.RewardCoinExpiryMinimumAgeSeconds - 1f);
+            Pickup nearby = AcquireCoin(
+                pool, PickupSource.BattleReward, player.LeaderPosition,
+                GameConstants.RewardCoinExpiryMinimumAgeSeconds + 10f);
+            Pickup ambient = AcquireCoin(
+                pool, PickupSource.Ambient,
+                player.LeaderPosition + new Vector2(GameConstants.RewardCoinExpiryProtectedRangePx + 1f, 0f),
+                GameConstants.RewardCoinExpiryMinimumAgeSeconds + 10f);
+
+            new SpawningOrchestrator().UpdateSpawning(ctx, 1f);
+
+            Assert.IsFalse(pool.IsActive(expires));
+            Assert.IsFalse(pool.IsActive(reachesThresholdAfterAging),
+                "aging to exactly 60 seconds must make a distant reward expire");
+            Assert.IsTrue(pool.IsActive(exactRange));
+            Assert.IsTrue(pool.IsActive(young));
+            Assert.IsTrue(pool.IsActive(nearby));
+            Assert.IsTrue(pool.IsActive(ambient));
+        }
+
+        [Test]
+        public void RewardExpiry_WithoutPlayerPreservesOldDistantReward()
+        {
+            PickupPool pool = BuildPool();
+            GameContext ctx = BuildContext(null, null, pool, elapsed: 0f, hasShield: false);
+            ctx.ConfigurePickupStreams();
+            Pickup reward = AcquireCoin(
+                pool, PickupSource.BattleReward, new Vector2(5000f, 5000f),
+                GameConstants.RewardCoinExpiryMinimumAgeSeconds + 10f);
+
+            new SpawningOrchestrator().UpdateSpawning(ctx, 0f);
+
+            Assert.IsTrue(pool.IsActive(reward));
         }
 
 
@@ -232,6 +404,10 @@ namespace CapySwarm.Tests
 
             Assert.IsTrue(firedPosition.HasValue, "BotDefeated must fire on an ability-caused defeat too.");
             Assert.AreEqual(bot.LeaderPosition, firedPosition.Value);
+            Assert.AreEqual(
+                BattleHelper.GetDefeatCoins(2),
+                ctx.ActiveCount(PickupType.Coin, PickupSource.BattleReward),
+                "ability defeats must use the shared reward ground-lifecycle route");
         }
 
         [Test]
@@ -450,6 +626,32 @@ namespace CapySwarm.Tests
             _spawned.Add(go);
             go.transform.position = worldPos;
             return go.AddComponent<CircleCollider2D>();
+        }
+
+        private static Pickup AcquireCoin(
+            PickupPool pool,
+            PickupSource source,
+            Vector2 position,
+            float age)
+        {
+            Pickup coin = SpawnController.SpawnPickup(pool, PickupType.Coin, source, position);
+            coin.AgeSeconds = age;
+            return coin;
+        }
+
+        private static Pickup FindActive(
+            PickupPool pool,
+            PickupType type,
+            PickupSource source)
+        {
+            for (int i = 0; i < pool.Active.Count; i++)
+            {
+                Pickup pickup = pool.Active[i];
+                if (pickup.Type == type && pickup.Source == source)
+                    return pickup;
+            }
+
+            return null;
         }
     }
 }

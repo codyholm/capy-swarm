@@ -131,9 +131,6 @@ namespace CapySwarm.Editor.Build
             new PropInstance("BeachBallYellow", "BeachBallYellow", 500, 520, -0.3f),
         };
 
-        private static readonly Vector2 FoodSpawnauthored = new Vector2(512, 400);
-        private static readonly Vector2 BotSpawnauthored = new Vector2(300, 500);
-
         // ======================================================================================
         //  Entry points
         // ======================================================================================
@@ -270,8 +267,7 @@ namespace CapySwarm.Editor.Build
 
                 BuildBackground(arena.transform, def.WorldBounds);
 
-                // Props spread outward to fill the arena; FoodSpawn stays unstretched at the arena
-                // center while BotSpawn stretches like the props (see the spawn-marker calls below).
+                // Props spread outward from the authored layout center to fill the arena.
                 // Each obstacle then gets the baked spawn-safety pass so none sits too close to spawn.
                 Vector2 stretch = AuthoredCoordinateConverter.ComputeStretch(authoredCenter, def.WorldBounds.width * PPU, MaxStretch);
 
@@ -294,11 +290,6 @@ namespace CapySwarm.Editor.Build
                     if (inst.RotationRadians != 0f)
                         go.transform.localRotation = Quaternion.Euler(0f, 0f, authoredRotationToUnityDegrees(inst.RotationRadians));
                 }
-
-                var spawnPoints = new GameObject(ArenaDefinition.SpawnPointsChildName);
-                spawnPoints.transform.SetParent(arena.transform, false);
-                AddSpawnMarker(spawnPoints.transform, "FoodSpawn", FoodSpawnauthored);
-                AddStretchedSpawnMarker(spawnPoints.transform, "BotSpawn", BotSpawnauthored, stretch);
 
                 var prefab = PrefabUtility.SaveAsPrefabAsset(arena, PoolPartyPrefabPath);
                 if (prefab == null)
@@ -323,20 +314,6 @@ namespace CapySwarm.Editor.Build
             sr.sprite = LoadSprite(SolidWhitePath);
             sr.color = BackgroundColor;
             sr.sortingOrder = -1000;
-        }
-
-        private static void AddSpawnMarker(Transform parent, string name, Vector2 authoredPosition)
-        {
-            var marker = new GameObject(name);
-            marker.transform.SetParent(parent, false);
-            marker.transform.localPosition = AuthoredPositionToUnity(authoredPosition);
-        }
-
-        private static void AddStretchedSpawnMarker(Transform parent, string name, Vector2 authoredPosition, Vector2 stretch)
-        {
-            var marker = new GameObject(name);
-            marker.transform.SetParent(parent, false);
-            marker.transform.localPosition = AuthoredCoordinateConverter.PosToUnityStretched(authoredPosition, authoredCenter, stretch, PPU);
         }
 
         // Upserts the PoolParty entry WITHOUT touching any other arena's registration (Ohio/NightMarket
@@ -379,9 +356,6 @@ namespace CapySwarm.Editor.Build
         // ======================================================================================
         //  Conversion + asset helpers
         // ======================================================================================
-
-        private static Vector3 AuthoredPositionToUnity(Vector2 authoredPosition)
-            => AuthoredCoordinateConverter.PosToUnity(authoredPosition, authoredCenter, PPU);
 
         private static Vector3 PixelOffsetToWorld(Vector2 offsetPx)
             => AuthoredCoordinateConverter.OffsetToUnity(offsetPx, PPU);

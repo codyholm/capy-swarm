@@ -83,13 +83,55 @@ namespace CapySwarm.Tests
         // ==================== STATIC/PURE LOGIC TESTS ====================
 
         [Test]
-        public void InitialGenericBotCount_SpriteShowcaseEndless_IsZero()
+        public void InitialBotCount_EndlessNullCapOverride_UsesGlobalInitialCount()
         {
             var state = new RoundState
             {
-                ArenaId = ArenaId.SpriteShowcase,
+                ArenaId = ArenaId.Mall,
                 Mode = GameMode.Endless,
-                ArenaConfig = new ArenaConfig { Id = ArenaId.SpriteShowcase }
+                ArenaConfig = new ArenaConfig
+                {
+                    Id = ArenaId.Mall,
+                    Tuning = new ArenaTuning { EndlessMaxBotCountOverride = null },
+                },
+            };
+
+            int botCount = BotManager.GetInitialBotCountForState(state);
+
+            Assert.AreEqual(GameConstants.EndlessInitialBotCount, botCount);
+        }
+
+        [Test]
+        public void InitialBotCount_EndlessCapBelowDefault_UsesAuthoredCap()
+        {
+            var state = new RoundState
+            {
+                ArenaId = ArenaId.Mall,
+                Mode = GameMode.Endless,
+                ArenaConfig = new ArenaConfig
+                {
+                    Id = ArenaId.Mall,
+                    Tuning = new ArenaTuning { EndlessMaxBotCountOverride = 2 },
+                },
+            };
+
+            int botCount = BotManager.GetInitialBotCountForState(state);
+
+            Assert.AreEqual(2, botCount);
+        }
+
+        [Test]
+        public void InitialBotCount_EndlessZeroCap_DisablesBots()
+        {
+            var state = new RoundState
+            {
+                ArenaId = ArenaId.Mall,
+                Mode = GameMode.Endless,
+                ArenaConfig = new ArenaConfig
+                {
+                    Id = ArenaId.Mall,
+                    Tuning = new ArenaTuning { EndlessMaxBotCountOverride = 0 },
+                },
             };
 
             int botCount = BotManager.GetInitialBotCountForState(state);
@@ -98,18 +140,46 @@ namespace CapySwarm.Tests
         }
 
         [Test]
-        public void InitialBotCount_NormalEndless_UsesEndlessInitialCount()
+        public void InitialBotCount_ArcadeZeroOverride_DisablesBots()
         {
             var state = new RoundState
             {
                 ArenaId = ArenaId.Mall,
-                Mode = GameMode.Endless,
-                ArenaConfig = new ArenaConfig { Id = ArenaId.Mall }
+                Mode = GameMode.Arcade,
+                ArenaConfig = new ArenaConfig
+                {
+                    Id = ArenaId.Mall,
+                    Tuning = new ArenaTuning { ArcadeBotCountOverride = 0 },
+                },
             };
 
             int botCount = BotManager.GetInitialBotCountForState(state);
 
-            Assert.AreEqual(GameConstants.EndlessInitialBotCount, botCount);
+            Assert.AreEqual(0, botCount);
+        }
+
+        [TestCase(GameMode.Arcade)]
+        [TestCase(GameMode.Endless)]
+        public void InitialBotCount_SpriteShowcaseAuthoredTuning_DisablesBots(GameMode mode)
+        {
+            var state = new RoundState
+            {
+                ArenaId = ArenaId.SpriteShowcase,
+                Mode = mode,
+                ArenaConfig = new ArenaConfig
+                {
+                    Id = ArenaId.SpriteShowcase,
+                    Tuning = new ArenaTuning
+                    {
+                        ArcadeBotCountOverride = 0,
+                        EndlessMaxBotCountOverride = 0,
+                    },
+                },
+            };
+
+            int botCount = BotManager.GetInitialBotCountForState(state);
+
+            Assert.AreEqual(0, botCount);
         }
 
         // ==================== ACTIVATION CONTRACTS ====================

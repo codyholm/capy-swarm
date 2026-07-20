@@ -7,6 +7,15 @@ using CapySwarm.Game.Abilities;
 
 namespace CapySwarm.Game.Orchestrators
 {
+    internal struct PickupProofExpectation
+    {
+        public bool Enabled;
+        public bool Observed;
+        public int ProtectedAcquisitionId;
+        public int EligibleAcquisitionId;
+        public Vector2 ProtectedPosition;
+    }
+
     /// <summary>
     /// The mutable per-round shared state the plain-C# orchestrators read/write, injected by
     /// <see cref="GameController"/> (decision D9: the MonoBehaviour is a thin shell; the frame logic
@@ -27,7 +36,12 @@ namespace CapySwarm.Game.Orchestrators
 
         // ==================== per-round systems / state ====================
         public RoundState State;
-        public SpawnController SpawnController = new SpawnController();
+        public readonly PickupStreamScheduler PickupStreams = new PickupStreamScheduler();
+        private PickupStreamDefinition _foodStream;
+        private PickupStreamDefinition _ambientCoinStream;
+        private PickupStreamDefinition _shieldStream;
+        private PickupStreamDefinition[] _energyStreams;
+        private bool _pickupStreamsConfigured;
         public DifficultyManager Difficulty;
         public AbilitySystem Abilities;
 
@@ -82,6 +96,134 @@ namespace CapySwarm.Game.Orchestrators
         /// pass copies a food snapshot here and mutates it (nulls out consumed entries) across bots,
         /// so it can't share the buffer <see cref="SnapshotActive"/> hands back.</summary>
         public readonly List<Pickup> BotFoodScratch = new List<Pickup>();
+        public readonly List<PickupReplacementCandidate> PickupCandidateScratch =
+            new List<PickupReplacementCandidate>();
+        public readonly int[] SelectedPickupCandidateIndices = new int[2];
+        public readonly List<Pickup> SelectedPickupReferences = new List<Pickup>(2);
+
+        internal int ReplacementPolicyInvocationCount;
+        internal int PreparedPickupTotalBound { get; private set; }
+        internal readonly PickupProofExpectation[] PickupProofExpectations =
+            new PickupProofExpectation[4];
+        internal bool PickupProofEnabled;
+        internal int PickupProofRewardAcquisitionId;
+        internal Vector2 PickupProofRewardPosition;
+
+        internal bool TryGetPickupProofProtected(
+            PickupStreamId stream,
+            out int acquisitionId)
+        {
+            PickupProofExpectation expectation = PickupProofExpectations[(int)stream];
+            acquisitionId = expectation.ProtectedAcquisitionId;
+            return PickupProofEnabled && expectation.Enabled;
+        }
+
+        public void ConfigurePickupStreams()
+        {
+            ArenaConfig arena = State?.ArenaConfig;
+            if (arena == null)
+                throw new InvalidOperationException("A live arena is required to configure pickup streams.");
+
+            _foodStream = new PickupStreamDefinition(
+                PickupStreamId.Food,
+                PickupType.Food,
+                PickupSource.Ambient,
+                true,
+                arena.MaxFoodCount,
+                SpawnController.GetFoodSpawnIntervalSeconds(
+                    arena.FoodSpawnRatePerSecond,
+                    arena.Tuning?.FoodSpawnRateMultiplier ?? 1f),
+                1,
+                GameConstants.AmbientReplacementMinimumAgeSeconds,
+                GameConstants.AmbientReplacementProtectedRangePx);
+            _ambientCoinStream = new PickupStreamDefinition(
+                PickupStreamId.AmbientCoin,
+                PickupType.Coin,
+                PickupSource.Ambient,
+                true,
+                GameConstants.AmbientCoinMaxCount,
+                GameConstants.AmbientCoinSpawnIntervalSeconds,
+                GameConstants.AmbientCoinRequestCount,
+                GameConstants.AmbientReplacementMinimumAgeSeconds,
+                GameConstants.AmbientReplacementProtectedRangePx);
+            _shieldStream = new PickupStreamDefinition(
+                PickupStreamId.Shield,
+                PickupType.Shield,
+                PickupSource.Ambient,
+                true,
+                GameConstants.ShieldMaxCount,
+                GameConstants.ShieldSpawnInterval,
+                1,
+                GameConstants.AmbientReplacementMinimumAgeSeconds,
+                GameConstants.AmbientReplacementProtectedRangePx);
+
+            int energyLevelCount = (int)Math.Ceiling(
+                (GameConstants.EndlessEnergySpawnIntervalBase -
+                 GameConstants.EndlessEnergySpawnIntervalMin) /
+                GameConstants.EndlessEnergySpawnIntervalReductionPerLevel) + 1;
+            _energyStreams = new PickupStreamDefinition[energyLevelCount];
+            for (int level = 0; level < _energyStreams.Length; level++)
+            {
+                _energyStreams[level] = new PickupStreamDefinition(
+                    PickupStreamId.Energy,
+                    PickupType.Energy,
+                    PickupSource.Ambient,
+                    State.Mode == GameMode.Endless,
+                    GameConstants.EnergyMaxCount,
+                    GameConstants.GetEndlessEnergySpawnInterval(level),
+                    1,
+                    GameConstants.AmbientReplacementMinimumAgeSeconds,
+                    GameConstants.AmbientReplacementProtectedRangePx);
+            }
+
+            PickupStreams.Reset();
+            ReplacementPolicyInvocationCount = 0;
+            Array.Clear(PickupProofExpectations, 0, PickupProofExpectations.Length);
+            PickupProofEnabled = false;
+            PickupProofRewardAcquisitionId = 0;
+            PickupProofRewardPosition = default;
+            _pickupStreamsConfigured = true;
+        }
+
+        public PickupStreamDefinition GetPickupStreamDefinition(PickupStreamId stream)
+        {
+            if (!_pickupStreamsConfigured)
+                throw new InvalidOperationException("Pickup streams must be configured before use.");
+
+            switch (stream)
+            {
+                case PickupStreamId.Food:
+                    return _foodStream;
+                case PickupStreamId.AmbientCoin:
+                    return _ambientCoinStream;
+                case PickupStreamId.Shield:
+                    return _shieldStream;
+                case PickupStreamId.Energy:
+                    int level = Math.Max(0, State?.EnergySpawnRateLevel ?? 0);
+                    return _energyStreams[Math.Min(level, _energyStreams.Length - 1)];
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(stream));
+            }
+        }
+
+        public void PreparePickupScratch(
+            int foodCap,
+            int ambientCoinCap,
+            int shieldCap,
+            int energyCap,
+            int rewardCap)
+        {
+            int coinCap = checked(ambientCoinCap + rewardCap);
+            int totalCap = checked(foodCap + coinCap + shieldCap + energyCap);
+            int maxTypeCount = Math.Max(foodCap, Math.Max(coinCap, Math.Max(shieldCap, energyCap)));
+
+            EnsureCapacity(ActiveScratch, maxTypeCount);
+            EnsureCapacity(BotFoodScratch, foodCap);
+            EnsureCapacity(PickupCandidateScratch, totalCap);
+            EnsureCapacity(SelectedPickupReferences, SelectedPickupCandidateIndices.Length);
+            if (PreparedPickupTotalBound < totalCap)
+                PreparedPickupTotalBound = totalCap;
+        }
 
         /// <summary>The whole arena bounds in gameplay pixels (corner-origin 0..Width/Height).</summary>
         public Rect ArenaBoundsPx => State?.ArenaConfig != null
@@ -112,5 +254,14 @@ namespace CapySwarm.Game.Orchestrators
         }
 
         public int ActiveCount(PickupType type) => Pickups != null ? Pickups.ActiveCount(type) : 0;
+
+        public int ActiveCount(PickupType type, PickupSource source)
+            => Pickups != null ? Pickups.ActiveCount(type, source) : 0;
+
+        private static void EnsureCapacity<T>(List<T> list, int capacity)
+        {
+            if (list.Capacity < capacity)
+                list.Capacity = capacity;
+        }
     }
 }

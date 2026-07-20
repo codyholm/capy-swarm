@@ -26,16 +26,17 @@ namespace CapySwarm.Game
 
             float elapsed = state.ElapsedTime;
             int maxBots = state.ArenaConfig.Tuning?.EndlessMaxBotCountOverride ?? GameConstants.EndlessMaxBotCount;
+            float botSpawnInterval = state.ArenaConfig.Tuning?.EndlessBotSpawnIntervalOverride
+                ?? GameConstants.EndlessBotSpawnInterval;
 
-            // Bot spawning: every 60s starting at t=60. Catch-up while loop (D5) — if bot count is
-            // already at the cap, break WITHOUT advancing LastBotSpawnTime so a freed-up slot
-            // (e.g. a bot defeated) is picked up on a later Update() call instead of losing the tick.
-            while (elapsed - state.LastBotSpawnTime >= GameConstants.EndlessBotSpawnInterval)
+            // Bot spawning uses the arena cadence. If already at the cap, preserve the pending tick
+            // so a later freed-up slot can consume it instead of losing the spawn opportunity.
+            while (elapsed - state.LastBotSpawnTime >= botSpawnInterval)
             {
                 if (_getCurrentBotCount() >= maxBots) break;
 
                 _spawnAdditionalBot();
-                state.LastBotSpawnTime += GameConstants.EndlessBotSpawnInterval;
+                state.LastBotSpawnTime += botSpawnInterval;
                 Debug.Log($"Endless: Spawned additional bot at t={elapsed:F0}s. Total bots: {_getCurrentBotCount()}");
             }
 

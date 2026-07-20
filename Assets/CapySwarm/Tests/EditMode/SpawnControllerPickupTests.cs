@@ -6,10 +6,6 @@ namespace CapySwarm.Tests
     using CapySwarm.Game;
     using CapySwarm.Types;
 
-    /// <summary>
-    /// (SpawnFood/SpawnShield/SpawnEnergy/SpawnCoinAt), now filled against <see cref="PickupPool"/>.
-    /// GetFoodSpawnIntervalSeconds) are untouched and already covered elsewhere; not re-tested here.
-    /// </summary>
     [TestFixture]
     public sealed class SpawnControllerPickupTests
     {
@@ -18,122 +14,103 @@ namespace CapySwarm.Tests
         private GameObject _poolGo;
         private PickupPool _pool;
 
-        private static Pickup LoadPrefab(PickupType type)
-        {
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PrefabDir}/{type}.prefab");
-            Assert.IsNotNull(prefab, $"{type}.prefab not found — run PickupAssetBuilder.BuildAll.");
-            return prefab.GetComponent<Pickup>();
-        }
-
         [SetUp]
         public void SetUp()
         {
             _poolGo = new GameObject("SpawnControllerTestPool");
             _pool = _poolGo.AddComponent<PickupPool>();
             _pool.Configure(
-                LoadPrefab(PickupType.Food), LoadPrefab(PickupType.Coin),
-                LoadPrefab(PickupType.Shield), LoadPrefab(PickupType.Energy));
+                LoadPrefab(PickupType.Food),
+                LoadPrefab(PickupType.Coin),
+                LoadPrefab(PickupType.Shield),
+                LoadPrefab(PickupType.Energy));
         }
 
         [TearDown]
         public void TearDown()
         {
+            CapyTestLog.Disable();
+            CapyTestLog.PrintAction = null;
+            DemoReport.Enable(null);
             if (_poolGo != null)
-            {
                 Object.DestroyImmediate(_poolGo);
-                _poolGo = null;
-            }
+        }
+
+        [TestCase(PickupType.Food, PickupSource.Ambient)]
+        [TestCase(PickupType.Coin, PickupSource.Ambient)]
+        [TestCase(PickupType.Coin, PickupSource.BattleReward)]
+        [TestCase(PickupType.Shield, PickupSource.Ambient)]
+        [TestCase(PickupType.Energy, PickupSource.Ambient)]
+        public void SpawnPickup_AcquiresExactTypeAndSourceWithIconScale(
+            PickupType type,
+            PickupSource source)
+        {
+            Vector2 position = new Vector2(100f, 200f);
+
+            Pickup pickup = SpawnController.SpawnPickup(_pool, type, source, position);
+
+            Assert.IsNotNull(pickup);
+            Assert.AreEqual(type, pickup.Type);
+            Assert.AreEqual(source, pickup.Source);
+            Assert.AreEqual(position, pickup.PositionPx);
+            Assert.AreEqual(Vector3.one * GameConstants.PickupIconScale, pickup.transform.localScale);
         }
 
         [Test]
-        public void SpawnFood_ReturnsActiveFoodPickup_WithIconScaleApplied()
+        public void SpawnPickup_FoodPreservesExistingTelemetry()
         {
-            var food = SpawnController.SpawnFood(_pool, new Vector2(100f, 200f));
+            CapyTestLog.PrintAction = _ => { };
+            CapyTestLog.Enable();
+            DemoReport.Enable("memory://spawn_controller_pickup_tests.json");
+            DemoReport.Begin("test", "endless", seed: null, runSeconds: 1);
 
-            Assert.IsNotNull(food);
-            Assert.AreEqual(PickupType.Food, food.Type);
-            Assert.IsTrue(food.gameObject.activeSelf);
-            Assert.AreEqual(new Vector2(100f, 200f), food.PositionPx);
-            AssertIconScaleApplied(food);
+            SpawnController.SpawnPickup(
+                _pool, PickupType.Food, PickupSource.Ambient, Vector2.zero);
+
+            Assert.AreEqual(
+                "CAPYTEST v=1 event=spawn type=food count=1 total=1",
+                CapyTestLog.LastFormattedLine);
+            Assert.AreEqual(1, DemoReport.GetCounter("total_spawns"));
         }
 
         [Test]
-        public void SpawnShield_ReturnsActiveShieldPickup_WithIconScaleApplied()
+        public void SpawnPickup_ReusedInstanceResetsAgeAndSource()
         {
-            var shield = SpawnController.SpawnShield(_pool, new Vector2(50f, 60f));
+            Pickup first = SpawnController.SpawnPickup(
+                _pool, PickupType.Coin, PickupSource.BattleReward, Vector2.zero);
+            first.AgeSeconds = 12f;
+            _pool.Release(first);
 
-            Assert.IsNotNull(shield);
-            Assert.AreEqual(PickupType.Shield, shield.Type);
-            AssertIconScaleApplied(shield);
+            Pickup second = SpawnController.SpawnPickup(
+                _pool, PickupType.Coin, PickupSource.Ambient, Vector2.one);
+
+            Assert.AreSame(first, second);
+            Assert.AreEqual(PickupSource.Ambient, second.Source);
+            Assert.AreEqual(0f, second.AgeSeconds);
         }
 
         [Test]
-        public void SpawnEnergy_ReturnsActiveEnergyPickup_WithIconScaleApplied()
+        public void SpawnPickup_NullPoolReturnsNull()
         {
-            var energy = SpawnController.SpawnEnergy(_pool, new Vector2(10f, 20f));
-
-            Assert.IsNotNull(energy);
-            Assert.AreEqual(PickupType.Energy, energy.Type);
-            AssertIconScaleApplied(energy);
+            Assert.IsNull(SpawnController.SpawnPickup(
+                null, PickupType.Food, PickupSource.Ambient, Vector2.zero));
         }
 
         [Test]
-        public void SpawnCoinAt_UnderMaxCount_ReturnsActiveCoinPickup()
+        public void FoodSpawnInterval_UsesArenaRateAndMultiplier()
         {
-            var coin = SpawnController.SpawnCoinAt(_pool, new Vector2(1f, 2f), maxCount: 5, getCount: () => 0);
-
-            Assert.IsNotNull(coin);
-            Assert.AreEqual(PickupType.Coin, coin.Type);
-            AssertIconScaleApplied(coin);
+            Assert.AreEqual(0.25f, SpawnController.GetFoodSpawnIntervalSeconds(4f, 1f));
+            Assert.AreEqual(0.5f, SpawnController.GetFoodSpawnIntervalSeconds(4f, 0.5f));
+            Assert.AreEqual(0f, SpawnController.GetFoodSpawnIntervalSeconds(0f, 1f));
+            Assert.IsTrue(float.IsNaN(
+                SpawnController.GetFoodSpawnIntervalSeconds(float.PositiveInfinity, 1f)));
         }
 
-        [Test]
-        public void SpawnCoinAt_AtMaxCount_ReturnsNull_AndDoesNotAcquire()
+        private static Pickup LoadPrefab(PickupType type)
         {
-            var coin = SpawnController.SpawnCoinAt(_pool, new Vector2(1f, 2f), maxCount: 3, getCount: () => 3);
-
-            Assert.IsNull(coin, "Must not spawn past the cap (mirrors the authored original's early-return guard).");
-            Assert.AreEqual(0, _pool.ActiveCount(PickupType.Coin));
-        }
-
-        [Test]
-        public void SpawnCoinAt_PastMaxCount_ReturnsNull()
-        {
-            var coin = SpawnController.SpawnCoinAt(_pool, Vector2.zero, maxCount: 3, getCount: () => 4);
-            Assert.IsNull(coin);
-        }
-
-        [Test]
-        public void RepeatedSpawnFood_EventuallyRollsMoreThanOneVariant()
-        {
-            // Deterministic-enough smoke: acquiring many food pickups should not always land on the
-            // exact same variant texture (proves the GameRng roll actually runs each Acquire, not just
-            // once at prefab-build time). Not seeded — a flake here would mean the roll silently
-            // stopped happening, not "bad luck" (1 in 4^32 chance of a false failure).
-            var seen = new System.Collections.Generic.HashSet<string>();
-            for (int i = 0; i < 32; i++)
-            {
-                var food = SpawnController.SpawnFood(_pool, Vector2.zero);
-                seen.Add(food.Icon.sprite.texture.name);
-                _pool.Release(food);
-            }
-
-            Assert.Greater(seen.Count, 1, "Expected more than one food variant across 32 spawns.");
-        }
-
-        [Test]
-        public void SpawnMethods_NullPool_ReturnNullSafely()
-        {
-            Assert.IsNull(SpawnController.SpawnFood(null, Vector2.zero));
-            Assert.IsNull(SpawnController.SpawnShield(null, Vector2.zero));
-            Assert.IsNull(SpawnController.SpawnEnergy(null, Vector2.zero));
-            Assert.IsNull(SpawnController.SpawnCoinAt(null, Vector2.zero, 10, () => 0));
-        }
-
-        private static void AssertIconScaleApplied(Pickup pickup)
-        {
-            var expected = Vector3.one * GameConstants.PickupIconScale;
-            Assert.AreEqual(expected, pickup.transform.localScale);
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PrefabDir}/{type}.prefab");
+            Assert.IsNotNull(prefab, $"{type}.prefab not found — run PickupAssetBuilder.BuildAll.");
+            return prefab.GetComponent<Pickup>();
         }
     }
 }

@@ -74,7 +74,8 @@ namespace CapySwarm.Tests
             SeedRng(42);
             var ctxPhysics = MakeContext(arenaConfig, obstacleRects, usePhysicsObstacles: true);
             var physicsPoint = orchestrator.TryGetValidSpawnPoint(
-                ctxPhysics, clearanceRadius: 200f, avoidPoints: new List<Vector2>(), avoidRadius: 0f, margin: 50f);
+                ctxPhysics, spreadFactor: GameConstants.PickupSpawnSpreadFactor, clearanceRadius: 200f,
+                avoidPoints: new List<Vector2>(), avoidRadius: 0f, margin: 50f);
             Assert.IsNotNull(physicsPoint, "physics arena with ample clear area must find a spawn point");
             Assert.IsTrue(Vector2.Distance(physicsPoint.Value, obstacle.Position) >= 300f,
                 $"physics-arena spawn must respect clearance: point {physicsPoint.Value} is within R+clearance ({obstacle.Radius + 200f}) of the obstacle");
@@ -84,7 +85,8 @@ namespace CapySwarm.Tests
             SeedRng(42);
             var ctxRect = MakeContext(arenaConfig, obstacleRects, usePhysicsObstacles: false);
             var rectPoint = orchestrator.TryGetValidSpawnPoint(
-                ctxRect, clearanceRadius: 200f, avoidPoints: new List<Vector2>(), avoidRadius: 0f, margin: 50f);
+                ctxRect, spreadFactor: GameConstants.PickupSpawnSpreadFactor, clearanceRadius: 200f,
+                avoidPoints: new List<Vector2>(), avoidRadius: 0f, margin: 50f);
             Assert.IsNotNull(rectPoint, "non-physics arena with ample clear area must find a spawn point");
             bool insideAnyRect = false;
             foreach (var r in obstacleRects)

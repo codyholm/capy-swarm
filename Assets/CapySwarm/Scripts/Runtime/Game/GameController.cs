@@ -88,6 +88,9 @@ namespace CapySwarm.Game
         private readonly DemoAbilityAutomationOrchestrator _demoAbilities = new DemoAbilityAutomationOrchestrator();
 
         private DemoCaptureController _demoCapture;
+        private bool _demoPickupStreamProofCapture;
+        private bool _demoPickupStreamProofCaptureStarted;
+        private float _demoPickupStreamProofCaptureStartSeconds;
 
         // --demo_capture_on_ability, parsed once per round in InitializeDemoAbilityCastCapture
         // (mirrors DemoAbilityAutomationOrchestrator.Initialize's own once-per-round parse of its
@@ -251,7 +254,7 @@ namespace CapySwarm.Game
             _demo.Tick(_ctx, dt);                       // 12 demo / autotest
             if (!_ctx.State.IsGameOver && !_abilities.IsChoosingAbility)
                 _demoAbilities.Tick(_ctx, _abilities);
-            _demoCapture?.TickCapture(_camera != null ? _camera.Camera : null, _ctx.State.ElapsedTime); // 12c demo screenshot capture
+            TickDemoCapture();                         // 12c demo screenshot capture
         }
 
         /// <summary>Opens the ability choice overlay: pauses, hides the pause menu (see
@@ -290,14 +293,15 @@ namespace CapySwarm.Game
 
             // --- round state (merge geometry + base tuning → CreateRoundState) ---
             _ctx.State = _roundFlow.BuildRoundState(loaded, arenaId, mode);
+            _ctx.ConfigurePickupStreams();
             EnsureArenaFillBackground(arenaId, boundsUnits, loaded.Instance);
             _ctx.ArenaBotSpeedMultiplier = _ctx.State.ArenaConfig.Tuning?.BotSpeedMultiplier ?? 1f;
             _ctx.UsePhysicsObstacles = loaded.Obstacles.Count > 0;
             _ctx.ObstacleRects = SpawnHelper.GetObstacleRects(_ctx.State.ArenaConfig);
             _ctx.FoodEatenThisRound = 0;
-            _ctx.SpawnController.ResetForNewRound();
             _ctx.PendingBotRespawns.Clear();
             InitializeDemoAutotest(_ctx);
+            GameRng.PrepareForRound();
             _demoAbilities.Initialize(_ctx);
 
             // --- player herd ---
@@ -317,11 +321,25 @@ namespace CapySwarm.Game
             {
                 _pickups.SetBounds(boundsUnits);
                 _pickups.ReleaseAll();
+                int foodCap = _ctx.State.ArenaConfig.MaxFoodCount;
+                _pickups.PrepareForRound(
+                    foodCap,
+                    GameConstants.AmbientCoinMaxCount,
+                    GameConstants.ShieldMaxCount,
+                    GameConstants.EnergyMaxCount,
+                    GameConstants.RewardCoinHardCap);
+                _ctx.PreparePickupScratch(
+                    foodCap,
+                    GameConstants.AmbientCoinMaxCount,
+                    GameConstants.ShieldMaxCount,
+                    GameConstants.EnergyMaxCount,
+                    GameConstants.RewardCoinHardCap);
             }
 
             // --- bots ---
             _ctx.BotManager = new BotManager(_botPrefab, _botsContainer,
-                (clearance, avoid, avoidRadius, margin) => _spawning.TryGetValidSpawnPoint(_ctx, clearance, avoid, avoidRadius, margin));
+                (clearance, avoid, avoidRadius, margin) => _spawning.TryGetValidSpawnPoint(
+                    _ctx, GameConstants.BotSpawnSpreadFactor, clearance, avoid, avoidRadius, margin));
             _ctx.BotManager.SetBoundsUnits(boundsUnits);
             _ctx.BotManager.SpawnInitialBots(_ctx.State, _playerHerd.LeaderPosition, _ctx.ArenaBotSpeedMultiplier);
 
@@ -349,6 +367,8 @@ namespace CapySwarm.Game
 
             // --- initial food burst ---
             _spawning.SpawnInitialFood(_ctx);
+            if (_ctx.DemoModeEnabled && DemoMode.PickupStreamProof())
+                _spawning.StagePickupStreamProof(_ctx);
 
             SpawnDemoFlaggedEnemies();
             BootstrapDemoAbilityAutomation();
@@ -556,6 +576,9 @@ namespace CapySwarm.Game
         private void InitializeDemoCapture()
         {
             _demoCapture = null;
+            _demoPickupStreamProofCapture = false;
+            _demoPickupStreamProofCaptureStarted = false;
+            _demoPickupStreamProofCaptureStartSeconds = 0f;
             if (!_ctx.DemoModeEnabled)
                 return;
 
@@ -564,8 +587,174 @@ namespace CapySwarm.Game
                 return;
 
             _demoCapture = new DemoCaptureController();
-            _demoCapture.Initialize(captureDir, DemoMode.GetCaptureEveryFrames(), DemoMode.GetCaptureCount());
+            int everyFrames = DemoMode.GetCaptureEveryFrames();
+            if (DemoMode.PickupStreamProof())
+            {
+                _demoPickupStreamProofCapture = true;
+                _demoPickupStreamProofCaptureStartSeconds = DemoMode.GetCaptureStartSeconds(1f);
+                everyFrames = Mathf.Max(1, Mathf.RoundToInt(DemoMode.GetCaptureEverySeconds(4f) * 60f));
+            }
+
+            _demoCapture.Initialize(captureDir, everyFrames, DemoMode.GetCaptureCount());
             _demoCapture.AttachContext(gameObject, GetCaptureMetadata);
+        }
+
+        private void TickDemoCapture()
+        {
+            if (_demoCapture == null)
+                return;
+
+            Camera captureCamera = _camera != null ? _camera.Camera : null;
+            float elapsedTime = _ctx?.State?.ElapsedTime ?? 0f;
+            if (!_demoPickupStreamProofCapture)
+            {
+                _demoCapture.TickCapture(captureCamera, elapsedTime);
+                return;
+            }
+
+            if (elapsedTime < _demoPickupStreamProofCaptureStartSeconds)
+                return;
+
+            if (!_demoPickupStreamProofCaptureStarted)
+            {
+                _demoPickupStreamProofCaptureStarted = true;
+                CapturePickupStreamProofSubject(
+                    captureCamera, PickupStreamId.Food, "food", "before", periodic: false);
+                CapturePickupStreamProofSubject(
+                    captureCamera, PickupStreamId.AmbientCoin, "ambient_coin", "before", periodic: false);
+                CapturePickupStreamProofSubject(
+                    captureCamera, PickupStreamId.Energy, "energy", "before", periodic: false);
+                CapturePickupStreamProofReward(
+                    captureCamera, "before", periodic: false);
+                return;
+            }
+
+            if (_demoCapture.WillCaptureOnNextTick)
+                CapturePickupStreamProofPeriodicBoundary(captureCamera);
+            else
+                _demoCapture.TickCapture(captureCamera, elapsedTime);
+        }
+
+        private void CapturePickupStreamProofPeriodicBoundary(Camera captureCamera)
+        {
+            switch (_demoCapture.PeriodicCaptureCount)
+            {
+                case 0:
+                    CapturePickupStreamProofSubject(
+                        captureCamera, PickupStreamId.Food, "food", "after", periodic: true);
+                    CapturePickupStreamProofSubject(
+                        captureCamera, PickupStreamId.AmbientCoin, "ambient_coin", "after", periodic: false);
+                    break;
+                case 1:
+                    CapturePickupStreamProofSubject(
+                        captureCamera, PickupStreamId.Energy, "energy", "after", periodic: true);
+                    break;
+                case 2:
+                    CapturePickupStreamProofReward(captureCamera, "after", periodic: true);
+                    break;
+                case 3:
+                    CapturePickupStreamProofSubject(
+                        captureCamera, PickupStreamId.Shield, "shield", "before", periodic: true);
+                    break;
+                case 4:
+                    CapturePickupStreamProofSubject(
+                        captureCamera, PickupStreamId.Shield, "shield", "after", periodic: true);
+                    break;
+            }
+        }
+
+        private void CapturePickupStreamProofSubject(
+            Camera captureCamera,
+            PickupStreamId stream,
+            string streamName,
+            string phase,
+            bool periodic)
+        {
+            bool hasExpectation = _ctx.TryGetPickupProofProtected(stream, out int subjectId);
+            CapturePickupProofSubject(
+                captureCamera,
+                streamName,
+                phase,
+                periodic,
+                hasExpectation,
+                subjectId);
+        }
+
+        private void CapturePickupStreamProofReward(
+            Camera captureCamera,
+            string phase,
+            bool periodic)
+        {
+            int subjectId = _ctx.PickupProofRewardAcquisitionId;
+            CapturePickupProofSubject(
+                captureCamera,
+                "reward",
+                phase,
+                periodic,
+                _ctx.PickupProofEnabled && subjectId > 0,
+                subjectId);
+        }
+
+        private void CapturePickupProofSubject(
+            Camera captureCamera,
+            string streamName,
+            string phase,
+            bool periodic,
+            bool hasExpectation,
+            int subjectId)
+        {
+            int captureIndex = _demoCapture.CaptureIndex;
+            Pickup subject = null;
+            bool subjectActive = hasExpectation &&
+                _ctx.Pickups.TryGetActiveAcquisition(subjectId, out subject);
+            string subjectType = subjectActive
+                ? subject.Type.ToString().ToLowerInvariant()
+                : "none";
+            string subjectSource = subjectActive && subject.Source == PickupSource.BattleReward
+                ? "battle_reward"
+                : subjectActive ? "ambient" : "none";
+            Vector2 subjectPosition = subjectActive ? subject.PositionPx : default;
+            Vector3 originalCameraPosition = captureCamera != null
+                ? captureCamera.transform.position
+                : default;
+
+            try
+            {
+                if (captureCamera != null && subjectActive)
+                {
+                    Vector3 subjectViewPosition = subject.transform.position;
+                    captureCamera.transform.position = new Vector3(
+                        subjectViewPosition.x,
+                        subjectViewPosition.y,
+                        originalCameraPosition.z);
+                }
+
+                if (periodic)
+                    _demoCapture.TickCapture(captureCamera, _ctx.State.ElapsedTime);
+                else
+                    _demoCapture.CaptureNow(captureCamera);
+            }
+            finally
+            {
+                if (captureCamera != null)
+                    captureCamera.transform.position = originalCameraPosition;
+            }
+
+            if (_demoCapture.CaptureIndex == captureIndex + 1)
+            {
+                DemoReport.AddPickupProofCapture(
+                    _ctx.DemoFrameCount,
+                    _ctx.State.ElapsedTime,
+                    captureIndex,
+                    streamName,
+                    phase,
+                    subjectId,
+                    subjectActive,
+                    subjectType,
+                    subjectSource,
+                    subjectPosition.x,
+                    subjectPosition.y);
+            }
         }
 
         /// <summary>Wires <c>--demo_capture_on_ability</c> (demo-path-only) to
