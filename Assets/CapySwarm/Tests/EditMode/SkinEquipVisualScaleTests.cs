@@ -6,6 +6,7 @@ namespace CapySwarm.Tests
     using UnityEngine;
     using CapySwarm.Config;
     using CapySwarm.Game;
+    using CapySwarm.Types;
 
     [TestFixture]
     public sealed class SkinEquipVisualScaleTests
@@ -67,10 +68,10 @@ namespace CapySwarm.Tests
         [Test]
         public void SkinNormalization_RealSkinFootprintVsDefaultFollower_MatchesDerivedValue()
         {
-            // Representative real numbers: a skin whose raw max footprint (~200px, e.g. Party's 81x200
-            // back frame) is well over the default capybara's uniform 64x64 follower footprint.
+            // Arbitrary representative numbers exercising the hero > follower branch of the formula --
+            // not snapshotted from any real character's current measured footprint.
             const float heroFootprintPx = 200f;
-            const float followerFootprintPx = 64f; // default capybara raw footprint (uniform 64x64).
+            const float followerFootprintPx = 64f; // arbitrary, smaller than heroFootprintPx above.
 
             float factor = HerdFormationMath.ComputeSkinNormalizationFactor(true, heroFootprintPx, followerFootprintPx);
 
@@ -87,6 +88,10 @@ namespace CapySwarm.Tests
             var catalog = LoadCatalog();
             var defaultSet = ResolveDefaultSet(catalog);
 
+            float defaultRawFootprintPx = SpriteFootprintMath.MeasureMaxFootprintPx(defaultSet.EnumerateAllSprites());
+            float expectedHeroRenderedPx =
+                defaultRawFootprintPx * GameConstants.GetCharacterVisualScale(true, true, (EnemyType?)null);
+
             foreach (var skin in Skins.DefaultSkins)
             {
                 var heroSet = catalog.GetCharacterAnimationSet(skin.SpriteFramesPath);
@@ -100,9 +105,10 @@ namespace CapySwarm.Tests
                 float rawHeroFootprintPx = SpriteFootprintMath.MeasureMaxFootprintPx(heroSet.EnumerateAllSprites());
                 float actualRenderedPx = rawHeroFootprintPx * heroRoot.localScale.x;
 
-                Assert.AreEqual(GameConstants.PlayerBaseline, actualRenderedPx, 0.5f,
-                    $"Skin '{skin.Id}': hero must render at PlayerBaseline ({GameConstants.PlayerBaseline}px) " +
-                    "regardless of the skin's raw footprint -- a mismatch means the herd visually balloons/shrinks.");
+                Assert.AreEqual(expectedHeroRenderedPx, actualRenderedPx, 0.5f,
+                    $"Skin '{skin.Id}': hero must render at the default capybara's baseline " +
+                    $"({expectedHeroRenderedPx}px) regardless of the skin's raw footprint -- a mismatch " +
+                    "means the herd visually balloons/shrinks.");
             }
         }
 

@@ -189,6 +189,18 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void InterimFormationSpacingFactor_WidensSpacingButStaysModest()
+        {
+            // Interim readability widening applied to BOTH formation-spacing axes in HerdState. Strictly
+            // widens (> 1) yet stays modest. Loose bound (not pinned to one value) so the documented
+            // tuning band can move without a spurious failure. The proof that row AND lateral spacing
+            // actually fold in this factor lives in HerdStateTests (the private spacing methods are only
+            // observable through follower geometry).
+            AssertThat(GameConstants.InterimFormationSpacingFactor).IsGreater(1.0f);
+            AssertThat(GameConstants.InterimFormationSpacingFactor).IsLess(2.0f);
+        }
+
+        [TestCase]
         public void DetectionRadii_ScaleWithCollisionScaleRatio_LionVsHedgehog()
         {
             float lionScale = GameConstants.GetCollisionScale(

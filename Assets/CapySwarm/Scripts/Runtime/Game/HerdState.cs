@@ -518,7 +518,7 @@ namespace CapySwarm.Game
         {
             float renderedWidth = HerdFormationMath.GetRenderedWidthPxOrFallback(_followerRenderedFootprintPx, _collisionScale);
             float mult = _formationProfile?.RowSpacingMult ?? FormationProfile.DefaultEnemy.RowSpacingMult;
-            float spacing = renderedWidth * mult;
+            float spacing = renderedWidth * mult * GameConstants.InterimFormationSpacingFactor;
             return Mathf.Max(spacing, GameConstants.SegmentRadius);
         }
 
@@ -526,7 +526,7 @@ namespace CapySwarm.Game
         {
             float renderedWidth = HerdFormationMath.GetRenderedWidthPxOrFallback(_followerRenderedFootprintPx, _collisionScale);
             float mult = _formationProfile?.LateralSpacingMult ?? FormationProfile.DefaultEnemy.LateralSpacingMult;
-            float spacing = renderedWidth * GameConstants.LateralSpacingMultiplier * mult;
+            float spacing = renderedWidth * GameConstants.LateralSpacingMultiplier * mult * GameConstants.InterimFormationSpacingFactor;
             return Mathf.Max(spacing, GameConstants.SegmentRadius);
         }
 

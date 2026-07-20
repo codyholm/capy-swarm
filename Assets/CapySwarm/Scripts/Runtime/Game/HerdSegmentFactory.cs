@@ -30,8 +30,6 @@ namespace CapySwarm.Game
             string sortingLayer,
             int bodySortingOrder,
             int shadowSortingOrder,
-            float shadowScale,
-            Vector2 shadowOffsetUnits,
             float shadowAlpha)
         {
             var root = new GameObject(name);
@@ -44,12 +42,18 @@ namespace CapySwarm.Game
             if (!string.IsNullOrEmpty(sortingLayer))
                 body.sortingLayerName = sortingLayer;
             body.sortingOrder = bodySortingOrder;
+            // Y-depth transparency sorting must key on the FEET, not the height-dependent canvas
+            // center: bodies are Bottom-Center-pivoted, so the pivot IS the feet, and a taller
+            // species would otherwise sort as if it stood further back at the same ground line. The
+            // shadow child keeps the default Center point — its sprite is center-pivoted (Pivot ==
+            // Center, so setting it would be a no-op) and shadows sort a full order below bodies.
+            body.spriteSortPoint = SpriteSortPoint.Pivot;
 
-            // Baked soft-ellipse shadow child.
+            // Baked soft-ellipse shadow child. Placement/size are applied by the caller's
+            // composition-apply (HerdView.ApplyComposition) right after Create returns — this
+            // factory only wires the sprite/color/sorting.
             var shadowGo = new GameObject(ShadowChildName);
             shadowGo.transform.SetParent(root.transform, false);
-            shadowGo.transform.localPosition = new Vector3(shadowOffsetUnits.x, shadowOffsetUnits.y, 0f);
-            shadowGo.transform.localScale = new Vector3(shadowScale, shadowScale, 1f);
             var shadow = shadowGo.AddComponent<SpriteRenderer>();
             shadow.sprite = shadowSprite;
             shadow.color = new Color(0f, 0f, 0f, shadowAlpha);

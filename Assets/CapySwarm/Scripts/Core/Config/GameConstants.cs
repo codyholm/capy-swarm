@@ -165,6 +165,15 @@ public static class GameConstants
     // 0.40 = 40% of rendered width, calibrated from the player capybara formation.
     public const float LateralSpacingMultiplier = 0.40f;
 
+    // Interim widening applied to BOTH formation-spacing axes (row and lateral) in HerdState so the
+    // herd keeps a readable visual gap after the frame-canvas contract trimmed dead padding and
+    // shrank measured footprints (capybara rendered 96 -> ~69 px). Restores the gap the padded
+    // canvases used to provide implicitly; value ~= the capybara's old/new rendered-width ratio
+    // (96/69), rounded down because some overlap is desirable under Y-depth sorting. Interim: removed
+    // by the per-segment separation/collision herd-structure rework. Deliberately NOT applied to the
+    // separation-nudge radii, which stay honest. Do not fold this into art or formation profiles.
+    public const float InterimFormationSpacingFactor = 1.35f;
+
     // ==================== HERD SEPARATION ====================
     // Sprite-proportional separation with clamped nudge.
     //

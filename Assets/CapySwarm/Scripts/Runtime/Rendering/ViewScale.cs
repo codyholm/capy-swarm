@@ -8,7 +8,7 @@ namespace CapySwarm.Rendering
         /// Pixels per Unity world unit. Ties the view layer to the gameplay layer: 96px = 1 unit.
         /// This is the single source of truth for that convention: the Editor importers
         /// (CharacterSpriteImporter.CharacterPixelsPerUnit / ArenaSpriteImporter.ArenaPixelsPerUnit)
-        /// and ArenaPrefabBuilder all reference THIS constant. All trace to GameConstants.PlayerBaseline = 96.
+        /// and ArenaPrefabBuilder all reference THIS constant.
         /// </summary>
         public const float PixelsPerUnit = 96f;
 

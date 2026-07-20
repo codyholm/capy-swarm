@@ -3,6 +3,7 @@ namespace CapySwarm.Tests
     using NUnit.Framework;
     using UnityEngine;
     using CapySwarm.Game;
+    using CapySwarm.Types;
 
     /// <summary>
     /// buffered three-pass separation tick, growth/shrink bookkeeping, and the 500-cap path history.
@@ -10,9 +11,9 @@ namespace CapySwarm.Tests
     /// code under test:
     ///
     ///   • player raw sprite footprint 64px × UniversalCharacterScale 1.5 = rendered 96px (== PlayerBaseline).
-    ///   • rowSpacing   = 96 × RowSpacingMult 0.34            = 32.64 px
-    ///   • lateral      = 96 × LateralSpacingMultiplier 0.40  = 38.40 px
-    ///   • followerRadius = 48 × FollowerSeparationMultiplier 0.85 = 40.80 px
+    ///   • rowSpacing   = 96 × RowSpacingMult 0.34 × InterimFormationSpacingFactor 1.35 = 44.064 px
+    ///   • lateral      = 96 × LateralSpacingMultiplier 0.40 × 1.35                     = 51.84 px
+    ///   • followerRadius = 48 × FollowerSeparationMultiplier 0.85 = 40.80 px (separation is not widened)
     ///   • back jitter  = cos(seed·9.7) × 4  → bounded ±4 px along −forward (documented cosmetic noise)
     /// </summary>
     [TestFixture]
@@ -21,7 +22,7 @@ namespace CapySwarm.Tests
         // Derived-from-constants expectations (see class summary).
         private const float PlayerRawFootprint = 64f;                                   // capybara PNG dim
         private const float RenderedFootprint = 96f;                                    // 64 × 1.5
-        private const float RowSpacing = 96f * 0.34f;                                   // 32.64
+        private const float RowSpacing = 96f * 0.34f * GameConstants.InterimFormationSpacingFactor; // 44.064
         private const float FollowerRadius = 48f * GameConstants.FollowerSeparationMultiplier; // 40.8
         private const float BackJitterMax = 4.001f;
 
@@ -54,7 +55,7 @@ namespace CapySwarm.Tests
             var state = StraightTrailHerd(5, leaderX, yLine);
 
             // distanceBack = row·rowSpacing + (col&1)·rowSpacing·0.12 = 1.12 × rowSpacing.
-            float expectedBack = RowSpacing * 1.12f; // 36.5568 px
+            float expectedBack = RowSpacing * 1.12f; // 49.35168 px
 
             Vector2 basePos = state.FollowerBasePosition(3);
 
@@ -71,7 +72,7 @@ namespace CapySwarm.Tests
         [Test]
         public void CurvedTrail_Follower_WrapsTheCorner_NotABeeline()
         {
-            // L-shaped trail: 200 px along +X, then a short 30 px leg along +Y. A follower 36.56 px
+            // L-shaped trail: 200 px along +X, then a short 30 px leg along +Y. A follower 49.35 px
             // back must round the corner onto the horizontal leg (x well below the leader's x); a
             // straight-line beeline would keep it at the leader's x on the vertical leg.
             var state = NewPlayerHerd(5);
@@ -88,12 +89,41 @@ namespace CapySwarm.Tests
 
             Vector2 basePos = state.FollowerBasePosition(3);
 
-            // distanceBack 36.56: 30 px down the vertical leg to the corner (200,500), then ~6.56 px
-            // back along the horizontal leg → x ≈ 193.4. A beeline stays at x ≈ 200.
+            // distanceBack 49.35: 30 px down the vertical leg to the corner (200,500), then ~19.35 px
+            // back along the horizontal leg → x ≈ 180.6. A beeline stays at x ≈ 200.
             Assert.That(basePos.x, Is.LessThan(197f),
                 "follower must follow the path around the corner, not beeline straight back");
             Assert.That(basePos.y, Is.EqualTo(500f).Within(BackJitterMax),
                 "after wrapping the corner the follower rides the horizontal leg (y ≈ 500)");
+        }
+
+        [Test]
+        public void FormationSpacing_BothAxes_IncludeInterimSpacingFactor()
+        {
+            // GetRowSpacingPx and GetLateralSpacing (both private) each multiply their base spacing by
+            // GameConstants.InterimFormationSpacingFactor. Prove BOTH axes carry it, observed through
+            // follower geometry on a straight +X trail (forward = (1,0) ⇒ right = (0,1)): a follower's
+            // trailing distance is the row axis; its perpendicular +Y offset is the lateral axis.
+            const float leaderX = 400f;
+            const float yLine = 500f;
+            var state = StraightTrailHerd(5, leaderX, yLine);
+
+            // Row axis: centre-lane follower (index 3, col 1 ⇒ zero lateral) trails by 1.12 × rowSpacing;
+            // RowSpacing already folds in the factor, so a spacing path missing the factor fails here.
+            Vector2 centre = state.FollowerBasePosition(3);
+            Assert.That(leaderX - centre.x, Is.EqualTo(RowSpacing * 1.12f).Within(BackJitterMax),
+                "row spacing must include InterimFormationSpacingFactor");
+
+            // Lateral axis: index 1 (row 0, col 2 ⇒ lane +1) sits one lateral step off the trail line
+            // along +Y. Expected = rendered 96 × LateralSpacingMultiplier × DefaultPlayer.LateralSpacingMult
+            // × factor; the seed-based lateral jitter is bounded to ±8% of that step.
+            float expectedLateral = RenderedFootprint
+                * GameConstants.LateralSpacingMultiplier
+                * FormationProfile.DefaultPlayer.LateralSpacingMult
+                * GameConstants.InterimFormationSpacingFactor;
+            Vector2 flank = state.FollowerBasePosition(1);
+            Assert.That(flank.y - yLine, Is.EqualTo(expectedLateral).Within(expectedLateral * 0.08f + 1e-3f),
+                "lateral spacing must include InterimFormationSpacingFactor");
         }
 
         // ============================ buffered separation ============================

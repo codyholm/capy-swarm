@@ -8,6 +8,21 @@ using CapySwarm.UI;
 
 namespace CapySwarm.Game
 {
+    /// <summary>
+    /// The MonoBehaviour body of a herd (player or bot): it owns the one physics-simulated
+    /// <see cref="Rigidbody2D"/> hero mover plus
+    /// the pooled follower segment GameObjects and the direction-driven sprite animation. It drives
+    /// the pure <see cref="HerdState"/> (which owns path history + formation + separation in gameplay
+    /// PIXELS) each FixedUpdate and renders its outputs in view UNITS.
+    ///
+    /// COORDINATE SEAM: everything Unity transforms/physics touch is VIEW UNITS at
+    /// 96 PPU (+Y up, centered); HerdState + this class's public px API are GAMEPLAY PIXELS
+    /// (corner-origin, +Y down).
+    /// This class is the ONLY place they convert, using the SAME affine map as
+    /// <see cref="ArenaLoader"/> (bounds-relative scale + Y flip); px in / px out.
+    ///
+    /// The Dynamic body provides the wall-slide behavior through Unity's contact solver.
+    /// </summary>
     [DisallowMultipleComponent]
     public sealed class HerdView : MonoBehaviour
     {
@@ -15,14 +30,14 @@ namespace CapySwarm.Game
         [SerializeField] private bool _isPlayer = true;
         [SerializeField] private int _initialFollowerCount = 0;
 
-        [Header("Animation data (wired in the requirement Game scene)")]
+        [Header("Animation data")]
         [Tooltip("Skin-specific frames for the hero segment (player=capybara, enemy=that enemy).")]
         [SerializeField] private CharacterAnimationSet _heroAnimationSet;
         [Tooltip("Frames for follower segments (player=default capybara, enemy=that enemy).")]
         [SerializeField] private CharacterAnimationSet _followerAnimationSet;
-        [Tooltip("Baked soft-ellipse under-body shadow (requirement's prop_shadow.png).")]
+        [Tooltip("Baked soft-ellipse under-body shadow.")]
         [SerializeField] private Sprite _segmentShadowSprite;
-        [Tooltip("earlier: optional EnemyType -> CharacterAnimationSet dispatch. Wired on the Bot prefab " +
+        [Tooltip("Optional EnemyType -> CharacterAnimationSet dispatch. Wired on the Bot prefab " +
                  "only (null for the player HerdView, which never calls SetEnemyType). When present, " +
                  "SetEnemyType swaps hero+follower to the catalog's set for that species BEFORE " +
                  "re-measuring footprints, so each species renders (and spaces its formation) with its " +
@@ -31,9 +46,18 @@ namespace CapySwarm.Game
 
         [Header("Rendering")]
         [SerializeField] private string _sortingLayer = "Default";
-        [SerializeField] private float _segmentShadowScale = 0.7f;
-        [SerializeField] private Vector2 _segmentShadowOffsetUnits = new Vector2(0f, -0.28f);
-        [SerializeField] private float _segmentShadowAlpha = 0.22f;
+        [Tooltip("Shadow width as a multiple of the set's measured footprint (>1 lets the shadow " +
+                 "peek past the silhouette, reading as a floor-contact patch rather than clipping to it).")]
+        [SerializeField] private float _shadowOverhang = 1.4f;
+        [Tooltip("Shadow height as a fraction of its derived width, keeping it a flattened " +
+                 "ground-contact ellipse rather than a circle.")]
+        [SerializeField] private float _shadowFlatness = 0.18f;
+        [Tooltip("Raises the shadow so its top edge sits this many px ABOVE the feet line — the " +
+                 "ellipse overlaps the lower legs and bodies draw over it, so feet read as planted in " +
+                 "the contact patch instead of perched on its rim (compensates the ellipse's soft " +
+                 "falloff making its true top edge invisible).")]
+        [SerializeField] private float _shadowTuckPx = 4f;
+        [SerializeField] private float _segmentShadowAlpha = 0.32f;
 
         // ---- physics / view ----
         private Rigidbody2D _heroRb;
@@ -41,13 +65,25 @@ namespace CapySwarm.Game
         private HerdSegmentFactory.Segment _heroSegment;
         private readonly List<HerdSegmentFactory.Segment> _followerSegments = new List<HerdSegmentFactory.Segment>();
 
+        private float _heroBodyRecenterUnits;
+        private float _followerBodyRecenterUnits;
+
+        // ---- shadow composition (view units, segment-root-local) ----
+        // Derived from the same per-set measurements as the body recenter above (see
+        // DeriveShadowComposition) instead of an authored scale/offset, so every species' shadow
+        // reads as a grounded floor-contact patch with zero per-species tuning.
+        private Vector2 _heroShadowSizeUnits;
+        private float _heroShadowCenterYUnits;
+        private Vector2 _followerShadowSizeUnits;
+        private float _followerShadowCenterYUnits;
+
         // ---- pure brain ----
         private HerdState _state;
 
         [NonSerialized]
         private readonly EnemyActivationProtection _spawnProtection = new EnemyActivationProtection();
 
-        // ---- view-space movement direction (Unity +Y up; drives the Rigidbody velocity) ----
+        // ---- view-space movement input (Unity +Y up; preserves native analog magnitude for Rigidbody velocity) ----
         private Vector2 _viewDirection = Vector2.zero;
 
         // ---- bounds clamp (view units) ----
@@ -68,7 +104,7 @@ namespace CapySwarm.Game
         private Coroutine _fadeRoutine;
         private Coroutine _pulseRoutine;
 
-        private const int HeroBodySortingOrder = 2;
+        private const int HeroBodySortingOrder = 2; // Lift the hero above followers.
         private const int FollowerSortingOrder = 0;
         private const int ShadowSortingOrder = -1;
 
@@ -76,8 +112,9 @@ namespace CapySwarm.Game
         private static readonly AnimDirection[] FallbackDirs =
             { AnimDirection.Down, AnimDirection.Up, AnimDirection.Left, AnimDirection.Right };
 
-        // ==================== EVENTS (mirror HerdController signals) ====================
+        // ==================== EVENTS ====================
 
+        /// <summary>Raised when the hero body bumps an <c>Obstacle</c>-layer collider.</summary>
         public event Action<Collider2D> ObstacleBumped;
 
         // ==================== PUBLIC READ-ONLY STATE (px out) ====================
@@ -98,7 +135,7 @@ namespace CapySwarm.Game
 
         /// <summary>Current commanded move speed (gameplay px/s), reflecting the last
         /// <see cref="SetMoveSpeedPx"/>/<see cref="SetSpeedMultiplier"/> calls. Read-only pass-through
-        /// SetAllBotSpeedMultipliers otherwise have no publicly observable effect).</summary>
+        /// exposed for ability wiring and tests.</summary>
         public float EffectiveMoveSpeedPx => _state?.EffectiveMoveSpeedPx ?? 0f;
 
         public float LeaderRenderedFootprintPx => _state?.LeaderRenderedFootprintPx ?? 0f;
@@ -106,6 +143,15 @@ namespace CapySwarm.Game
 
         /// <summary>The pure brain, for orchestrators/tests that read formation targets directly.</summary>
         public HerdState State => _state;
+
+        /// <summary>Test observability for pulse requests, including EditMode no-ops.</summary>
+        internal int PulseLeaderRequests { get; private set; }
+
+        /// <summary>Test observability for the shadow-overhang ratio knob (see DeriveShadowComposition).</summary>
+        internal float ShadowOverhang => _shadowOverhang;
+
+        /// <summary>Test observability for the shadow-tuck offset knob (px; see DeriveShadowComposition).</summary>
+        internal float ShadowTuckPx => _shadowTuckPx;
 
         /// <summary>Enemy type of this herd (null for the player) — mirrors HerdController.EnemyType.</summary>
         public EnemyType? EnemyType => _state?.EnemyType;
@@ -119,6 +165,12 @@ namespace CapySwarm.Game
         // ---- bot visibility (mirrors HerdController.Visible; bots hide-and-reuse on respawn) ----
         private bool _visible = true;
 
+        /// <summary>
+        /// Renderer visibility. Defeated bots are hidden
+        /// (Visible=false) and reused on respawn rather than destroyed — the AI/collision loops skip
+        /// non-visible bots. Toggles the SpriteRenderers only; the herd keeps ticking while hidden and is repositioned by
+        /// <c>BotManager.RespawnBot</c> when it comes back.
+        /// </summary>
         public bool Visible
         {
             get => _visible;
@@ -190,10 +242,11 @@ namespace CapySwarm.Game
             // Hero segment visuals live under the physics body so they move with it.
             _heroSegment = HerdSegmentFactory.Create(
                 "HeroSprite", bodyGo.transform, _segmentShadowSprite, _sortingLayer,
-                HeroBodySortingOrder, ShadowSortingOrder,
-                _segmentShadowScale, _segmentShadowOffsetUnits, _segmentShadowAlpha);
+                HeroBodySortingOrder, ShadowSortingOrder, _segmentShadowAlpha);
+            // Apply the visual scale to the segment root at creation.
             if (_heroSegment.Root != null)
                 _heroSegment.Root.transform.localScale = Vector3.one * _state.LeaderVisualScale;
+            ApplyComposition();
         }
 
         private void BuildInitialFollowers()
@@ -230,10 +283,9 @@ namespace CapySwarm.Game
             // 3) Render follower targets in view units.
             RepositionSegments();
 
-            // 4) Command velocity for the UPCOMING physics step (px/s → units/s). Slide-along vs.
-            //    Obstacle colliders is resolved by the contact solver next step.
-            float speedUnits = _state.EffectiveMoveSpeedPx / ViewScale.PixelsPerUnit;
-            _heroRb.linearVelocity = _viewDirection * speedUnits;
+            // 4) Reapply the current command for the UPCOMING physics step. Slide-along vs.
+            //    obstacle colliders is resolved by the contact solver next step.
+            RefreshVelocity();
         }
 
         private void Update()
@@ -245,12 +297,26 @@ namespace CapySwarm.Game
 
         // ==================== PUBLIC API (mirrors HerdController; px in / px out) ====================
 
-        /// <summary>Set movement direction from VIEW space (+Y up, e.g. joystick/WASD).</summary>
+        /// <summary>Set a digital movement direction from VIEW space (+Y up, e.g. keyboard).</summary>
         public void SetDirection(Vector2 viewDirection)
         {
             EnsureInitialized();
             _viewDirection = viewDirection.sqrMagnitude > 0.01f ? viewDirection.normalized : Vector2.zero;
             _state.SetDirection(ViewDirToGameplay(_viewDirection));
+            RefreshVelocity();
+        }
+
+        /// <summary>
+        /// Set native-processed analog player input from VIEW space (+Y up). The bounded input is
+        /// preserved unchanged for Rigidbody velocity; only a Y-flipped copy is published to the
+        /// gameplay-space heading state.
+        /// </summary>
+        public void SetAnalogDirection(Vector2 viewDirection)
+        {
+            EnsureInitialized();
+            _viewDirection = viewDirection;
+            _state.SetDirection(ViewDirToGameplay(viewDirection));
+            RefreshVelocity();
         }
 
         /// <summary>
@@ -266,6 +332,7 @@ namespace CapySwarm.Game
             _state.SetDirection(g);
             // gameplay (+Y down) → view (+Y up): negate Y only (magnitude preserved).
             _viewDirection = new Vector2(g.x, -g.y);
+            RefreshVelocity();
         }
 
         /// <summary>Set the absolute base move speed (px/s) for this herd — BotManager sets the
@@ -311,6 +378,9 @@ namespace CapySwarm.Game
             SyncFollowerSegments();
         }
 
+        /// <summary>Reset the herd to its authored starting size/state for a new round. Shrinks/grows followers
+        /// back to the authored initial count and zeroes the movement direction so a restart
+        /// begins stationary. Called by GameController.StartRound every round (no-op on the first).</summary>
         public void ResetToStartingSize()
         {
             EnsureInitialized();
@@ -336,6 +406,7 @@ namespace CapySwarm.Game
         public bool LeaderCollidesWith(Vector2 positionPx, float radiusPx)
             => _state != null && _state.LeaderCollidesWith(positionPx, radiusPx);
 
+        /// <summary>Diagnostics-only within-herd overlap
         /// metric (demo/autotest bot_metrics telemetry) — delegates to <see cref="HerdState.ComputeOverlapMetrics"/>.</summary>
         public HerdState.OverlapMetrics ComputeOverlapMetrics(float radiusMultiplier = 1.0f)
             => _state != null
@@ -348,9 +419,8 @@ namespace CapySwarm.Game
         {
             EnsureInitialized();
 
-            // formation-profile assignment below and the footprint re-measure that follows — mirrors
-            // the existing Hedgehog-only wiring (hero==follower, same set) so multi-species bots don't
-            // silently keep rendering (and spacing) as whatever the prefab shipped with.
+            // Swap a registered species-specific set before assigning formation profiles and measuring
+            // footprints so multi-species bots render and space from their own animation set.
             if (_enemyAnimationCatalog != null)
             {
                 var set = _enemyAnimationCatalog.GetAnimationSet(type);
@@ -403,6 +473,7 @@ namespace CapySwarm.Game
         }
 
         /// <summary>
+        /// Programmatic configuration (no prefab needed): assign the
         /// animation sets + shadow, then (re)initialize. Safe to call before the first FixedUpdate.
         /// </summary>
         public void Configure(bool isPlayer, CharacterAnimationSet heroSet, CharacterAnimationSet followerSet, Sprite shadow)
@@ -421,10 +492,12 @@ namespace CapySwarm.Game
         }
 
         /// <summary>
+        /// Swaps the hero/follower animation sets in place without touching isPlayer/shadow —
         /// used by <see cref="GameController"/> to resolve the equipped player skin (via
         /// <see cref="ArtCatalog"/>) at round start, on top of whatever <see cref="Configure"/> wired
         /// at scene-build time. A null argument leaves that side's current set untouched (caller
         /// decides whether "no catalog entry" should fall back to the default rather than clearing a
+        /// working set). "Untouched" means whatever this HerdView was left
         /// with on a PREVIOUS call, which is restart-fragile if a caller ever wants to guarantee a side
         /// resets to a known value every round (e.g. followers must always be the default capybara
         /// regardless of what skin the previous round equipped) — such callers must resolve and pass
@@ -447,6 +520,7 @@ namespace CapySwarm.Game
         // ==================== FEEDBACK ====================
 
         /// <summary>
+        /// Reveal a hidden (respawning) bot with a brief alpha fade-in.
         /// </summary>
         public void FadeIn(float durationSeconds)
         {
@@ -484,8 +558,15 @@ namespace CapySwarm.Game
             _fadeRoutine = null;
         }
 
+        /// <summary>
+        /// Brief scale pop on the hero sprite when the herd eats food or wins a battle steal. Pulses the sprite child only — not the physics body — so the
+        /// collider is untouched. Cosmetic; safe to no-op if the hero sprite isn't built yet.
+        /// <paramref name="peakScaleMultiplier"/> defaults to a 1.25x pop (food/coin pickup,
+        /// per-exchange battle win); a full herd kill passes a bigger value so it reads as a distinctly bigger moment than a routine exchange.
+        /// </summary>
         public void PulseLeader(float peakScaleMultiplier = 1.25f)
         {
+            PulseLeaderRequests++;
             EnsureInitialized();
             if (!Application.isPlaying || _heroSegment.Body == null) return;
             if (_pulseRoutine != null) StopCoroutine(_pulseRoutine);
@@ -519,7 +600,8 @@ namespace CapySwarm.Game
         /// observability independent of the actual bubble artwork below.</summary>
         public bool ShieldVisualActive { get; private set; }
 
-        // Work) — small ring sprites orbiting the hero, reusing CapySwarm.Rendering.AbilityVisualFactory
+        // BubbleGuard's "bubbles around the hero, count = charges" display uses small ring sprites
+        // orbiting the hero and reusing CapySwarm.Rendering.AbilityVisualFactory
         // (the same procedural ring AbilitySystem's HerdRoar/BubbleGuard-break visuals use, so this is
         // one shared asset, not new bespoke art). Capped at BubbleGuard's own catalog max (3 charges,
         // AbilityCatalog.cs tier 4/5) — a plain pickup shield (no BubbleGuard tier) shows ONE bubble as
@@ -529,6 +611,11 @@ namespace CapySwarm.Game
         private const float ShieldBubbleRadiusUnits = 0.15f;
         private readonly List<SpriteRenderer> _shieldBubbles = new List<SpriteRenderer>(MaxShieldBubbles);
 
+        /// <summary>
+        /// Toggle the herd's shield visual and, when active,
+        /// show <paramref name="chargeCount"/> small bubble sprites orbiting the hero (0 or omitted =
+        /// a single generic bubble for a plain, non-BubbleGuard shield).
+        /// </summary>
         public void SetShieldActive(bool active, int chargeCount = 0)
         {
             ShieldVisualActive = active;
@@ -577,6 +664,7 @@ namespace CapySwarm.Game
         }
 
         /// <summary>Quick red damage flash on the hero sprite (0.05s in → 0.1s out), on scaled time.
+        /// Gated on <see cref="AnimationSettings.ShouldAnimate"/>.</summary>
         public void FlashDamage()
         {
             EnsureInitialized();
@@ -594,8 +682,7 @@ namespace CapySwarm.Game
             yield return LerpColor(body, body.color, original, 0.1f);
         }
 
-        /// feedback" — the pre-existing loss-side flash (FlashDamage) had no positive counterpart;
-        /// this is that counterpart. Gated the same way.</summary>
+        /// <summary>Green win-side exchange feedback. Gated the same way as <see cref="FlashDamage"/>.</summary>
         public void FlashVictory()
         {
             EnsureInitialized();
@@ -615,8 +702,7 @@ namespace CapySwarm.Game
 
         /// <summary>
         /// Invulnerability flicker: 8 flashes over <paramref name="durationSeconds"/> across the whole
-        /// <see cref="AnimationSettings.ShouldAnimate"/> — the other pre-existing reduced-motion gap
-        /// named in the Decision Log.
+        /// herd (scaled time). Gated on <see cref="AnimationSettings.ShouldAnimate"/>.
         /// </summary>
         public void StartDamageFlicker(float durationSeconds)
         {
@@ -678,10 +764,12 @@ namespace CapySwarm.Game
                 int idx = _followerSegments.Count;
                 var seg = HerdSegmentFactory.Create(
                     $"Follower{idx}", transform, _segmentShadowSprite, _sortingLayer,
-                    FollowerSortingOrder, ShadowSortingOrder,
-                    _segmentShadowScale, _segmentShadowOffsetUnits, _segmentShadowAlpha);
+                    FollowerSortingOrder, ShadowSortingOrder, _segmentShadowAlpha);
+                // Apply the visual scale at creation.
                 if (seg.Root != null)
                     seg.Root.transform.localScale = Vector3.one * _state.FollowerVisualScale;
+                // Compose the new segment's body + shadow (measurement already ran; see ApplyComposition).
+                ApplySegmentComposition(seg, _followerBodyRecenterUnits, _followerShadowSizeUnits, _followerShadowCenterYUnits);
                 _followerSegments.Add(seg);
             }
             for (int i = 0; i < _followerSegments.Count; i++)
@@ -704,6 +792,90 @@ namespace CapySwarm.Game
                 ? SpriteFootprintMath.MeasureMaxFootprintPx(_followerAnimationSet.EnumerateAllSprites())
                 : heroFootprint;
             _state.SetFootprints(heroFootprint, followerFootprint);
+
+            float heroHeight = _heroAnimationSet != null
+                ? SpriteFootprintMath.MeasureMaxHeightPx(_heroAnimationSet.EnumerateAllSprites())
+                : 0f;
+            float followerHeight = _followerAnimationSet != null
+                ? SpriteFootprintMath.MeasureMaxHeightPx(_followerAnimationSet.EnumerateAllSprites())
+                : heroHeight;
+            _heroBodyRecenterUnits = -heroHeight / (2f * ViewScale.PixelsPerUnit);
+            _followerBodyRecenterUnits = -followerHeight / (2f * ViewScale.PixelsPerUnit);
+
+            (_heroShadowSizeUnits, _heroShadowCenterYUnits) =
+                DeriveShadowComposition(heroFootprint, _heroBodyRecenterUnits);
+            (_followerShadowSizeUnits, _followerShadowCenterYUnits) =
+                DeriveShadowComposition(followerFootprint, _followerBodyRecenterUnits);
+
+            ApplyComposition();
+        }
+
+        /// <summary>
+        /// Derives a segment's shadow size + center-Y (child-local view units) from the same
+        /// per-set measurements the body recenter uses, instead of an authored scale/offset: the
+        /// shadow's TOP edge sits <c>_shadowTuckPx</c> above the feet line (the body's canvas-bottom
+        /// recenter offset plus the frame contract's margin — see <see cref="CharacterFrameContract"/>
+        /// — converted to units). The tuck lifts the ellipse so the opaque body overlaps its soft
+        /// top band, reading as planted rather than perched on the rim. Sized as a ratio of the set's
+        /// measured footprint. Zero footprint (no animation set) degrades to a zero-size shadow at
+        /// that line rather than NaN or a divide-by-zero.
+        /// </summary>
+        private (Vector2 sizeUnits, float centerYUnits) DeriveShadowComposition(float footprintPx, float bodyRecenterUnits)
+        {
+            float ppu = ViewScale.PixelsPerUnit;
+            float feetYUnits = bodyRecenterUnits + CharacterFrameContract.MarginPx / ppu;
+            float widthUnits = footprintPx * _shadowOverhang / ppu;
+            float heightUnits = widthUnits * _shadowFlatness;
+            float tuckUnits = _shadowTuckPx / ppu;
+            return (new Vector2(widthUnits, heightUnits), feetYUnits + tuckUnits - heightUnits / 2f);
+        }
+
+        /// <summary>
+        /// Place every segment's body child at its set's recenter offset (see the
+        /// <c>_heroBodyRecenterUnits</c> field doc) and its shadow child at the derived feet-line
+        /// composition (see <see cref="DeriveShadowComposition"/>). Child-local, so segment-root
+        /// visual scaling keeps body + shadow composed together. Idempotent; safely no-ops for
+        /// segments not built yet (EnsureInitialized measures before it builds).
+        /// </summary>
+        private void ApplyComposition()
+        {
+            ApplySegmentComposition(_heroSegment, _heroBodyRecenterUnits, _heroShadowSizeUnits, _heroShadowCenterYUnits);
+
+            for (int i = 0; i < _followerSegments.Count; i++)
+            {
+                ApplySegmentComposition(
+                    _followerSegments[i], _followerBodyRecenterUnits, _followerShadowSizeUnits, _followerShadowCenterYUnits);
+            }
+        }
+
+        private static void ApplySegmentComposition(
+            HerdSegmentFactory.Segment segment, float bodyRecenterUnits, Vector2 shadowSizeUnits, float shadowCenterYUnits)
+        {
+            if (segment.Body != null)
+                segment.Body.transform.localPosition = new Vector3(0f, bodyRecenterUnits, 0f);
+
+            if (segment.Shadow != null)
+            {
+                segment.Shadow.transform.localPosition = new Vector3(0f, shadowCenterYUnits, 0f);
+                segment.Shadow.transform.localScale = ShadowLocalScale(segment.Shadow.sprite, shadowSizeUnits);
+            }
+        }
+
+        /// <summary>
+        /// The shadow child's <c>localScale</c> that renders it at <paramref name="targetSizeUnits"/>,
+        /// computed from the shadow SPRITE's own world-space bounds rather than a hardcoded pixel
+        /// size (the shadow art can change without a code change). A null sprite or degenerate
+        /// (zero) sprite bounds fall back to identity/zero scale — never a divide-by-zero or NaN.
+        /// </summary>
+        private static Vector3 ShadowLocalScale(Sprite shadowSprite, Vector2 targetSizeUnits)
+        {
+            if (shadowSprite == null)
+                return Vector3.one;
+
+            Vector2 spriteBoundsSize = shadowSprite.bounds.size;
+            float scaleX = spriteBoundsSize.x > 0f ? targetSizeUnits.x / spriteBoundsSize.x : 0f;
+            float scaleY = spriteBoundsSize.y > 0f ? targetSizeUnits.y / spriteBoundsSize.y : 0f;
+            return new Vector3(scaleX, scaleY, 1f);
         }
 
         private void SyncColliderRadius()
@@ -712,6 +884,12 @@ namespace CapySwarm.Game
                 _heroCollider.radius = _state.EffectiveCollisionRadius / ViewScale.PixelsPerUnit;
         }
 
+        /// <summary>
+        /// Apply the hero + follower VISUAL scale factors (from <see cref="HerdState"/>) to the segment
+        /// ROOT transforms' <c>localScale</c>. Scaling the ROOT (not the
+        /// sprite child) scales the body + shadow together and lets <see cref="PulseLeaderRoutine"/>'s
+        /// body-child pop compound on top. Idempotent; no-op before segments are built.
+        /// </summary>
         private void ApplyVisualScales()
         {
             if (_state == null)
@@ -838,6 +1016,7 @@ namespace CapySwarm.Game
         }
 
         // ==================== COORDINATE SEAM (CoordinateMap; WORLD space) ====================
+        // CoordinateMap uses the same formula as ArenaLoader over
         // root-LOCAL space, and GameContext uses over WORLD space) — see that class's doc comment
         // for the identity-invariant that makes the two spaces interchangeable.
 
@@ -845,8 +1024,14 @@ namespace CapySwarm.Game
 
         private Vector2 PxToUnits(Vector2 px) => CoordinateMap.PxToUnits(px, _boundsUnits, ViewScale.PixelsPerUnit);
 
-        // View direction (+Y up) → gameplay direction (+Y down): negate Y only (magnitude preserved).
+        // View direction (+Y up) → gameplay direction (+Y down): negate Y only.
         private static Vector2 ViewDirToGameplay(Vector2 viewDir) => new Vector2(viewDir.x, -viewDir.y);
+
+        private void RefreshVelocity()
+        {
+            float speedUnits = _state.EffectiveMoveSpeedPx / ViewScale.PixelsPerUnit;
+            _heroRb.linearVelocity = _viewDirection * speedUnits;
+        }
 
         private Vector2 ClampToBounds(Vector2 posUnits)
         {

@@ -36,4 +36,28 @@ public static class SpriteFootprintMath
 
         return maxDim;
     }
+
+    /// <summary>
+    /// Tallest frame canvas (in pixels) across a set of sprites. Used to recenter bottom-pivoted
+    /// character bodies on the sim position — see <c>HerdView.MeasureAndApplyFootprints</c>.
+    /// </summary>
+    public static float MeasureMaxHeightPx(IEnumerable<Sprite> sprites)
+    {
+        if (sprites == null)
+            return 0f;
+
+        float maxHeight = 0f;
+
+        foreach (var sprite in sprites)
+        {
+            if (sprite == null)
+                continue;
+
+            float h = sprite.rect.height;
+            if (h > maxHeight)
+                maxHeight = h;
+        }
+
+        return maxHeight;
+    }
 }
