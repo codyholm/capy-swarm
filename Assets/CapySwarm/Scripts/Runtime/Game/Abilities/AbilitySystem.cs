@@ -60,7 +60,7 @@ namespace CapySwarm.Game.Abilities
         private const float ThunderLashEvolvedWidthMultiplier = 1.3f; // Storm Lash/Twin Tempest (stage >= 1): crackle reads thicker
         private const float FortressPopInvulnSeconds = 1.5f;          // Fortress Pop (BubbleGuard tier 5): brief invuln after the break pop
 
-        private const float PicnicGardenPatchPickupCadenceSeconds = 6f;    // Garden Patch (PicnicPatch stage 1): placeholder sprout interval
+        private const float PicnicGardenPatchPickupCadenceSeconds = 6f;    // Garden Patch (PicnicPatch stage 1): sprout interval
         private const float PicnicGardenPatchPickupRadiusFactor = 0.82f;  // keep the sprout comfortably inside the patch's own footprint
         private const int PicnicGardenPatchMaxSpawnAttempts = 30;
         private const float PicnicGrandPicnicSpeedMultiplier = 1.15f;     // Grand Picnic (PicnicPatch stage 2): gentle aura while inside
@@ -592,7 +592,7 @@ namespace CapySwarm.Game.Abilities
         }
 
         /// <summary>Higher PicnicPatch stages occasionally sprout a real food
-        /// pickup somewhere inside the patch's own radius, on a fixed placeholder cadence (no RNG on
+        /// pickup somewhere inside the patch's own radius, on a fixed cadence (no RNG on
         /// the timing itself -- only the sprout POSITION uses <see cref="AbilityEffectContext.Rng"/>,
         /// same seeded/deterministic source every other ability draw would use). Ticks regardless of
         /// where the player currently is, mirroring <see cref="TickPicnicEnemyDamage"/>'s own

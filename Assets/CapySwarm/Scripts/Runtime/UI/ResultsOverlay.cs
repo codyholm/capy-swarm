@@ -31,7 +31,6 @@ namespace CapySwarm.UI
         [SerializeField] private Button _changeArenaButton;
         [SerializeField] private Button _homeButton;
         [SerializeField] private Button _shopButton;
-        [SerializeField] private TextMeshProUGUI _navStatusText;
 
         // explicit font matching the rest of the panel (GameSceneBuilder's LiberationSans SDF)
         // rather than relying on whatever TMP_Settings.defaultFontAsset happens to resolve to.
@@ -157,7 +156,7 @@ namespace CapySwarm.UI
             // Deliberately doesn't prepend rank.Emoji — see ResultsFlow.GetBadgeCallout's doc for
             // why (no emoji glyphs in the project's TMP font, confirmed via a real PlayMode gate run).
             _rankText.text = ResultsFlow.FormatRankBadge(rank, bestScore);
-            _rankText.color = rank.Color;
+            _rankText.color = rank.GetColor();
         }
 
         private void UpdateRoundStatsDisplay(RoundState state)

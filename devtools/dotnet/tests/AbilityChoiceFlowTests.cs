@@ -4,6 +4,7 @@ using CapySwarm.UI;
 namespace CapySwarm.Tests
 {
     /// <summary>
+    /// Pure decision coverage for <see cref="AbilityChoiceFlow"/>, the engine-free seam
     /// behind <see cref="AbilityChoiceOverlayController"/>'s entrance stagger and auto-pick countdown
     /// (mirrors the PauseFlow/ResultsFlow precedent: EditMode-testable without a Canvas/Button).
     /// </summary>
@@ -35,6 +36,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual(expected, AbilityChoiceFlow.IsCardRevealed(cardIndex, elapsedUnscaledSeconds, staggerSeconds));
         }
 
+        // ==================== demo/headless fast auto-pick ====================
 
         [Test]
         public void GetAutoPickSeconds_DemoMode_ThresholdOpened_IsZero()

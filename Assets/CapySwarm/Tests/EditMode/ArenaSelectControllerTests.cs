@@ -20,9 +20,12 @@ namespace CapySwarm.Tests
     using TearDown = NUnit.Framework.TearDownAttribute;
 
     /// <summary>
-    /// <see cref="ProgressionHelper.ArenaOrder"/>, forced-Endless mode on enable, and Settings opening
+    /// derived visible arena list (<see cref="ArenaSelectFlow.GetVisibleArenas"/>, six production
+    /// arenas plus a dev-flag-gated SpriteShowcase card), forced-Endless mode on enable, and Settings
     /// <see cref="MainMenuControllerTests"/>'s SetUp/TearDown — redirect SavePathProvider before
-    /// anything touches <see cref="GlobalState.Instance"/>).
+    /// anything touches <see cref="GlobalState.Instance"/>). Settings dismissal re-derives the visible
+    /// list from the live <c>ShowSpriteShowcase</c> flag and refreshes the card in place — see the
+    /// <c>SettingsClosed_*</c> tests below.
     ///
     /// NOTE (same EditMode/PlayMode trap MainMenuControllerTests documents): the Play button
     /// (<see cref="ArenaSelectController"/>'s <c>OnPlayRequested</c>), the bottom nav's Home tab, and
@@ -84,9 +87,9 @@ namespace CapySwarm.Tests
         }
 
         private (ArenaSelectController controller, ArenaCard card, Button prevButton, Button nextButton,
-            TextMeshProUGUI indexText, TextMeshProUGUI statusText, BottomNavBar navBar,
+            TextMeshProUGUI indexText, BottomNavBar navBar,
             Button homeButton, Button skinsButton, Button settingsButton, ModeToggle modeToggle,
-            RectTransform modalRoot, TextMeshProUGUI coinsLabel, TextMeshProUGUI rankLabel) Build()
+            RectTransform modalRoot, TextMeshProUGUI coinsLabel, RankBadge rankBadge) Build()
         {
             (ArenaCard card, _) = BuildArenaCard();
 
@@ -100,9 +103,6 @@ namespace CapySwarm.Tests
 
             var indexGo = new GameObject("IndexText", typeof(RectTransform));
             var indexText = indexGo.AddComponent<TextMeshProUGUI>();
-
-            var statusGo = new GameObject("StatusText", typeof(RectTransform));
-            var statusText = statusGo.AddComponent<TextMeshProUGUI>();
 
             _navGo = new GameObject("BottomNavBar");
             var (homeButton, homePanel, homeLabel) = CreateTab(_navGo.transform, "HomeTab");
@@ -149,9 +149,7 @@ namespace CapySwarm.Tests
             coinsLabelGo.transform.SetParent(_controllerGo.transform, false);
             var coinsLabel = coinsLabelGo.AddComponent<TextMeshProUGUI>();
 
-            var rankLabelGo = new GameObject("RankLabel", typeof(RectTransform));
-            rankLabelGo.transform.SetParent(_controllerGo.transform, false);
-            var rankLabel = rankLabelGo.AddComponent<TextMeshProUGUI>();
+            RankBadge rankBadge = CreateRankBadge(_controllerGo.transform);
 
             var controller = _controllerGo.AddComponent<ArenaSelectController>();
             var so = new SerializedObject(controller);
@@ -159,9 +157,8 @@ namespace CapySwarm.Tests
             so.FindProperty("_prevButton").objectReferenceValue = prevButton;
             so.FindProperty("_nextButton").objectReferenceValue = nextButton;
             so.FindProperty("_indexText").objectReferenceValue = indexText;
-            so.FindProperty("_statusText").objectReferenceValue = statusText;
             so.FindProperty("_coinsLabel").objectReferenceValue = coinsLabel;
-            so.FindProperty("_rankLabel").objectReferenceValue = rankLabel;
+            so.FindProperty("_rankBadge").objectReferenceValue = rankBadge;
             so.FindProperty("_bottomNav").objectReferenceValue = navBar;
             so.FindProperty("_modeToggle").objectReferenceValue = modeToggle;
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = _settingsModalTemplateGo;
@@ -173,8 +170,51 @@ namespace CapySwarm.Tests
             InvokePrivate(controller, "Awake");
             InvokePrivate(controller, "OnEnable");
 
-            return (controller, card, prevButton, nextButton, indexText, statusText, navBar,
-                homeButton, skinsButton, settingsButton, modeToggle, modalRoot, coinsLabel, rankLabel);
+            return (controller, card, prevButton, nextButton, indexText, navBar,
+                homeButton, skinsButton, settingsButton, modeToggle, modalRoot, coinsLabel, rankBadge);
+        }
+
+        private static RankBadge CreateRankBadge(Transform parent)
+        {
+            var badgeGo = new GameObject("RankBadge", typeof(RectTransform));
+            badgeGo.transform.SetParent(parent, false);
+            var badge = badgeGo.AddComponent<RankBadge>();
+
+            Image glow = CreateBadgeImage(badgeGo.transform, "Glow");
+            Image outerHex = CreateBadgeImage(badgeGo.transform, "OuterHex");
+            Image innerFace = CreateBadgeImage(badgeGo.transform, "InnerFace");
+            TextMeshProUGUI tierNumeral = CreateBadgeText(badgeGo.transform, "TierNumeral");
+            TextMeshProUGUI rankName = CreateBadgeText(badgeGo.transform, "RankName");
+            Image progressTrack = CreateBadgeImage(badgeGo.transform, "ProgressTrack");
+            Image progressFill = CreateBadgeImage(progressTrack.transform, "ProgressFill");
+            progressFill.type = Image.Type.Filled;
+            progressFill.fillMethod = Image.FillMethod.Horizontal;
+            progressFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+
+            var so = new SerializedObject(badge);
+            so.FindProperty("_glow").objectReferenceValue = glow;
+            so.FindProperty("_outerHex").objectReferenceValue = outerHex;
+            so.FindProperty("_innerFace").objectReferenceValue = innerFace;
+            so.FindProperty("_tierNumeral").objectReferenceValue = tierNumeral;
+            so.FindProperty("_rankName").objectReferenceValue = rankName;
+            so.FindProperty("_progressTrack").objectReferenceValue = progressTrack;
+            so.FindProperty("_progressFill").objectReferenceValue = progressFill;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return badge;
+        }
+
+        private static Image CreateBadgeImage(Transform parent, string name)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(parent, false);
+            return go.GetComponent<Image>();
+        }
+
+        private static TextMeshProUGUI CreateBadgeText(Transform parent, string name)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            return go.AddComponent<TextMeshProUGUI>();
         }
 
         private (ArenaCard, GameObject) BuildArenaCard()
@@ -264,7 +304,7 @@ namespace CapySwarm.Tests
         public void OnEnable_ForcesEndlessMode_OnGlobalStateAndModeToggle()
         {
             GlobalState.Instance.SelectedMode = GameMode.Arcade; // simulate a stale Arcade selection.
-            var (_, _, _, _, _, _, _, _, _, _, modeToggle, _, _, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, modeToggle, _, _, _) = Build();
 
             AssertThat(GlobalState.Instance.SelectedMode).IsEqual(GameMode.Endless);
             AssertThat(modeToggle.CurrentMode).IsEqual(GameMode.Endless);
@@ -274,9 +314,9 @@ namespace CapySwarm.Tests
         public void OnEnable_ResolvesInitialIndex_FromGlobalStateSelectedArenaId()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.PoolParty;
-            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
 
-            int expectedIndex = ArenaSelectFlow.IndexOfArena(ArenaId.PoolParty);
+            int expectedIndex = ArenaSelectFlow.IndexOfArena(ProgressionHelper.ArenaOrder, ArenaId.PoolParty);
             AssertThat(card.CurrentArenaId).IsEqual(ArenaId.PoolParty);
             AssertString(indexText.text).IsEqual($"{expectedIndex + 1} / {ProgressionHelper.ArenaOrder.Length}");
         }
@@ -285,7 +325,7 @@ namespace CapySwarm.Tests
         public void NextButton_AdvancesCarousel_WrappingPastTheLastArena()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[ProgressionHelper.ArenaOrder.Length - 1];
-            var (_, card, _, nextButton, indexText, _, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, _, nextButton, indexText, _, _, _, _, _, _, _, _) = Build();
 
             nextButton.onClick.Invoke();
 
@@ -297,7 +337,7 @@ namespace CapySwarm.Tests
         public void PrevButton_RetreatsCarousel_WrappingBeforeTheFirstArena()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[0];
-            var (_, card, prevButton, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, prevButton, _, indexText, _, _, _, _, _, _, _, _) = Build();
 
             prevButton.onClick.Invoke();
 
@@ -309,7 +349,7 @@ namespace CapySwarm.Tests
         public void HandleSwipe_AcceptedLeftAndRightDeltas_ReuseCarouselNavigation()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[0];
-            var (controller, card, _, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
+            var (controller, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
 
             controller.HandleSwipe(new Vector2(-100f, 0f));
 
@@ -326,7 +366,7 @@ namespace CapySwarm.Tests
         public void HandleSwipe_RejectedDeltas_DoNotChangeTheVisibleArena()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[0];
-            var (controller, card, _, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
+            var (controller, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
 
             controller.HandleSwipe(new Vector2(59.999f, 0f));
             controller.HandleSwipe(new Vector2(120f, 60f));
@@ -340,7 +380,7 @@ namespace CapySwarm.Tests
         public void TransitionLock_BlocksArrowButtonsAndSwipesBeforeCarouselMutation()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[0];
-            var (controller, card, prevButton, nextButton, indexText, _, _, _, _, _, _, _, _, _) = Build();
+            var (controller, card, prevButton, nextButton, indexText, _, _, _, _, _, _, _, _) = Build();
             typeof(ArenaSelectController)
                 .GetField("_transitionLocked", BindingFlags.NonPublic | BindingFlags.Instance)
                 .SetValue(controller, true);
@@ -357,7 +397,7 @@ namespace CapySwarm.Tests
         public void Carousel_ShowsLockedArenaWithRequirementText_AndDisablesPlay()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
-            var (_, card, _, nextButton, _, _, _, _, _, _, _, _, _, _) = Build(); // Mall -> Ohio (locked on a fresh save).
+            var (_, card, _, nextButton, _, _, _, _, _, _, _, _, _) = Build(); // Mall -> Ohio (locked on a fresh save).
 
             nextButton.onClick.Invoke();
 
@@ -377,7 +417,7 @@ namespace CapySwarm.Tests
             // Ohio unlocked under Endless (Battle progression) but NOT under Arcade — independent tracks.
             ProgressionHelper.RecordScore(GlobalState.Instance.State, ArenaId.Mall, GameMode.Endless, 200);
 
-            var (_, card, _, _, _, _, _, _, _, _, modeToggle, _, _, _) = Build();
+            var (_, card, _, _, _, _, _, _, _, modeToggle, _, _, _) = Build();
             var playButton = (Button)_cardGo.transform.Find("PlayButton").GetComponent<Button>();
 
             AssertThat(card.CurrentArenaId).IsEqual(ArenaId.Ohio);
@@ -393,7 +433,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void SettingsTab_OpensSettingsModal_AsChildOfModalRoot_AndRevertsActiveTabBackToHome()
         {
-            var (_, _, _, _, _, _, navBar, _, _, settingsButton, _, modalRoot, _, _) = Build();
+            var (_, _, _, _, _, navBar, _, _, settingsButton, _, modalRoot, _, _) = Build();
 
             settingsButton.onClick.Invoke();
 
@@ -406,12 +446,120 @@ namespace CapySwarm.Tests
         [TestCase]
         public void SettingsTab_PressedTwiceWhileOpen_DoesNotOpenASecondModal()
         {
-            var (_, _, _, _, _, _, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
+            var (_, _, _, _, _, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
 
             settingsButton.onClick.Invoke();
             settingsButton.onClick.Invoke();
 
             AssertInt(modalRoot.GetComponentsInChildren<SettingsModal>(true).Length).IsEqual(1);
+        }
+
+        [TestCase]
+        public void FlagOff_CarouselShowsOnlyTheSixProductionArenas_InOrder()
+        {
+            GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
+            var (_, card, _, nextButton, indexText, _, _, _, _, _, _, _, _) = Build();
+
+            var visited = new ArenaId[ProgressionHelper.ArenaOrder.Length];
+            visited[0] = card.CurrentArenaId;
+            for (int i = 1; i < ProgressionHelper.ArenaOrder.Length; i++)
+            {
+                nextButton.onClick.Invoke();
+                visited[i] = card.CurrentArenaId;
+            }
+
+            for (int i = 0; i < ProgressionHelper.ArenaOrder.Length; i++)
+                AssertThat(visited[i]).IsEqual(ProgressionHelper.ArenaOrder[i]);
+            AssertString(indexText.text).IsEqual($"{ProgressionHelper.ArenaOrder.Length} / {ProgressionHelper.ArenaOrder.Length}");
+
+            nextButton.onClick.Invoke();
+
+            AssertThat(card.CurrentArenaId).IsEqual(ArenaId.Mall);
+            AssertString(indexText.text).IsEqual($"1 / {ProgressionHelper.ArenaOrder.Length}");
+            foreach (ArenaId arenaId in visited)
+                AssertBool(arenaId == ArenaId.SpriteShowcase).IsFalse();
+        }
+
+        [TestCase]
+        public void SettingsClosed_WithShowcaseEnabled_AddsTheShowcaseCardAsTheLastEntry()
+        {
+            GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
+            var (_, card, prevButton, _, indexText, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
+
+            settingsButton.onClick.Invoke();
+            GlobalState.Instance.ShowSpriteShowcase = true;
+            modalRoot.GetComponentInChildren<SettingsModal>(true).RequestClose();
+
+            AssertString(indexText.text).IsEqual("1 / 7");
+
+            prevButton.onClick.Invoke();
+
+            AssertThat(card.CurrentArenaId).IsEqual(ArenaId.SpriteShowcase);
+            AssertString(indexText.text).IsEqual("7 / 7");
+            var playButton = (Button)_cardGo.transform.Find("PlayButton").GetComponent<Button>();
+            AssertBool(playButton.interactable).IsTrue();
+        }
+
+        [TestCase]
+        public void SettingsClosed_WithShowcaseDisabledWhileItWasSelected_FallsBackToMallWithoutIndexOverflow()
+        {
+            GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
+            var (controller, card, prevButton, _, indexText, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
+
+            settingsButton.onClick.Invoke();
+            GlobalState.Instance.ShowSpriteShowcase = true;
+            modalRoot.GetComponentInChildren<SettingsModal>(true).RequestClose();
+            prevButton.onClick.Invoke(); // now showing SpriteShowcase, 7 / 7.
+
+            settingsButton.onClick.Invoke();
+            GlobalState.Instance.ShowSpriteShowcase = false;
+            modalRoot.GetComponentInChildren<SettingsModal>(true).RequestClose();
+
+            AssertThat(card.CurrentArenaId).IsEqual(ArenaId.Mall);
+            AssertString(indexText.text).IsEqual($"1 / {ProgressionHelper.ArenaOrder.Length}");
+            int currentIndex = (int)typeof(ArenaSelectController)
+                .GetField("_currentIndex", BindingFlags.NonPublic | BindingFlags.Instance)
+                .GetValue(controller);
+            AssertInt(currentIndex).IsEqual(0);
+            AssertThat(GlobalState.Instance.SelectedArenaId).IsEqual(ArenaId.Mall);
+        }
+
+        // Every test above reaches the seven-entry list through OnSettingsModalClosed
+        // re-deriving it; these two prove OnEnable's own flag-on branch, exercised on scene entry
+        // before Settings is ever opened.
+        [TestCase]
+        public void FlagAlreadyOnAtEnable_ShowsTheShowcaseCardWithoutOpeningSettings()
+        {
+            GlobalState.Instance.ShowSpriteShowcase = true;
+            GlobalState.Instance.SelectedArenaId = ArenaId.SpriteShowcase;
+            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
+
+            AssertThat(card.CurrentArenaId).IsEqual(ArenaId.SpriteShowcase);
+            AssertString(indexText.text).IsEqual("7 / 7");
+        }
+
+        [TestCase]
+        public void FlagOffAtEnable_WithStaleShowcaseSelection_FallsBackToTheFirstArena()
+        {
+            GlobalState.Instance.SelectedArenaId = ArenaId.SpriteShowcase;
+            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
+
+            AssertThat(card.CurrentArenaId).IsEqual(ArenaId.Mall);
+            AssertString(indexText.text).IsEqual($"1 / {ProgressionHelper.ArenaOrder.Length}");
+        }
+
+        [TestCase]
+        public void SettingsClosed_WithNoFlagChange_LeavesTheVisibleArenaUnchanged()
+        {
+            GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
+            var (_, card, _, nextButton, indexText, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
+            nextButton.onClick.Invoke(); // now showing Ohio, 2 / 6.
+
+            settingsButton.onClick.Invoke();
+            modalRoot.GetComponentInChildren<SettingsModal>(true).RequestClose();
+
+            AssertThat(card.CurrentArenaId).IsEqual(ArenaId.Ohio);
+            AssertString(indexText.text).IsEqual($"2 / {ProgressionHelper.ArenaOrder.Length}");
         }
 
         [TestCase]
@@ -421,32 +569,30 @@ namespace CapySwarm.Tests
             _globalStateGo = null;
             GlobalState.ResetForTests();
 
-            var (_, _, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankLabel) = Build();
-            RankInfo bronze = RankHelper.RankTiers[PlayerRank.Bronze];
+            var (_, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
 
             AssertString(coinsLabel.text).IsEqual(ExpectedCoinsText(0));
-            AssertString(rankLabel.text).IsEqual(ExpectedRankText(bronze));
+            AssertBadgeProjection(rankBadge, RankHelper.GetProgress(0));
             AssertUsesSharedEmojiSpriteAsset(coinsLabel);
-            AssertUsesSharedEmojiSpriteAsset(rankLabel);
         }
 
         [TestCase]
         public void OnEnable_ProjectsSavedCoinsAndBestScoreRank()
         {
-            RankInfo legendary = RankHelper.RankTiers[PlayerRank.Legendary];
+            int bestScore = RankHelper.RankTiers[PlayerRank.Legendary].MinScore + 200;
             GlobalState.Instance.AddCoins(12345);
-            GlobalState.Instance.UpdateBestScore(legendary.MinScore);
+            GlobalState.Instance.UpdateBestScore(bestScore);
 
-            var (_, _, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankLabel) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
 
             AssertString(coinsLabel.text).IsEqual(ExpectedCoinsText(12345));
-            AssertString(rankLabel.text).IsEqual(ExpectedRankText(legendary));
+            AssertBadgeProjection(rankBadge, RankHelper.GetProgress(bestScore));
         }
 
         [TestCase]
         public void CoinsChanged_RefreshesCurrentBalanceThroughEmojiProjection()
         {
-            var (_, _, _, _, _, _, _, _, _, _, _, _, coinsLabel, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, coinsLabel, _) = Build();
 
             GlobalState.Instance.AddCoins(345);
 
@@ -458,7 +604,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void BestScoreChanged_RefreshesRankAtEveryRankBoundary()
         {
-            var (_, _, _, _, _, _, _, _, _, _, _, _, _, rankLabel) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, rankBadge) = Build();
 
             foreach (PlayerRank playerRank in Enum.GetValues(typeof(PlayerRank)))
             {
@@ -466,19 +612,17 @@ namespace CapySwarm.Tests
                 if (expected.MinScore > 0)
                     GlobalState.Instance.UpdateBestScore(expected.MinScore);
 
-                AssertString(rankLabel.text).IsEqual(ExpectedRankText(expected));
-                AssertBool(rankLabel.text.Contains(expected.Emoji)).IsFalse();
+                AssertBadgeProjection(rankBadge, RankHelper.GetProgress(expected.MinScore));
             }
-
-            AssertUsesSharedEmojiSpriteAsset(rankLabel);
         }
 
         [TestCase]
         public void OnDisable_UnsubscribesUntilReEnableRefreshesAndResubscribes()
         {
-            var (controller, _, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankLabel) = Build();
+            var (controller, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
             string coinsBeforeDisable = coinsLabel.text;
-            string rankBeforeDisable = rankLabel.text;
+            string rankBeforeDisable = GetBadgeText(rankBadge, "_rankName").text;
+            float fillBeforeDisable = GetBadgeImage(rankBadge, "_progressFill").fillAmount;
 
             _controllerGo.SetActive(false);
             InvokePrivate(controller, "OnDisable");
@@ -486,19 +630,24 @@ namespace CapySwarm.Tests
             GlobalState.Instance.UpdateBestScore(RankHelper.RankTiers[PlayerRank.Gold].MinScore);
 
             AssertString(coinsLabel.text).IsEqual(coinsBeforeDisable);
-            AssertString(rankLabel.text).IsEqual(rankBeforeDisable);
+            AssertString(GetBadgeText(rankBadge, "_rankName").text).IsEqual(rankBeforeDisable);
+            AssertFloat(GetBadgeImage(rankBadge, "_progressFill").fillAmount).IsEqual(fillBeforeDisable);
 
             _controllerGo.SetActive(true);
             InvokePrivate(controller, "OnEnable");
 
             AssertString(coinsLabel.text).IsEqual(ExpectedCoinsText(50));
-            AssertString(rankLabel.text).IsEqual(ExpectedRankText(RankHelper.RankTiers[PlayerRank.Gold]));
+            AssertBadgeProjection(
+                rankBadge,
+                RankHelper.GetProgress(RankHelper.RankTiers[PlayerRank.Gold].MinScore));
 
             GlobalState.Instance.AddCoins(25);
             GlobalState.Instance.UpdateBestScore(RankHelper.RankTiers[PlayerRank.Diamond].MinScore);
 
             AssertString(coinsLabel.text).IsEqual(ExpectedCoinsText(75));
-            AssertString(rankLabel.text).IsEqual(ExpectedRankText(RankHelper.RankTiers[PlayerRank.Diamond]));
+            AssertBadgeProjection(
+                rankBadge,
+                RankHelper.GetProgress(RankHelper.RankTiers[PlayerRank.Diamond].MinScore));
         }
 
         private static string ExpectedCoinsText(int coins)
@@ -506,9 +655,24 @@ namespace CapySwarm.Tests
             return EmojiTextUtil.Sanitize($"💰 {coins}");
         }
 
-        private static string ExpectedRankText(RankInfo rank)
+        private static void AssertBadgeProjection(RankBadge badge, RankProgress expected)
         {
-            return EmojiTextUtil.Sanitize($"{rank.Emoji} {rank.Label}");
+            AssertString(GetBadgeText(badge, "_rankName").text)
+                .IsEqual(expected.Tier.Label.ToUpperInvariant());
+            AssertFloat(GetBadgeImage(badge, "_progressFill").fillAmount)
+                .IsBetween(expected.Progress01 - 0.0001f, expected.Progress01 + 0.0001f);
+        }
+
+        private static TextMeshProUGUI GetBadgeText(RankBadge badge, string propertyName)
+        {
+            return (TextMeshProUGUI)new SerializedObject(badge)
+                .FindProperty(propertyName).objectReferenceValue;
+        }
+
+        private static Image GetBadgeImage(RankBadge badge, string propertyName)
+        {
+            return (Image)new SerializedObject(badge)
+                .FindProperty(propertyName).objectReferenceValue;
         }
 
         private static void AssertUsesSharedEmojiSpriteAsset(TextMeshProUGUI label)

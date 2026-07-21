@@ -103,7 +103,9 @@ namespace CapySwarm.Tests
         [Test]
         public void RunStart_CaptureDirFlag_ReportsCaptureEnabled()
         {
-            // TODO's real flag computation. A valid --demo_capture_dir with no --demo_no_screenshots
+            // DemoCaptureController is real (InitializeDemoCapture) and does the real flag computation.
+            // A valid --demo_capture_dir with no --demo_no_screenshots must report
+            // capture_enabled=true (it was previously hard-parked at false).
             string captureDir = Path.Combine(Path.GetTempPath(), $"capy-demo-capture-{Guid.NewGuid():N}");
             _tempDirs.Add(captureDir);
             DemoMode.ArgsProvider = new CapyDemoArgsProvider(
@@ -191,7 +193,7 @@ namespace CapySwarm.Tests
 
         private string TempReportPath(string label)
         {
-            string path = Path.Combine(Path.GetTempPath(), $"capy-demo-report-{label}-{Guid.NewGuid():N}.json");
+            string path = Path.Combine(Path.GetTempPath(), $"capy-demo-runtime-report-{label}-{Guid.NewGuid():N}.json");
             _tempFiles.Add(path);
             return path;
         }

@@ -17,8 +17,9 @@ namespace CapySwarm.Tests
     using After = NUnit.Framework.TearDownAttribute;
 
     /// <summary>
+    /// Evolution core: stage-from-tier mapping, per-stage catalog identity, and the
     /// ability_evolved telemetry bridge (AbilitySystem.OnAbilityTierChanged's old-tier return feeding
-    /// AbilitiesOrchestrator's 3 tier-mutation call sites). No behavior/visual changes -- see
+    /// AbilitiesOrchestrator's 3 tier-mutation call sites). No behavior/visual changes.
     /// </summary>
     [TestSuite]
     public class AbilityEvolutionTests
@@ -95,7 +96,7 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
-        public void Catalog_UsesTheApprovedEvolutionPlaceholderNames()
+        public void Catalog_UsesTheApprovedEvolutionNames()
         {
             AssertEvolutionNames(AbilityId.SnackToss, "Snack Volley", "Buffet Barrage");
             AssertEvolutionNames(AbilityId.MudPuddle, "Swamp Patch", "Quagmire");
@@ -292,6 +293,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void RunDemoAbilityChoice_ThreeToFourTransition_DoesNotEmitAbilityEvolved()
         {
+            // The 2->3 transition
             // above is covered through RunDemoAbilityChoice, but 4->5 (below) was only ever proven
             // through PickAbility -- this negative/positive pair closes that gap through
             // RunDemoAbilityChoice specifically. 3->4 stays within stage 1 (Evolution 1 spans tiers

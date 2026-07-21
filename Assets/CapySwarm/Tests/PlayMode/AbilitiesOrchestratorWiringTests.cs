@@ -47,7 +47,7 @@ namespace CapySwarm.Tests
             Assert.IsNotNull(_context, "AbilitySystem must expose the AbilityEffectContext it was built with.");
 
             CapyTestLog.Enable();
-            DemoReport.Enable("earlier-wiring-test-report.json"); // Write() is never called; no file touched.
+            DemoReport.Enable("ability-wiring-test-report.json"); // Write() is never called; no file touched.
         }
 
         [UnityTearDown]

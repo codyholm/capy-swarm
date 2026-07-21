@@ -47,6 +47,7 @@ namespace CapySwarm.Tests
 
             Assert.IsTrue(File.Exists(reportPath), $"demo report should exist at {reportPath}");
             GameplayHarnessSupport.AssertReportJsonParses(result.ReportJson, reportPath);
+            GameplayHarnessSupport.AssertRunReachedRequestedDuration(result.ReportJson, reportPath);
         }
 
         [UnityTest]
@@ -197,6 +198,92 @@ namespace CapySwarm.Tests
             AssertionException error = Assert.Throws<AssertionException>(
                 () => GameplayHarnessSupport.AssertPickupProofReport(report));
             StringAssert.Contains("must be reached before ordinary reward expiry", error.Message);
+        }
+
+        [Test]
+        public void RunCompletionValidator_RejectsMateriallyShortRun()
+        {
+            string report = BuildRunReportFixture(runSeconds: 12, reachedSeconds: 6.4f);
+
+            AssertionException error = Assert.Throws<AssertionException>(
+                () => GameplayHarnessSupport.AssertRunReachedRequestedDuration(report, "fixture"));
+            StringAssert.Contains("requested 12s", error.Message);
+            StringAssert.Contains("reached 6.4s", error.Message);
+            StringAssert.Contains("short by 5.6s", error.Message);
+        }
+
+        [Test]
+        public void RunCompletionValidator_RejectsShortfallJustPastTolerance()
+        {
+            float reachedSeconds = 12f - (1.5f / 60f);
+            string report = BuildRunReportFixture(runSeconds: 12, reachedSeconds: reachedSeconds);
+
+            Assert.Throws<AssertionException>(
+                () => GameplayHarnessSupport.AssertRunReachedRequestedDuration(report, "fixture"));
+        }
+
+        [Test]
+        public void RunCompletionValidator_RejectsReportWithNoTimestampedSnapshot()
+        {
+            string report = BuildRunReportFixture(runSeconds: 12, reachedSeconds: 12f, includeSnapshots: false);
+
+            AssertionException error = Assert.Throws<AssertionException>(
+                () => GameplayHarnessSupport.AssertRunReachedRequestedDuration(report, "fixture"));
+            StringAssert.Contains("no timestamped snapshot", error.Message);
+        }
+
+        // 12s is the gameplay suite and determinism check default, 16s is the ability smoke
+        // suite, and 24s is the pickup stream proof run.
+        [TestCase(12)]
+        [TestCase(16)]
+        [TestCase(24)]
+        public void RunCompletionValidator_AcceptsDocumentedDurationsWithOvershoot(int runSeconds)
+        {
+            float reachedSeconds = runSeconds + (1f / 60f);
+            string report = BuildRunReportFixture(runSeconds, reachedSeconds);
+
+            Assert.DoesNotThrow(() => GameplayHarnessSupport.AssertRunReachedRequestedDuration(report, "fixture"));
+        }
+
+        [TestCase(12)]
+        [TestCase(16)]
+        [TestCase(24)]
+        public void RunCompletionValidator_AcceptsDocumentedDurationsAtSubStepUndershoot(int runSeconds)
+        {
+            float reachedSeconds = runSeconds - (0.5f / 60f);
+            string report = BuildRunReportFixture(runSeconds, reachedSeconds);
+
+            Assert.DoesNotThrow(() => GameplayHarnessSupport.AssertRunReachedRequestedDuration(report, "fixture"));
+        }
+
+        private static string BuildRunReportFixture(int runSeconds, float reachedSeconds, bool includeSnapshots = true)
+        {
+            var snapshots = new List<Dictionary<string, object>>();
+            if (includeSnapshots)
+            {
+                for (float t = 2f; t < reachedSeconds; t += 2f)
+                {
+                    snapshots.Add(new Dictionary<string, object>
+                    {
+                        ["frame"] = (int)(t * 60f),
+                        ["t_seconds"] = t,
+                    });
+                }
+
+                snapshots.Add(new Dictionary<string, object>
+                {
+                    ["frame"] = (int)(reachedSeconds * 60f),
+                    ["t_seconds"] = reachedSeconds,
+                });
+            }
+
+            return JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["version"] = 1,
+                ["run_seconds"] = runSeconds,
+                ["fixed_fps"] = 60,
+                ["snapshots"] = snapshots,
+            });
         }
 
         private static string BuildPickupProofReducerFixture(
@@ -506,7 +593,9 @@ namespace CapySwarm.Tests
             yield return GameplayHarnessSupport.RunSeededDemoOnce(secondArgs, runSeconds, secondPath, second);
 
             GameplayHarnessSupport.AssertReportJsonParses(first.ReportJson, firstPath);
+            GameplayHarnessSupport.AssertRunReachedRequestedDuration(first.ReportJson, firstPath);
             GameplayHarnessSupport.AssertReportJsonParses(second.ReportJson, secondPath);
+            GameplayHarnessSupport.AssertRunReachedRequestedDuration(second.ReportJson, secondPath);
             Assert.AreEqual(first.ReportJson, second.ReportJson,
                 "two seeded harness runs in one editor session should produce byte-identical report JSON.");
 
@@ -603,6 +692,64 @@ namespace CapySwarm.Tests
                 Assert.AreEqual(JsonValueKind.Object, doc.RootElement.ValueKind);
                 Assert.IsTrue(doc.RootElement.TryGetProperty("version", out _), "report JSON should carry schema version.");
                 Assert.IsTrue(doc.RootElement.TryGetProperty("snapshots", out _), "report JSON should carry snapshots.");
+            }
+        }
+
+        /// <summary>
+        /// A run that reaches its requested duration always stamps its final snapshot at or
+        /// past <c>run_seconds</c>: the same accumulated elapsed-time value that triggers the
+        /// end of the run is also the value written into that final snapshot. A demo game-over,
+        /// though, ends the run early and still writes an equally well-formed report -- which is
+        /// exactly why parsing the JSON is not enough to prove the run actually ran its course.
+        /// Because that end condition permits no undershoot at all, the one-fixed-step tolerance
+        /// below is a deliberate safety margin rather than a required allowance: it is the
+        /// smallest span of simulated time this harness can express, so nothing narrower could
+        /// describe a real truncation, and it keeps the check off exact float equality. At 60 Hz
+        /// that is about 0.017s, roughly 0.14% of the shortest documented 12-second run -- far
+        /// too small to hide a materially truncated run.
+        /// </summary>
+        public static void AssertRunReachedRequestedDuration(string json, string path)
+        {
+            using (JsonDocument doc = JsonDocument.Parse(json))
+            {
+                JsonElement root = doc.RootElement;
+
+                Assert.IsTrue(root.TryGetProperty("run_seconds", out JsonElement runSecondsElement),
+                    $"demo report should carry run_seconds: {path}");
+                int runSeconds = runSecondsElement.GetInt32();
+                Assert.Greater(runSeconds, 0, $"run_seconds should be positive: {path}");
+
+                int fixedFps = root.TryGetProperty("fixed_fps", out JsonElement fixedFpsElement)
+                    ? fixedFpsElement.GetInt32()
+                    : FixedFps;
+                Assert.Greater(fixedFps, 0, $"fixed_fps should be positive: {path}");
+
+                bool foundTimestamp = false;
+                float maxTSeconds = 0f;
+                if (root.TryGetProperty("snapshots", out JsonElement snapshots))
+                {
+                    foreach (JsonElement snapshot in snapshots.EnumerateArray())
+                    {
+                        if (!snapshot.TryGetProperty("t_seconds", out JsonElement tSecondsElement))
+                            continue;
+
+                        foundTimestamp = true;
+                        float tSeconds = tSecondsElement.GetSingle();
+                        if (tSeconds > maxTSeconds)
+                            maxTSeconds = tSeconds;
+                    }
+                }
+
+                Assert.IsTrue(foundTimestamp,
+                    $"demo report has no timestamped snapshot, so its run duration cannot be proven: {path}");
+
+                float tolerance = 1f / fixedFps;
+                float shortfall = runSeconds - maxTSeconds;
+                Assert.GreaterOrEqual(maxTSeconds, runSeconds - tolerance,
+                    $"demo run at {path} requested {runSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s " +
+                    $"but its last snapshot only reached {maxTSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s " +
+                    $"(short by {shortfall.ToString("0.###", CultureInfo.InvariantCulture)}s, " +
+                    $"tolerance {tolerance.ToString("0.###", CultureInfo.InvariantCulture)}s at {fixedFps} fps).");
             }
         }
 
@@ -1039,6 +1186,16 @@ namespace CapySwarm.Tests
 
         public static void ResetHarnessStatics()
         {
+            ResetHarnessStaticsCore(resetLiveHerdIds: true);
+        }
+
+        public static void ResetHarnessStaticsPreservingLiveHerdIds()
+        {
+            ResetHarnessStaticsCore(resetLiveHerdIds: false);
+        }
+
+        private static void ResetHarnessStaticsCore(bool resetLiveHerdIds)
+        {
             Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
 
             DemoMode.ArgsProvider = null;
@@ -1048,7 +1205,8 @@ namespace CapySwarm.Tests
             CapyTestLog.PrintAction = null;
             DemoReport.Enable(null);
 
-            SetPrivateStaticField(typeof(HerdState), "_nextHerdId", 0);
+            if (resetLiveHerdIds)
+                SetPrivateStaticField(typeof(HerdState), "_nextHerdId", 0);
             SetPrivateStaticField(typeof(GameRng), "_fallback", null);
             SetPrivateStaticField(typeof(CapyTestLog), "_lastFormattedLine", null);
 

@@ -60,7 +60,14 @@ namespace CapySwarm.Tests
                 }
             }
 
-            Assert.IsEmpty(violations, "new System.Random() is allowed only in GameRng/DemoRng and the two earlier review fallbacks.\n" + string.Join("\n", violations));
+            Assert.IsEmpty(violations, "new System.Random() is allowed only in GameRng/DemoRng.\n" + string.Join("\n", violations));
+        }
+
+        [Test]
+        public void RuntimeAndCoreAssemblyAnchors_AreDistinct()
+        {
+            Assert.AreNotSame(typeof(GameController).Assembly, typeof(RuntimeMarker).Assembly,
+                "RNG audit anchors must cover distinct Runtime and Core assemblies.");
         }
 
         private static bool IsAllowedSystemRandomConstruction(MethodBase method)
@@ -118,14 +125,14 @@ namespace CapySwarm.Tests
             }
         }
 
-        // GameRng anchors CapySwarm.Runtime; RuntimeMarker anchors CapySwarm.Core, where
+        // GameController anchors CapySwarm.Runtime; RuntimeMarker anchors CapySwarm.Core, where
         // most of the engine-free deterministic logic now lives. The audit must cover both
         // so a stray System.Random/UnityEngine.Random in Core can't evade it.
         private static IEnumerable<Type> RuntimeAndCoreTypes()
         {
             var seen = new HashSet<Type>();
 
-            foreach (Type type in typeof(GameRng).Assembly.GetTypes())
+            foreach (Type type in typeof(GameController).Assembly.GetTypes())
             {
                 if (seen.Add(type))
                     yield return type;

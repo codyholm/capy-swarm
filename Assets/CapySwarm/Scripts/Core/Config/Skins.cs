@@ -16,7 +16,7 @@ namespace CapySwarm.Config
                 Name = "Classic Capy",
                 Price = 0,
                 Unlocked = true,
-                Color = ColorHex.Parse("8B7355"),
+                ColorHex = "8B7355",
                 Emoji = "🦫",
                 SpriteFramesPath = "character.spriteframes.player.capy_default"
             },
@@ -26,7 +26,7 @@ namespace CapySwarm.Config
                 Name = "Banana Suit",
                 Price = 200,
                 Unlocked = false,
-                Color = ColorHex.Parse("FFE135"),
+                ColorHex = "FFE135",
                 Emoji = "🍌",
                 SpriteFramesPath = "character.spriteframes.player.capy_banana"
             },
@@ -36,7 +36,7 @@ namespace CapySwarm.Config
                 Name = "Frog Hat",
                 Price = 300,
                 Unlocked = false,
-                Color = ColorHex.Parse("4CAF50"),
+                ColorHex = "4CAF50",
                 Emoji = "🐸",
                 SpriteFramesPath = "character.spriteframes.player.capy_frog"
             },
@@ -46,7 +46,7 @@ namespace CapySwarm.Config
                 Name = "Cool Shades",
                 Price = 500,
                 Unlocked = false,
-                Color = ColorHex.Parse("2196F3"),
+                ColorHex = "2196F3",
                 Emoji = "😎",
                 SpriteFramesPath = "character.spriteframes.player.capy_sunglasses"
             },
@@ -56,7 +56,7 @@ namespace CapySwarm.Config
                 Name = "Party Hat",
                 Price = 400,
                 Unlocked = false,
-                Color = ColorHex.Parse("FF69B4"),
+                ColorHex = "FF69B4",
                 Emoji = "🎉",
                 SpriteFramesPath = "character.spriteframes.player.capy_party"
             },
@@ -66,7 +66,7 @@ namespace CapySwarm.Config
                 Name = "Royal Crown",
                 Price = 800,
                 Unlocked = false,
-                Color = ColorHex.Parse("FFD700"),
+                ColorHex = "FFD700",
                 Emoji = "👑",
                 SpriteFramesPath = "character.spriteframes.player.capy_crown"
             }

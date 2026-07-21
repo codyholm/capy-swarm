@@ -209,6 +209,8 @@ namespace CapySwarm.Game
         public bool LeaderCollidesWith(Vector2 positionPx, float radiusPx)
             => Vector2.Distance(_leaderPosition, positionPx) < GetEffectiveLeaderRadius() + radiusPx;
 
+        /// <summary>Result of <see cref="ComputeOverlapMetrics"/>. The four field names surface as
+        /// <c>bot_metrics</c> row keys in demo telemetry via HerdView and DemoOrchestrator.</summary>
         public readonly struct OverlapMetrics
         {
             public readonly int SegmentCount;

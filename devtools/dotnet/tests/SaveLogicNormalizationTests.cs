@@ -194,6 +194,7 @@ namespace CapySwarm.Tests
             AssertBool(skins.Where(s => s.Id != "default").All(s => !s.Unlocked)).IsTrue();
         }
 
+        // ==================== ReconcileSelectedSkin ====================
 
         [TestCase]
         public void ReconcileSelectedSkin_UnlockedSkin_PassesThrough()

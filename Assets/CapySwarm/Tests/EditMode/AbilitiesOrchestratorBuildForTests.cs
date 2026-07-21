@@ -13,6 +13,7 @@ namespace CapySwarm.Tests
 
     /// <summary>
     /// EditMode coverage for <see cref="AbilitiesOrchestrator.BuildFor"/> that doesn't need a loaded
+    /// scene: constructing a minimal <see cref="GameContext"/> by hand is enough to prove the
     /// RNG wiring end-to-end (the ~19 per-callback behavioral tests that DO need live scene objects
     /// live in PlayMode — see AbilitiesOrchestratorWiringTests).
     /// </summary>

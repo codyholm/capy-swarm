@@ -87,7 +87,7 @@ namespace CapySwarm.Editor.Build
             contentGo.AddComponent<SafeAreaFitter>();
 
             Button tapArea = BuildTapArea(contentRt);
-            (TextMeshProUGUI tapPrompt, TextMeshProUGUI statusText) = BuildCenterContent(contentRt, font, palette);
+            (TextMeshProUGUI tapPrompt, _) = BuildCenterContent(contentRt, font, palette);
             TextMeshProUGUI versionLabel = BuildVersionLabel(contentRt, font);
             BottomNavBar bottomNav = BuildBottomNavBar(contentRt, font, palette);
 
@@ -109,7 +109,6 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_tapArea").objectReferenceValue = tapArea;
             so.FindProperty("_tapPrompt").objectReferenceValue = tapPrompt;
             so.FindProperty("_versionLabel").objectReferenceValue = versionLabel;
-            so.FindProperty("_statusText").objectReferenceValue = statusText;
             so.FindProperty("_bottomNav").objectReferenceValue = bottomNav;
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = settingsModalPrefab;
             so.FindProperty("_modalRoot").objectReferenceValue = canvasRt;

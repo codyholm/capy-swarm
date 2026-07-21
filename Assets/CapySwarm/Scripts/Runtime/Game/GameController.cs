@@ -159,6 +159,10 @@ namespace CapySwarm.Game
 
         private void Awake()
         {
+            DemoRng.ConfigureRuntimeDefaults(Debug.Log, Debug.LogWarning);
+            CapyTestLog.ConfigureRuntimeDefault(Debug.Log);
+            DemoReport.ConfigureRuntimeDefaults(Debug.Log, Debug.LogError);
+
             ProgressionHelper.DevFlags = (IDevFlags)GlobalState.Instance ?? new DefaultDevFlags();
 
             _roundFlow.RoundEnded += HandleRoundEnded;
@@ -325,7 +329,8 @@ namespace CapySwarm.Game
             _ctx.Difficulty = new DifficultyManager(
                 () => _ctx.BotManager.Count,
                 () => _ctx.BotManager.SpawnAdditionalBot(_ctx.State, _playerHerd.LeaderPosition, _ctx.ArenaBotSpeedMultiplier),
-                () => _ctx.BotManager.ApplySpeedMultiplier(GameConstants.BotSpeed, _ctx.State.CurrentSpeedMultiplier, _ctx.ArenaBotSpeedMultiplier));
+                () => _ctx.BotManager.ApplySpeedMultiplier(GameConstants.BotSpeed, _ctx.State.CurrentSpeedMultiplier, _ctx.ArenaBotSpeedMultiplier),
+                Debug.Log);
 
             // --- abilities (visual-less) + end-round seam ---
             _abilities.BuildFor(_ctx, _collisions);

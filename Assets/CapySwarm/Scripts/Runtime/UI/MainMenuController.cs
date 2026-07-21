@@ -19,7 +19,6 @@ namespace CapySwarm.UI
         [SerializeField] private Button _tapArea;
         [SerializeField] private TextMeshProUGUI _tapPrompt;
         [SerializeField] private TextMeshProUGUI _versionLabel;
-        [SerializeField] private TextMeshProUGUI _statusText;
         [SerializeField] private BottomNavBar _bottomNav;
 
         [Header("Settings Modal")]

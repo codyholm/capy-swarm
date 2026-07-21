@@ -29,7 +29,7 @@ namespace CapySwarm.Editor.Build
     ///       ArenaCard       — GlowPanel-backed card (name/difficulty/lock overlay/Play button)
     ///       PrevButton/NextButton — arrow carousel navigation
     ///       IndexText       — "N / 6"
-    ///       StatusText      — stub messages (Skins/Settings)
+    ///       StatusText      — empty placeholder label, no remaining writer
     ///       ModeToggle      — HIDDEN container (2 pills, Arcade/Battle) — Battle force-set regardless
     ///       BottomNavBar    — 3 GlowPanel-backed tabs (Home/Skins/Settings)
     ///   EventSystem   — InputSystemUIInputModule
@@ -109,7 +109,7 @@ namespace CapySwarm.Editor.Build
             ArenaCard arenaCard = BuildArenaCard(contentRt, font, palette);
             (Button prevButton, Button nextButton) = BuildArrows(contentRt, font);
             TextMeshProUGUI indexText = BuildIndexText(contentRt, font);
-            TextMeshProUGUI statusText = BuildStatusText(contentRt, font, palette);
+            BuildStatusText(contentRt, font, palette);
             ModeToggle modeToggle = BuildModeToggle(contentRt, font, palette);
             BottomNavBar bottomNav = BuildBottomNavBar(contentRt, font, palette);
 
@@ -130,7 +130,6 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_prevButton").objectReferenceValue = prevButton;
             so.FindProperty("_nextButton").objectReferenceValue = nextButton;
             so.FindProperty("_indexText").objectReferenceValue = indexText;
-            so.FindProperty("_statusText").objectReferenceValue = statusText;
             so.FindProperty("_bottomNav").objectReferenceValue = bottomNav;
             so.FindProperty("_modeToggle").objectReferenceValue = modeToggle;
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = settingsModalPrefab;

@@ -40,7 +40,7 @@ namespace CapySwarm.Tests
             Assert.IsNotNull(_controller.AbilityOverlay, "GameController._abilityOverlay must be wired.");
 
             CapyTestLog.Enable();
-            DemoReport.Enable("earlier-scenario-test-report.json"); // Write() is never called; no file touched.
+            DemoReport.Enable("ability-choice-overlay-test-report.json"); // Write() is never called; no file touched.
         }
 
         [UnityTearDown]

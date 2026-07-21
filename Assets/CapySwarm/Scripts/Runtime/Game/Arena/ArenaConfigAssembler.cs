@@ -35,7 +35,7 @@ namespace CapySwarm.Game
                 EnemyTypes = baseConfig.EnemyTypes,
                 DisplayName = baseConfig.DisplayName,
                 PovTemplates = baseConfig.PovTemplates,
-                BackgroundColor = baseConfig.BackgroundColor,
+                BackgroundColorHex = baseConfig.BackgroundColorHex,
                 FoodSpawnRatePerSecond = baseConfig.FoodSpawnRatePerSecond,
                 MaxFoodCount = baseConfig.MaxFoodCount,
                 Difficulty = baseConfig.Difficulty,

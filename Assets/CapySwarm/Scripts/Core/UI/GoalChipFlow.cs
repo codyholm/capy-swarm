@@ -4,6 +4,7 @@ using CapySwarm.Types;
 namespace CapySwarm.UI
 {
     /// <summary>
+    /// Pure projection of a live <see cref="RunGoal"/> into what a HUD goal chip
     /// displays -- the goal-chip analog of <c>Orchestrators.HudOrchestrator</c>'s <c>HudState</c>, kept
     /// engine/MonoBehaviour-free so the title/progress-text/completed rules stay EditMode-testable
     /// without a Canvas. <see cref="GoalChipsController"/> is the only caller; per-chip celebration
@@ -37,8 +38,8 @@ namespace CapySwarm.UI
                 return new GoalChipViewModel(string.Empty, string.Empty, false);
 
             if (goal.Completed)
-                // ASCII-only copy (tofu precedent #47). The bonus VALUE is a placeholder
-                // (RunGoals.CompletionCoinBonus, ratified later); this format itself is final structure.
+                // ASCII-only copy -- the shipped LiberationSans SDF atlas renders non-ASCII as tofu
+                // boxes. The bonus value itself lives in RunGoals.CompletionCoinBonus.
                 return new GoalChipViewModel(goal.Title, $"DONE +{RunGoals.CompletionCoinBonus} coins", true);
 
             int current = state != null ? goal.CurrentValue(state) : 0;

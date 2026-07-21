@@ -77,7 +77,7 @@ namespace CapySwarm.Tests
                 ctxPhysics, spreadFactor: GameConstants.PickupSpawnSpreadFactor, clearanceRadius: 200f,
                 avoidPoints: new List<Vector2>(), avoidRadius: 0f, margin: 50f);
             Assert.IsNotNull(physicsPoint, "physics arena with ample clear area must find a spawn point");
-            Assert.IsTrue(Vector2.Distance(physicsPoint.Value, obstacle.Position) >= 300f,
+            Assert.IsTrue(Vector2.Distance(physicsPoint.Value, obstacle.GetPosition()) >= 300f,
                 $"physics-arena spawn must respect clearance: point {physicsPoint.Value} is within R+clearance ({obstacle.Radius + 200f}) of the obstacle");
 
             // Non-physics arena: the orchestrator uses the rect path (no clearance) — the returned point

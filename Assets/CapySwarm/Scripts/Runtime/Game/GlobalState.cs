@@ -85,6 +85,9 @@ namespace CapySwarm.Game
         /// </summary>
         private void EnsureInitialized()
         {
+            SavePathProvider.ConfigureRuntimeDefault(() => Application.persistentDataPath);
+            SaveService.ConfigureRuntimeDefault(Debug.LogError);
+
             if (_initialized) return;
 
             // Set the guard BEFORE the destroy branch below: a duplicate

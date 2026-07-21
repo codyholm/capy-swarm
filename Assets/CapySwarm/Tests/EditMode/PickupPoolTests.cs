@@ -9,7 +9,7 @@ namespace CapySwarm.Tests
     /// <summary>
     /// <c>CapySwarm.Editor.Build.PickupAssetBuilder</c>) and <see cref="PickupPool"/>'s
     /// acquire/release/prewarm bookkeeping. No collision/collection logic is exercised here (that's
-    /// the visual prefab structure, matching the level of coverage <c>ArenaAuthoringTests</c> gives the
+    /// the visual prefab structure, matching the level of coverage <c>MallArenaAuthoringTests</c> gives the
     /// Mall prefab family.
     ///
     /// Coordinate seam sanity: <see cref="PickupPool"/> uses the SAME bounds-relative px-&gt;units

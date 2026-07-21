@@ -32,6 +32,7 @@ namespace CapySwarm.Tests
             if (GlobalState.Instance != null)
                 UnityEngine.Object.DestroyImmediate(GlobalState.Instance.gameObject);
             GlobalState.ResetForTests();
+            SaveService.ResetDelegates();
 
             _tempDir = Path.Combine(Path.GetTempPath(), "capy_globalstate_tests_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_tempDir);
@@ -47,6 +48,7 @@ namespace CapySwarm.Tests
                 UnityEngine.Object.DestroyImmediate(GlobalState.Instance.gameObject);
             GlobalState.ResetForTests();
             SavePathProvider.ResetForTests();
+            SaveService.ResetDelegates();
             if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true);
         }
 
@@ -69,6 +71,10 @@ namespace CapySwarm.Tests
         {
             var gs = CreateGlobalState();
 
+            Assert.IsTrue(SavePathProvider.HasRuntimeDefault,
+                "GlobalState must install the persistent-data path provider before its first load.");
+            Assert.IsTrue(SaveService.HasRuntimeDefault,
+                "GlobalState must install the Runtime error callback before its first load.");
             Assert.AreEqual(0, gs.State.Coins);
             Assert.AreEqual(0, gs.State.BestScore);
             Assert.IsTrue(gs.State.Skins.First(s => s.Id == "default").Unlocked);

@@ -1,4 +1,4 @@
-using UnityEngine;
+using System;
 using CapySwarm.Types;
 
 namespace CapySwarm.Game
@@ -22,7 +22,7 @@ namespace CapySwarm.Game
         internal static float ComputeSizeAwareSeparationMaxNudge(float baseMaxNudge, float formationScale)
         {
             float scaled = baseMaxNudge * formationScale;
-            return Mathf.Clamp(scaled, baseMaxNudge, baseMaxNudge * 3f);
+            return Math.Clamp(scaled, baseMaxNudge, baseMaxNudge * 3f);
         }
 
         /// <summary>
@@ -31,8 +31,8 @@ namespace CapySwarm.Game
         /// </summary>
         internal static void ComputeFollowerGridPosition(FormationTemplateId templateId, int followerIndex, int columns, out int row, out int col)
         {
-            columns = Mathf.Max(1, columns);
-            followerIndex = Mathf.Max(0, followerIndex);
+            columns = Math.Max(1, columns);
+            followerIndex = Math.Max(0, followerIndex);
 
             // Legacy 3-wide formation: first two followers flank hero, then fill rows behind.
             if (templateId == FormationTemplateId.Legacy3Flank && columns == 3)
@@ -70,7 +70,7 @@ namespace CapySwarm.Game
                 row = 1;
                 while (true)
                 {
-                    int width = Mathf.Min(columns, 1 + (row - 1) * 2); // 1,3,5,...
+                    int width = Math.Min(columns, 1 + (row - 1) * 2); // 1,3,5,...
                     if (remaining < width)
                         break;
 
@@ -95,7 +95,7 @@ namespace CapySwarm.Game
                     laneOffset = (offsetIndex % 2 == 1) ? -step : step;
                 }
 
-                col = Mathf.Clamp(center + laneOffset, 0, columns - 1);
+                col = Math.Clamp(center + laneOffset, 0, columns - 1);
                 return;
             }
 

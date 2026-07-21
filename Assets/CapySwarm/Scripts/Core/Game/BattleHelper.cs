@@ -1,4 +1,4 @@
-using UnityEngine;
+using System;
 
 namespace CapySwarm.Game
 {
@@ -47,7 +47,7 @@ namespace CapySwarm.Game
         /// </summary>
         public static int GetDefeatCoins(int botSize)
         {
-            return Mathf.Max(1, botSize / 2);
+            return Math.Max(1, botSize / 2);
         }
 
     }

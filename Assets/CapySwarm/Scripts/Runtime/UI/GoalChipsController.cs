@@ -24,6 +24,7 @@ namespace CapySwarm.UI
     }
 
     /// <summary>
+    /// Surfaces <see cref="GameController.ActiveGoals"/> (up to 3, Endless-only --
     /// empty in Arcade, per <c>Orchestrators.RunGoalsOrchestrator</c>'s own mode guard) as compact HUD
     /// chips. Follows the same thin-shell-reads-live-state-every-frame convention as
     /// <see cref="HUDController"/> (no intra-frame pokes) rather than a pure HudState-style projection
@@ -31,7 +32,7 @@ namespace CapySwarm.UI
     /// across frames -- the one thing that can't be pure. <see cref="GoalChipFlow"/> holds everything
     /// that CAN be pure (title/progress-text/completed formatting).
     ///
-    /// One-frame lag (disclosed by E5a's implementer, by design -- not a bug to fix): goal completion
+    /// One-frame lag (by design -- not a bug to fix): goal completion
     /// is latched by <c>RunGoalsOrchestrator.Tick</c> at frame step 3b, right after HUD projection
     /// (step 3) but several steps before that SAME frame's collisions (step 10) actually cause the
     /// stat crossing. A chip's "just completed" celebration therefore reads true one physics tick after
@@ -46,13 +47,13 @@ namespace CapySwarm.UI
     public sealed class GoalChipsController : MonoBehaviour
     {
         /// <summary>How long a chip shows the brighter "just completed" emphasis tint before settling
-        /// into its steady completed tint. PLACEHOLDER timing -- batched for user ratification with
+        /// into its steady completed tint. Routed through
         /// <see cref="AnimationSettings.GetDuration"/> so reduced motion skips the emphasis entirely
         /// (the class's own "eliminate, don't halve" contract) and a chip snaps straight to its steady
         /// completed tint instead.</summary>
         private const float CelebrationSeconds = 0.6f;
 
-        // Placeholder tints (batched for user ratification alongside the evolution frame tints -- see
+        // Tints still awaiting a ratified palette, alongside the evolution frame tints -- see
         // AbilityChoiceOverlayController's Evolution1FrameTint/Evolution2FrameTint precedent for the
         // same "builder constructs a neutral surface, the runtime controller owns the activated
         // colors" split).

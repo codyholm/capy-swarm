@@ -13,15 +13,6 @@ namespace CapySwarm.Tests
     using SetUp = NUnit.Framework.SetUpAttribute;
     using TearDown = NUnit.Framework.TearDownAttribute;
 
-    // §6 calls AnimationSettings "entirely engine-agnostic ... direct copy"). Covers the "eliminate,
-    // don't halve" reduced-motion rule and the read-only defensive-default behavior when GlobalState
-    // isn't initialized yet.
-    //
-    // SetUp/TearDown mirrors GlobalStateTests' convention (redirect SavePathProvider to a per-test
-    // temp dir, defensively clear any stale singleton) since AnimationSettings.ShouldAnimate reads
-    // GlobalState.Instance.State.ReducedMotionMode, which triggers a real SaveService.Load() the
-    // moment a GlobalState component's Awake/State getter runs — this must never touch the real save
-    // file from a unit test.
     [TestSuite]
     public class AnimationSettingsFoundationTests
     {

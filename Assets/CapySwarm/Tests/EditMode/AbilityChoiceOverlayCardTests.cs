@@ -10,6 +10,7 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
 
     /// <summary>
+    /// EditMode coverage for <see cref="AbilityChoiceOverlayController"/>'s evolution-card
     /// branch: a tier-3/tier-5 pick that crosses a stage boundary on an ability the player already
     /// owns (<see cref="AbilityChoiceSystem.DidCrossStageBoundary"/>) renders as an EVOLUTION card
     /// instead of a normal one. Follows the <c>PauseMenuWiringTests</c> precedent: <c>AddComponent</c>
@@ -141,8 +142,8 @@ namespace CapySwarm.Tests
 
             Color evolution2Tint = _card.Frame.color;
 
-            // Reset and re-render the SAME card as an Evolution 1 pick -- the plan requires "two
-            // distinct tints for Evo1 vs Evo2".
+            // Reset and re-render the SAME card as an Evolution 1 pick -- Evo1 and Evo2 must
+            // use two distinct tints.
             AbilityChoiceSystem.ResetForNewRound(_state);
             AbilityChoiceSystem.Apply(_state, AbilityId.SnackToss);
             AbilityChoiceSystem.Apply(_state, AbilityId.SnackToss);

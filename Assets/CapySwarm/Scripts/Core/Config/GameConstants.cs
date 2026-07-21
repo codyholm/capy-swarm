@@ -1,4 +1,3 @@
-using UnityEngine;
 using System;
 using System.Collections.Generic;
 using CapySwarm.Types;
@@ -401,15 +400,15 @@ public static class GameConstants
     {
         int level = Math.Max(0, energySpawnRateLevel);
         float interval = EndlessEnergySpawnIntervalBase - (level * EndlessEnergySpawnIntervalReductionPerLevel);
-        return Mathf.Max(interval, EndlessEnergySpawnIntervalMin);
+        return MathF.Max(interval, EndlessEnergySpawnIntervalMin);
     }
 
     public static int CalculatePlayerBattleDamageByHerdSize(int playerHerdSize)
     {
         if (playerHerdSize > 50)
-            return Mathf.CeilToInt(playerHerdSize * 0.5f);
+            return (int)MathF.Ceiling(playerHerdSize * 0.5f);
         if (playerHerdSize > 20)
-            return Mathf.CeilToInt(playerHerdSize * 0.25f);
+            return (int)MathF.Ceiling(playerHerdSize * 0.25f);
         if (playerHerdSize <= 10)
             return 5;
         return 10;

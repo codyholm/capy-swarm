@@ -100,6 +100,7 @@ namespace CapySwarm.Tests
             // 1170x2532 (iPhone-class) is narrower/taller than 9:16 -> width is the stretch-constrained
             // axis -> VisibleHeight EXCEEDS DesignHeight (floor(2532*12/13) = 2337 > 1920), because
             // "expand" reveals extra vertical content instead of cropping. A camera that ignores this
+            // and assumes VisibleHeight == 1920 under-shows exactly this excess -- the bug.
             float visibleHeight = ResponsiveZoomMath.Compute(1170f, 2532f).VisibleHeight;
             Assert.AreEqual(2337f, visibleHeight, Tolerance);
             Assert.Greater(visibleHeight, ResponsiveZoomMath.DesignHeight);
@@ -138,6 +139,7 @@ namespace CapySwarm.Tests
         {
             // Height-constrained "coincidence regime": VisibleHeight == DesignHeight, so the composed
             // formula reduces to the simpler ReferenceOrthographicSize/zoom = 7.5/1.3333 = 5.625 -- this
+            // device's framing is UNCHANGED by the fix, confirming no regression there.
             float orthographicSize = ComputeOrthographicSize(1536f, 2048f);
             Assert.AreEqual(5.625f, orthographicSize, Tolerance);
         }

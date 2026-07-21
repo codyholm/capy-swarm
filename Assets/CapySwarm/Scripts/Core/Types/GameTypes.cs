@@ -1,4 +1,3 @@
-using UnityEngine;
 using System;
 using System.Collections.Generic;
 
@@ -230,8 +229,6 @@ namespace CapySwarm.Types
         public float X { get; set; }
         public float Y { get; set; }
         public float Radius { get; set; }
-
-        public Vector2 Position => new Vector2(X, Y);
     }
 
     public class ArenaConfig
@@ -242,7 +239,7 @@ namespace CapySwarm.Types
         public string[] PovTemplates { get; set; }
         public float Width { get; set; }
         public float Height { get; set; }
-        public Color BackgroundColor { get; set; }
+        public string BackgroundColorHex { get; set; }
         public List<ObstacleConfig> ObstacleConfigs { get; set; } = new();
         public float FoodSpawnRatePerSecond { get; set; }
         public int MaxFoodCount { get; set; }
@@ -251,8 +248,6 @@ namespace CapySwarm.Types
         public ArenaTuning Tuning { get; set; }
         public int? UnlockThreshold { get; set; }
         public ArenaId? PrerequisiteArenaId { get; set; }
-
-        public Vector2 Size => new Vector2(Width, Height);
     }
 
     // ==================== ROUND STATE ====================
@@ -339,7 +334,7 @@ namespace CapySwarm.Types
         public string Name { get; set; }
         public int Price { get; set; }
         public bool Unlocked { get; set; }
-        public Color Color { get; set; }
+        public string ColorHex { get; set; }
         public string Emoji { get; set; }
         public string SpriteFramesPath { get; set; }
 

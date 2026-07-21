@@ -5,9 +5,10 @@ using CapySwarm.Types;
 namespace CapySwarm.Game
 {
     /// <summary>
-    /// round start (see <see cref="RunGoals.SelectGoals"/>). Wraps the underlying <see cref="Mission"/>
-    /// rather than redefining it -- goals and results-screen missions read the SAME definitions (plan
-    /// Decision Log 2026-07-11: "run goals and missions are ONE system").
+    /// A single live per-run objective, selected from <see cref="Missions.All"/> at round start (see
+    /// <see cref="RunGoals.SelectGoals"/>). Wraps the underlying <see cref="Mission"/> rather than
+    /// redefining it -- goals and results-screen missions read the SAME definitions (run goals and
+    /// missions are ONE system).
     /// </summary>
     public sealed class RunGoal
     {
@@ -55,8 +56,7 @@ namespace CapySwarm.Game
     /// </summary>
     public static class RunGoals
     {
-        /// <summary>Per-goal-completion coin bonus. PLACEHOLDER value -- the user ratifies real
-        /// structurally correct now, tunable later without touching anything but this constant.</summary>
+        /// <summary>Coin bonus awarded for each completed run goal.</summary>
         public const int CompletionCoinBonus = 25;
 
         /// <summary>Default number of live goals selected per run.</summary>

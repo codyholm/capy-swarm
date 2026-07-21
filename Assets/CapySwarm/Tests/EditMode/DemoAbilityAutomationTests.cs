@@ -68,7 +68,7 @@ namespace CapySwarm.Tests
         /// (<c>CapyTestLog.Enable()</c> is unconditional whenever <c>--demo</c> is set).</summary>
         private string TempReportPath(string label)
         {
-            string path = Path.Combine(Path.GetTempPath(), $"capy-earlier-{label}-{Guid.NewGuid():N}.json");
+            string path = Path.Combine(Path.GetTempPath(), $"capy-demo-ability-report-{label}-{Guid.NewGuid():N}.json");
             _tempFiles.Add(path);
             return path;
         }

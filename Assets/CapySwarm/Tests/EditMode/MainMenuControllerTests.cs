@@ -65,7 +65,7 @@ namespace CapySwarm.Tests
             if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true);
         }
 
-        private (MainMenuController controller, Button tapArea, TextMeshProUGUI statusText, BottomNavBar navBar,
+        private (MainMenuController controller, Button tapArea, BottomNavBar navBar,
             Button homeButton, Button skinsButton, Button settingsButton, RectTransform modalRoot) Build()
         {
             _navGo = new GameObject("BottomNavBar");
@@ -97,10 +97,6 @@ namespace CapySwarm.Tests
             tapPromptGo.transform.SetParent(_controllerGo.transform, false);
             var tapPrompt = tapPromptGo.AddComponent<TextMeshProUGUI>();
 
-            var statusGo = new GameObject("StatusText", typeof(RectTransform));
-            statusGo.transform.SetParent(_controllerGo.transform, false);
-            var statusText = statusGo.AddComponent<TextMeshProUGUI>();
-
             var versionGo = new GameObject("VersionLabel", typeof(RectTransform));
             versionGo.transform.SetParent(_controllerGo.transform, false);
             var versionLabel = versionGo.AddComponent<TextMeshProUGUI>();
@@ -120,7 +116,6 @@ namespace CapySwarm.Tests
             so.FindProperty("_tapArea").objectReferenceValue = tapArea;
             so.FindProperty("_tapPrompt").objectReferenceValue = tapPrompt;
             so.FindProperty("_versionLabel").objectReferenceValue = versionLabel;
-            so.FindProperty("_statusText").objectReferenceValue = statusText;
             so.FindProperty("_bottomNav").objectReferenceValue = navBar;
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = _settingsModalTemplateGo;
             so.FindProperty("_modalRoot").objectReferenceValue = modalRoot;
@@ -128,7 +123,7 @@ namespace CapySwarm.Tests
             InvokePrivate(controller, "Awake");
             InvokePrivate(controller, "OnEnable");
 
-            return (controller, tapArea, statusText, navBar, homeButton, skinsButton, settingsButton, modalRoot);
+            return (controller, tapArea, navBar, homeButton, skinsButton, settingsButton, modalRoot);
         }
 
         private static (Button, GlowPanel, TextMeshProUGUI) CreateTab(Transform parent, string name)
@@ -168,14 +163,12 @@ namespace CapySwarm.Tests
         // clicks the real tap area, asserts the active scene becomes Game).
 
         [TestCase]
-        public void HomeTab_IsAGenuineNoOp_NoStatusTextChange()
+        public void HomeTab_IsAGenuineNoOp_StaysOnHomeTab()
         {
-            var (_, _, statusText, navBar, homeButton, _, _, _) = Build();
-            statusText.text = "untouched";
+            var (_, _, navBar, homeButton, _, _, _) = Build();
 
             homeButton.onClick.Invoke();
 
-            AssertString(statusText.text).IsEqual("untouched");
             AssertInt(navBar.ActiveTabIndex).IsEqual(BottomNavBar.HomeTabIndex);
         }
 
@@ -189,7 +182,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void SettingsTab_OpensSettingsModal_AsChildOfModalRoot_AndRevertsActiveTabBackToHome()
         {
-            var (_, _, _, navBar, _, _, settingsButton, modalRoot) = Build();
+            var (_, _, navBar, _, _, settingsButton, modalRoot) = Build();
 
             settingsButton.onClick.Invoke();
 
@@ -204,7 +197,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void SettingsTab_PressedTwiceWhileOpen_DoesNotOpenASecondModal()
         {
-            var (_, _, _, _, _, _, settingsButton, modalRoot) = Build();
+            var (_, _, _, _, _, settingsButton, modalRoot) = Build();
 
             settingsButton.onClick.Invoke();
             settingsButton.onClick.Invoke();
@@ -215,7 +208,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void SettingsModalClosed_ClearsTheGuard_SoPressingSettingsAgainOpensAFreshModal()
         {
-            var (_, _, _, _, _, _, settingsButton, modalRoot) = Build();
+            var (_, _, _, _, _, settingsButton, modalRoot) = Build();
 
             settingsButton.onClick.Invoke();
             var firstModal = modalRoot.GetComponentInChildren<SettingsModal>(true);
@@ -231,7 +224,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void Awake_SetsVersionLabelFromApplicationVersion()
         {
-            var (controller, _, _, _, _, _, _, _) = Build();
+            var (controller, _, _, _, _, _, _) = Build();
             var versionLabel = (TextMeshProUGUI)_controllerGo.transform.Find("VersionLabel").GetComponent<TextMeshProUGUI>();
             AssertString(versionLabel.text).IsEqual(Application.version);
         }
@@ -239,14 +232,14 @@ namespace CapySwarm.Tests
         [TestCase]
         public void OnEnable_SetsHomeAsTheInitialActiveTab()
         {
-            var (_, _, _, navBar, _, _, _, _) = Build();
+            var (_, _, navBar, _, _, _, _) = Build();
             AssertInt(navBar.ActiveTabIndex).IsEqual(BottomNavBar.HomeTabIndex);
         }
 
         [TestCase]
         public void Update_ReducedMotion_HoldsTapPromptFullyOpaque_NoPulse()
         {
-            var (controller, _, _, _, _, _, _, _) = Build();
+            var (controller, _, _, _, _, _, _) = Build();
             var stateGo = new GameObject("GlobalStateHost");
             try
             {

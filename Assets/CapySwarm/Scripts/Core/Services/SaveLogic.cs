@@ -97,7 +97,7 @@ namespace CapySwarm.Services
                     Id = baseSkin.Id,
                     Name = baseSkin.Name,
                     Price = baseSkin.Price,
-                    Color = baseSkin.Color,
+                    ColorHex = baseSkin.ColorHex,
                     Emoji = baseSkin.Emoji,
                     SpriteFramesPath = baseSkin.SpriteFramesPath,
                     SideFacesRight = baseSkin.SideFacesRight,

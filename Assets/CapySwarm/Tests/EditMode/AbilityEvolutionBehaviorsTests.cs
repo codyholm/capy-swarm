@@ -11,14 +11,15 @@ namespace CapySwarm.Tests
     using TestCase = NUnit.Framework.TestCaseAttribute;
 
     /// <summary>
-    /// -- new seams"): per-ability structural additions gated on
-    /// <see cref="AbilityChoiceSystem.GetStageForTier"/>. E3: SnackToss's Buffet Barrage crumb zones
+    /// Evolution behaviors: per-ability structural additions gated on
+    /// <see cref="AbilityChoiceSystem.GetStageForTier"/>. SnackToss's Buffet Barrage crumb zones
     /// and MudPuddle's Quagmire defeat-sink-burst here; BubbleGuard's Fortress Pop invuln grant here
     /// too. ThunderLash's Twin Tempest fork is covered in AbilitySystemTests (it directly supersedes a
-    /// pre-existing tier-5 test there, since it changes the second lash's direction). E4: PicnicPatch's
+    /// pre-existing tier-5 test there, since it changes the second lash's direction). PicnicPatch's
     /// Garden Patch pickup spawn / Grand Picnic speed aura, and HerdRoar's Battle Cry bot stagger /
     /// Stampede Roar speed surge -- including the stagger's composition with MudPuddle's per-tick
-    /// speed-multiplier reset (plan Decision Log RISK note). Stage 0 (tiers 1-2) is proven unaffected
+    /// speed-multiplier reset. Stage 0 (tiers 1-2) is proven unaffected
+    /// by each new hook inline.
     /// </summary>
     [TestSuite]
     public class AbilityEvolutionBehaviorsTests
@@ -322,6 +323,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void HerdRoar_BattleCryStagger_SurvivesMudPuddlesPerTickResetWhenBothEquipped()
         {
+            // TickMudPuddle calls
             // ResetVisibleBotSpeedMultipliers() every tick, unconditionally, whenever MudPuddle is
             // equipped -- this proves a Battle Cry stagger keeps winning across MULTIPLE subsequent
             // ticks of that reset, then clears cleanly to 1x when its own duration elapses.
@@ -754,6 +756,7 @@ namespace CapySwarm.Tests
             public bool Visible { get; set; } = true;
             public bool IsSpawnProtected { get; set; }
 
+            // Mirrors AbilitySystemTests' own FakeBot field of the same name -- lets the
             // stagger-composition test observe the LAST value either SetBotSpeedMultiplier or
             // GrantTimedBotStagger applied, exactly like AbilitiesOrchestrator's real wiring funnels
             // both onto the SAME underlying HerdView.SetSpeedMultiplier call.

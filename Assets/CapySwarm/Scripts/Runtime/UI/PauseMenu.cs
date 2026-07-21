@@ -1,4 +1,3 @@
-using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -19,10 +18,6 @@ namespace CapySwarm.UI
         [SerializeField] private Button _resumeButton;
         [SerializeField] private Button _settingsButton;
         [SerializeField] private Button _quitButton;
-        // wired rather than removed, since GameSceneBuilder.BuildPauseMenu still constructs/assigns
-        // this field via SerializedObject and deleting it here would need a matching builder change +
-        // Game.unity rebuild, out of scope for this wave. Harmless: an unread serialized reference.
-        [SerializeField] private TextMeshProUGUI _quitStatusText;
 
         [Header("Settings Modal")]
         [SerializeField] private GameObject _settingsModalPrefab;

@@ -84,7 +84,7 @@ namespace CapySwarm.Game
             foreach (var obstacle in arenaConfig.ObstacleConfigs)
             {
                 float minSafeDist = obstacle.Radius + clearanceRadius;
-                if ((point - obstacle.Position).sqrMagnitude < minSafeDist * minSafeDist)
+                if ((point - obstacle.GetPosition()).sqrMagnitude < minSafeDist * minSafeDist)
                     return false;
             }
 

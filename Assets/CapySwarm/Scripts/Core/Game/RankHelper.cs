@@ -1,6 +1,4 @@
 using System.Collections.Generic;
-using UnityEngine;
-using CapySwarm.Config;
 
 namespace CapySwarm.Game
 {
@@ -19,7 +17,7 @@ namespace CapySwarm.Game
         public PlayerRank Rank { get; set; }
         public string Label { get; set; }
         public string Emoji { get; set; }
-        public Color Color { get; set; }
+        public string ColorHex { get; set; }
         public int MinScore { get; set; }
     }
 
@@ -32,7 +30,7 @@ namespace CapySwarm.Game
                 Rank = PlayerRank.Bronze,
                 Label = "Bronze Capy",
                 Emoji = "🥉",
-                Color = ColorHex.Parse("B87333"),
+                ColorHex = "B87333",
                 MinScore = 0
             },
             [PlayerRank.Silver] = new RankInfo
@@ -40,7 +38,7 @@ namespace CapySwarm.Game
                 Rank = PlayerRank.Silver,
                 Label = "Silver Capy",
                 Emoji = "🥈",
-                Color = ColorHex.Parse("BFBFBF"),
+                ColorHex = "BFBFBF",
                 MinScore = 200
             },
             [PlayerRank.Gold] = new RankInfo
@@ -48,7 +46,7 @@ namespace CapySwarm.Game
                 Rank = PlayerRank.Gold,
                 Label = "Gold Capy",
                 Emoji = "🥇",
-                Color = ColorHex.Parse("FFD700"),
+                ColorHex = "FFD700",
                 MinScore = 500
             },
             [PlayerRank.Diamond] = new RankInfo
@@ -56,7 +54,7 @@ namespace CapySwarm.Game
                 Rank = PlayerRank.Diamond,
                 Label = "Diamond Capy",
                 Emoji = "💎",
-                Color = ColorHex.Parse("66E0FF"),
+                ColorHex = "66E0FF",
                 MinScore = 900
             },
             [PlayerRank.Legendary] = new RankInfo
@@ -64,7 +62,7 @@ namespace CapySwarm.Game
                 Rank = PlayerRank.Legendary,
                 Label = "Legendary Capy",
                 Emoji = "🌟",
-                Color = ColorHex.Parse("FF6B35"),
+                ColorHex = "FF6B35",
                 MinScore = 1400
             },
             [PlayerRank.Mythic] = new RankInfo
@@ -72,7 +70,7 @@ namespace CapySwarm.Game
                 Rank = PlayerRank.Mythic,
                 Label = "Mythic Capy",
                 Emoji = "👑",
-                Color = ColorHex.Parse("E680FF"),
+                ColorHex = "E680FF",
                 MinScore = 2000
             }
         };

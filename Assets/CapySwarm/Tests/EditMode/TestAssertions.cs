@@ -1,25 +1,21 @@
 
 using System;
 using NUnit.Framework;
-using UnityEngine;
 
 namespace CapySwarm.Testing
 {
-    public static class Assertions
+    public static partial class Assertions
     {
         public static BoolAssert AssertBool(bool current) => new BoolAssert(current);
         public static NumberAssert<int> AssertInt(int current) => new NumberAssert<int>(current);
         public static NumberAssert<float> AssertFloat(float current) => new NumberAssert<float>(current);
         public static StringAssert AssertString(string current) => new StringAssert(current);
         public static ObjectAssert AssertThat(object current) => new ObjectAssert(current);
-        public static Vector2Assert AssertVector2(Vector2 current) => new Vector2Assert(current);
         public static ExceptionAssert AssertThrown(Action action) => new ExceptionAssert(action);
 
         public static NumberAssert<int> AssertThat(int current) => new NumberAssert<int>(current);
         public static NumberAssert<float> AssertThat(float current) => new NumberAssert<float>(current);
         public static BoolAssert AssertThat(bool current) => new BoolAssert(current);
-
-        public static Vector2Assert AssertThat(Vector2 current) => new Vector2Assert(current);
 
         public static CollectionAssert<T> AssertThat<T>(System.Collections.Generic.ICollection<T> current) => new CollectionAssert<T>(current);
     }
@@ -88,23 +84,6 @@ namespace CapySwarm.Testing
         public ObjectAssert IsNull() { Assert.IsNull(_current); return this; }
         public ObjectAssert IsNotNull() { Assert.IsNotNull(_current); return this; }
         public ObjectAssert IsInstanceOf<T>() { Assert.IsInstanceOf<T>(_current); return this; }
-    }
-
-    /// <summary>Fluent assertions over a Vector2 value.</summary>
-    public readonly struct Vector2Assert
-    {
-        private readonly Vector2 _current;
-        public Vector2Assert(Vector2 current) => _current = current;
-
-        public Vector2Assert IsEqual(Vector2 expected) { Assert.AreEqual(expected, _current); return this; }
-        public Vector2Assert IsNotEqual(Vector2 expected) { Assert.AreNotEqual(expected, _current); return this; }
-
-        public Vector2Assert IsEqualApprox(Vector2 expected, float tolerance = 1e-4f)
-        {
-            Assert.AreEqual(expected.x, _current.x, tolerance);
-            Assert.AreEqual(expected.y, _current.y, tolerance);
-            return this;
-        }
     }
 
     /// <summary>Fluent assertions over an arbitrary ICollection&lt;T&gt; collection.</summary>

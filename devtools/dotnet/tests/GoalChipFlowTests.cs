@@ -7,6 +7,7 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
 
     /// <summary>
+    /// EditMode coverage for <see cref="GoalChipFlow"/>'s pure projection: title/
     /// progress-text/completed rules, with no Canvas or MonoBehaviour involved (mirrors how
     /// <c>RunGoalsTests</c> covers the engine side headless). <see cref="GoalChipsControllerTests"/>
     /// covers the stateful celebration-timing layer built on top of this.
@@ -63,8 +64,8 @@ namespace CapySwarm.Tests
 
             GoalChipViewModel view = GoalChipFlow.Project(goal, state);
 
-            // References the live constant (not a hardcoded "25") so this test keeps passing once the
-            // placeholder bonus value is ratified and changed.
+            // References the live constant so the completed-copy projection stays synchronized with
+            // the per-goal completion bonus.
             Assert.AreEqual($"DONE +{RunGoals.CompletionCoinBonus} coins", view.ProgressText);
             Assert.IsTrue(view.Completed);
         }
@@ -72,6 +73,7 @@ namespace CapySwarm.Tests
         [Test]
         public void Project_CompletedCopy_IsAsciiOnly()
         {
+            // ASCII-only copy -- the shipped LiberationSans SDF atlas renders non-ASCII as tofu boxes.
             RunGoal goal = BuildGoal("Hunter", MissionType.BotsDefeated, 5);
             var state = new RoundState { BotsDefeated = 5 };
             RunGoals.EvaluateProgress(new[] { goal }, state);

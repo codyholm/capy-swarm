@@ -4,6 +4,7 @@ using CapySwarm.UI;
 namespace CapySwarm.Tests
 {
     /// <summary>
+    /// Pure decision coverage for <see cref="DemoLabPanelFlow"/>, the engine-free seam
     /// behind <see cref="DemoLabPanelController"/> (mirrors the AbilityChoiceFlow/PauseFlow precedent).
     /// </summary>
     [TestFixture]

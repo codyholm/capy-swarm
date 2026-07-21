@@ -4,13 +4,15 @@ using CapySwarm.Types;
 namespace CapySwarm.Game.Orchestrators
 {
     /// <summary>
+    /// Frame-step wiring for the pure <see cref="RunGoals"/> engine -- selects up to
     /// <see cref="RunGoals.MaxActiveGoals"/> live goals at round start (<see cref="SelectFor"/>, called
     /// from <see cref="GameController.StartRound"/> alongside <c>AbilitiesOrchestrator.BuildFor</c>),
     /// then re-evaluates progress every frame (<see cref="Tick"/>, frame step 3b -- appended right
     /// after step 3's HUD projection, since both read the same fresh RoundState and HudOrchestrator
     /// itself already has this same one-frame lag relative to that frame's own collisions). On a
-    /// threshold crossing this orchestrator applies the placeholder coin bonus and emits telemetry;
-    /// only exposes <see cref="ActiveGoals"/> for that HUD to bind to.
+    /// threshold crossing this orchestrator applies the coin bonus and emits telemetry; the HUD chip
+    /// presentation lives in <c>GoalChipsController</c> -- this class only exposes
+    /// <see cref="ActiveGoals"/> for that HUD to bind to.
     ///
     /// Endless-only, mirroring <c>AbilitiesOrchestrator</c>'s own top-of-method mode guard: Arcade runs
     /// never select or evaluate goals.
@@ -38,7 +40,7 @@ namespace CapySwarm.Game.Orchestrators
 
         /// <summary>Re-evaluates progress against the live RoundState; on any newly-crossed threshold,
         /// applies the coin bonus directly to RoundState.CoinsCollected (free HUD counter bump + free
-        /// once-only GlobalState.ApplyRoundResults banking, per the plan's settled bonus mechanism) and
+        /// once-only GlobalState.ApplyRoundResults banking) and
         /// emits goal_completed telemetry.</summary>
         public void Tick(GameContext ctx)
         {

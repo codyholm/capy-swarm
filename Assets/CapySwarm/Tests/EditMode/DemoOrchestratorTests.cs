@@ -167,7 +167,7 @@ namespace CapySwarm.Tests
 
         private string TempReportPath(string label)
         {
-            string path = Path.Combine(Path.GetTempPath(), $"capy-demo-report-{label}-{Guid.NewGuid():N}.json");
+            string path = Path.Combine(Path.GetTempPath(), $"capy-demo-orchestrator-report-{label}-{Guid.NewGuid():N}.json");
             _tempFiles.Add(path);
             return path;
         }

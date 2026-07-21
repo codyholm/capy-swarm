@@ -45,7 +45,6 @@ namespace CapySwarm.UI
         [SerializeField] private Button _prevButton;
         [SerializeField] private Button _nextButton;
         [SerializeField] private TextMeshProUGUI _indexText;
-        [SerializeField] private TextMeshProUGUI _statusText;
         [SerializeField] private TextMeshProUGUI _coinsLabel;
         [SerializeField] private TextMeshProUGUI _rankLabel;
         [SerializeField] private BottomNavBar _bottomNav;
