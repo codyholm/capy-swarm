@@ -54,6 +54,25 @@ namespace CapySwarm.Game
         public SpriteRenderer Shadow => _shadow;
         public SpriteRenderer Glow => _glow;
 
+        // ---- presentation visibility (mirrors HerdView.Visible) ----
+        private bool _visible = true;
+
+        /// <summary>
+        /// Renderer visibility, via the shared <see cref="SpriteVisibility"/> seam. A hidden pickup
+        /// keeps its acquisition identity, position, age and pool membership — only the
+        /// SpriteRenderers toggle. Unlike an enemy, a pickup has no arrival treatment, so unlike
+        /// <c>BotManager.ActivateBot</c> this returns instantly in both directions.
+        /// </summary>
+        public bool Visible
+        {
+            get => _visible;
+            set
+            {
+                _visible = value;
+                SpriteVisibility.SetVisible(this, value);
+            }
+        }
+
         private void Awake()
         {
             CacheChildren();
@@ -91,8 +110,8 @@ namespace CapySwarm.Game
         /// <summary>
         /// Called by <see cref="PickupPool.Acquire"/>: places the pickup (gameplay px in, view units
         /// out — same affine map as ArenaLoader/HerdView), rolls a fresh food-variant icon if this
-        /// instance carries variants, and resets the glow pulse phase/scale so a reused pooled
-        /// instance doesn't inherit stale pulse state from its previous life.
+        /// instance carries variants, and resets the glow pulse phase/scale and visibility so a
+        /// reused pooled instance doesn't inherit stale presentation state from its previous life.
         /// </summary>
         internal void OnAcquired(
             PickupSource source,
@@ -115,6 +134,11 @@ namespace CapySwarm.Game
             _pulseTime = 0f;
             if (_glow != null)
                 _glow.transform.localScale = _glowBaseScale;
+
+            // A pooled instance must not inherit presentation state from its previous life: a pickup
+            // released while hidden (e.g. a restart during the round-start guidance gate) would
+            // otherwise be rented back invisible.
+            Visible = true;
         }
 
         private void Update()

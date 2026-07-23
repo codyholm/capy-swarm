@@ -278,6 +278,37 @@ namespace CapySwarm.Game
             }
         }
 
+        /// <summary>
+        /// Hides every live bot's renderers. Simulation state is untouched, and the AI and collision
+        /// loops already skip non-visible bots, so hidden enemies are inert as well as unseen.
+        /// </summary>
+        public void HideAllBots()
+        {
+            foreach (var bot in _bots)
+            {
+                if (bot != null)
+                    bot.Visible = false;
+            }
+        }
+
+        /// <summary>
+        /// Brings every bot back through the standard activation path, so each one fades in and
+        /// receives spawn protection exactly like a respawn rather than popping in at full alpha.
+        /// The asymmetry with <see cref="HideAllBots"/> is deliberate: leaving is instant, arriving
+        /// is animated and protected.
+        /// </summary>
+        public void RevealAllBots()
+        {
+            foreach (var bot in _bots)
+            {
+                if (bot != null)
+                    ActivateBot(bot);
+            }
+        }
+
+        /// <summary>Composes the shared visibility seam with the arrival treatment that is specific
+        /// to enemies — a fade plus a protection window, so a bot never materializes already able to
+        /// take a fight.</summary>
         private static void ActivateBot(HerdView bot)
         {
             bot.Visible = true;

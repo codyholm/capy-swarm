@@ -251,8 +251,8 @@ namespace CapySwarm.UI
 
         /// <summary>
         /// Event-driven eligibility gate. <see cref="GameController"/> calls
-        /// this from <c>StartRound</c> (true), <c>SetPaused(true)</c> (false),
-        /// <c>SetPaused(false)</c> with a live round (true), and its round-ended handler (false).
+        /// this through round bootstrap and pause ownership: gated or paused play is inactive,
+        /// immediate or resumed live play is active, and an ended round is inactive.
         /// Going ineligible cancels any active interaction and hides both modes' art; becoming
         /// eligible restores only the selected mode's idle visibility (Fixed visible, Dynamic hidden
         /// until pressed). A resumed round never re-acquires a held finger -- ownership was cleared,

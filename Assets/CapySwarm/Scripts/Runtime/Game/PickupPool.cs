@@ -187,6 +187,30 @@ namespace CapySwarm.Game
             _nextAcquisitionId = 1;
         }
 
+        /// <summary>
+        /// Hides every active pickup's renderers (round-start guidance gate). Pool bookkeeping,
+        /// identities, positions, ages and active membership are all untouched — only presentation.
+        /// </summary>
+        public void HideAllPickups() => SetActivePickupsVisible(false);
+
+        /// <summary>
+        /// Reveals every active pickup's renderers. Pickups have no arrival animation (unlike
+        /// <c>BotManager.RevealAllBots</c>'s bots), so this is instant.
+        /// </summary>
+        public void RevealAllPickups() => SetActivePickupsVisible(true);
+
+        // Deliberately does NOT call EnsureInitialized(): like ActiveCount/IsActive, this only reads
+        // _active, and a presentation call must not trigger prewarm instantiation.
+        private void SetActivePickupsVisible(bool visible)
+        {
+            for (int i = 0; i < _active.Count; i++)
+            {
+                Pickup pickup = _active[i];
+                if (pickup != null)
+                    pickup.Visible = visible;
+            }
+        }
+
         /// <summary>Finds the currently-active lifecycle with the given per-round identity.</summary>
         public bool TryGetActiveAcquisition(int acquisitionId, out Pickup pickup)
         {

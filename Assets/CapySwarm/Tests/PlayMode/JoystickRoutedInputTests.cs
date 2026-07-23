@@ -170,10 +170,8 @@ namespace CapySwarm.Tests
             _ = globalState.State; // force EnsureInitialized (see GlobalState.State's own doc comment).
             globalState.State.JoystickMode = (int)mode;
             globalState.State.JoystickSize = size;
-            // Suppress the in-game onboarding overlay's own auto-show-on-first-round (StartRound ->
-            // ShowInGameOnboardingIfNeeded) for every test except the one that specifically exercises
-            // it -- that test calls InGameOnboardingOverlay.Show() itself regardless of this flag, so
-            // it doesn't need (or want) the auto-show path either.
+            // Keep these input tests on the immediate-play route. The one onboarding routing case
+            // presents the panel manually, which must remain separate from automatic gate ownership.
             globalState.State.HasSeenInGameOnboarding = true;
 
             var load = SceneManager.LoadSceneAsync(GameScenePath, LoadSceneMode.Additive);
@@ -831,18 +829,22 @@ namespace CapySwarm.Tests
         }
 
         [UnityTest]
-        public IEnumerator UIPriority_OnboardingOverlayVisible_DecorationActivatesMovement_DismissButtonClicksWithoutMovement()
+        public IEnumerator UIPriority_ManualOnboardingPresentation_DecorationActivatesMovement_DismissButtonClicksWithoutMovement()
         {
             yield return LoadGame(VirtualJoystickMode.Dynamic);
             var controller = FindGameController();
             var joystick = FindTouchJoystick();
             Assert.IsNotNull(controller.OnboardingOverlay, "GameController must expose the in-game onboarding overlay.");
-            controller.OnboardingOverlay.Show();
+            Assert.IsFalse(controller.IsRoundStartGateActive,
+                "precondition: the seen-save round must not own the automatic onboarding gate.");
+            Assert.IsTrue(controller.OnboardingOverlay.Show(),
+                "manual presentation must report that the panel is actually visible.");
             Assert.IsTrue(controller.OnboardingOverlay.IsShown, "precondition: the overlay must actually be visible.");
+            Assert.IsFalse(controller.IsRoundStartGateActive,
+                "manual Show must remain presentation-only and must not claim gameplay ownership.");
 
-            // The overlay's panel root has raycastTarget=false so it
-            // never blocks input meant for the joystick underneath -- a press on its "decoration" (any
-            // point that isn't the Got It button) must still reach and activate the joystick.
+            // Presentation-only callers can display the panel over a live round, so its decoration
+            // remains non-blocking and only Got It captures input.
             RectTransform dynamicSurface = DynamicSurfaceRect(joystick);
             yield return MousePressLocal(dynamicSurface, Vector2.zero);
             Assert.IsTrue(joystick.IsActive, "a press on the onboarding overlay's non-button decoration must still activate the joystick.");

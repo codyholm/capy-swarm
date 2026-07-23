@@ -312,6 +312,46 @@ namespace CapySwarm.Tests
             };
         }
 
+        [Test]
+        public void HideAllBots_SuppressesRenderingWithoutTouchingSimulationState()
+        {
+            var manager = BuildManager((clearance, avoid, avoidRadius, margin) => new Vector2(300f, 400f));
+            manager.SpawnInitialBots(BuildEndlessState(), Vector2.zero, 1f);
+            Assert.Greater(manager.Count, 0, "precondition: the fixture must spawn enemies to hide");
+            var positionsBefore = new Vector2[manager.Count];
+            var sizesBefore = new int[manager.Count];
+            for (int i = 0; i < manager.Count; i++)
+            {
+                positionsBefore[i] = manager.Bots[i].LeaderPosition;
+                sizesBefore[i] = manager.Bots[i].TotalSize;
+            }
+
+            manager.HideAllBots();
+
+            for (int i = 0; i < manager.Count; i++)
+            {
+                Assert.IsFalse(manager.Bots[i].Visible, $"bot {i} must stop rendering when hidden");
+                Assert.AreEqual(positionsBefore[i], manager.Bots[i].LeaderPosition,
+                    $"bot {i} must keep its position while hidden");
+                Assert.AreEqual(sizesBefore[i], manager.Bots[i].TotalSize,
+                    $"bot {i} must keep its herd size while hidden");
+            }
+        }
+
+        [Test]
+        public void RevealAllBots_RestoresRenderingThroughTheCommonActivation()
+        {
+            var manager = BuildManager((clearance, avoid, avoidRadius, margin) => new Vector2(300f, 400f));
+            manager.SpawnInitialBots(BuildEndlessState(), Vector2.zero, 1f);
+            int spawnedCount = manager.Count;
+            manager.HideAllBots();
+
+            manager.RevealAllBots();
+
+            Assert.AreEqual(spawnedCount, manager.Count, "revealing must not create or drop enemies");
+            AssertAllProtectedAndVisible(manager.Bots);
+        }
+
         private static void AssertAllProtectedAndVisible(IReadOnlyList<HerdView> bots)
         {
             for (int i = 0; i < bots.Count; i++)

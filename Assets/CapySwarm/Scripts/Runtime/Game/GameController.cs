@@ -93,6 +93,7 @@ namespace CapySwarm.Game
 
         private GameContext _ctx;
         private bool _paused;
+        private bool _roundStartGateActive;
 
         // Exposed for UI (HUD/joystick/results) and the PlayMode smoke.
         public GameContext Context => _ctx;
@@ -119,8 +120,11 @@ namespace CapySwarm.Game
         /// <summary>The battle ability choice overlay UI — exposed for PlayMode tests.</summary>
         public AbilityChoiceOverlayController AbilityOverlay => _abilityOverlay;
 
-        /// <summary>The minimal in-game onboarding overlay — exposed for PlayMode tests.</summary>
+        /// <summary>The onboarding presentation surface — exposed for PlayMode tests.</summary>
         public InGameOnboardingOverlay OnboardingOverlay => _onboardingOverlay;
+
+        /// <summary>Whether automatic onboarding currently owns the round-start freeze.</summary>
+        public bool IsRoundStartGateActive => _roundStartGateActive;
 
         /// <summary>Raised once when the round ends (game over) — delegates to RoundFlowOrchestrator's
         /// event. <see cref="UI.ResultsOverlay"/> subscribes here. Carries the
@@ -165,6 +169,8 @@ namespace CapySwarm.Game
 
             ProgressionHelper.DevFlags = (IDevFlags)GlobalState.Instance ?? new DefaultDevFlags();
 
+            if (_onboardingOverlay != null)
+                _onboardingOverlay.Dismissed += CompleteRoundStartGate;
             _roundFlow.RoundEnded += HandleRoundEnded;
         }
 
@@ -182,6 +188,10 @@ namespace CapySwarm.Game
 
         private void OnDestroy()
         {
+            if (_onboardingOverlay != null)
+                _onboardingOverlay.Dismissed -= CompleteRoundStartGate;
+            ReleaseRoundStartGateForDestruction();
+
             _roundFlow.RoundEnded -= HandleRoundEnded;
             _abilities.ResetPlayerSpeedEffects(_ctx);
 
@@ -193,6 +203,7 @@ namespace CapySwarm.Game
 
         private void HandleRoundEnded(RoundState _, RoundResultSummary __)
         {
+            CancelRoundStartGate();
             _abilities.ResetPlayerSpeedEffects(_ctx);
             // The round is over and the results screen owns the screen -- the joystick must not
             // stay eligible for a stray touch behind it.
@@ -273,6 +284,8 @@ namespace CapySwarm.Game
         /// pool, bots, difficulty, abilities, camera. See RoundFlowOrchestrator for the D3 merge path.</summary>
         public void StartRound(ArenaId arenaId, GameMode mode)
         {
+            CancelRoundStartGate();
+
             _ctx = new GameContext
             {
                 DemoModeEnabled = DemoMode.IsEnabled(),
@@ -362,11 +375,22 @@ namespace CapySwarm.Game
 
             if (AudioManager.Instance != null) AudioManager.Instance.PlayBackgroundMusic();
 
-            ShowInGameOnboardingIfNeeded();
-
-            // The round is fully bootstrapped -- arm the joystick for input (covers both the
-            // initial Start() round and RestartRound()'s re-entry into this method).
-            _joystick?.SetGameplayActive(true);
+            // Presentation is the only step above that varies per round: everything before this point
+            // builds an identical world whether or not guidance runs, so the bootstrap never has to
+            // ask whether onboarding is eligible. Guidance hides the initial enemies and pickups and
+            // freezes the round; every ineligible or fail-open route starts the fully prepared round
+            // immediately.
+            if (TryBeginRoundStartGate())
+            {
+                _ctx.BotManager.HideAllBots();
+                if (_ctx.Pickups != null) _ctx.Pickups.HideAllPickups();
+                SetPaused(true);
+                _pauseMenu?.HideForOverlay();
+            }
+            else
+            {
+                SetPaused(false);
+            }
         }
 
         private void ApplyEquippedPlayerSkin()
@@ -496,16 +520,68 @@ namespace CapySwarm.Game
             }
         }
 
-        private void ShowInGameOnboardingIfNeeded()
+        /// <summary>Begins gate ownership only after onboarding confirms it is actually visible.</summary>
+        private bool TryBeginRoundStartGate()
         {
-            if (_onboardingOverlay == null) return;
+            if (_onboardingOverlay == null)
+                return false;
 
             bool hasSeen = GlobalState.Instance == null || GlobalState.Instance.State.HasSeenInGameOnboarding;
             if (!OnboardingFlow.ShouldShow(_ctx.DemoModeEnabled, _ctx.DemoHideUi, hasSeen))
+                return false;
+
+            if (!_onboardingOverlay.Show())
+                return false;
+
+            _roundStartGateActive = true;
+            return true;
+        }
+
+        /// <summary>
+        /// Reveals the initial enemies and pickups and releases a live gated round. Guidance counts
+        /// as seen only here, so a player who leaves before finishing it still receives it on their
+        /// next round.
+        /// </summary>
+        private void CompleteRoundStartGate()
+        {
+            if (!_roundStartGateActive)
                 return;
 
-            _onboardingOverlay.Show();
-            if (GlobalState.Instance != null) GlobalState.Instance.MarkInGameOnboardingSeen();
+            _roundStartGateActive = false;
+            if (_ctx?.State != null && !_ctx.State.IsGameOver)
+            {
+                if (_ctx.BotManager != null)
+                    _ctx.BotManager.RevealAllBots();
+                if (_ctx.Pickups != null)
+                    _ctx.Pickups.RevealAllPickups();
+            }
+
+            if (GlobalState.Instance != null)
+                GlobalState.Instance.MarkInGameOnboardingSeen();
+
+            SetPaused(false);
+        }
+
+        /// <summary>Releases a live gate without revealing its hidden enemies or marking guidance seen.</summary>
+        private void CancelRoundStartGate()
+        {
+            if (!_roundStartGateActive)
+                return;
+
+            _roundStartGateActive = false;
+            if (_onboardingOverlay != null)
+                _onboardingOverlay.Dismiss();
+            SetPaused(false);
+        }
+
+        /// <summary>Normalizes global pause state without re-arming live-round collaborators.</summary>
+        private void ReleaseRoundStartGateForDestruction()
+        {
+            _roundStartGateActive = false;
+            if (_onboardingOverlay != null)
+                _onboardingOverlay.Dismiss();
+            _paused = false;
+            Time.timeScale = 1f;
         }
 
         private void SpawnDemoFlaggedEnemies()
@@ -672,12 +748,8 @@ namespace CapySwarm.Game
             StartRound(arena, mode);
         }
 
-        /// <summary>Whether the round is currently frozen (Time.timeScale=0). The reusable pause
-        /// scaffold the ability choice overlay and 20s auto-pick timer will drive via
-        /// <see cref="SetPaused"/> — the AbilitySystem ticks from this class's FixedUpdate, which
-        /// already halts entirely while paused (both because Unity stops advancing the fixed timestep
-        /// accumulator at timeScale=0, and because FixedUpdate's own top-of-frame guard below
-        /// early-returns on <c>_paused</c>), so ability cooldowns freeze for free.</summary>
+        /// <summary>Whether a modal flow currently freezes the live round through
+        /// <see cref="SetPaused"/>.</summary>
         public bool IsPaused => _paused;
 
         public void SetPaused(bool paused)
@@ -833,7 +905,8 @@ namespace CapySwarm.Game
 
         private bool CanUseDemoLab()
         {
-            return _ctx?.State != null && _ctx.State.Mode == GameMode.Endless && _ctx.Abilities != null;
+            return !_roundStartGateActive && _ctx?.State != null &&
+                   _ctx.State.Mode == GameMode.Endless && _ctx.Abilities != null;
         }
 
         // ==================== DemoLab panel visibility ====================

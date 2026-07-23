@@ -50,10 +50,14 @@ namespace CapySwarm.UI
             if (SceneTransition.Instance != null && SceneTransition.Instance.IsTransitioning)
                 return;
 
-            // The Escape decision is pure (PauseFlow.DecideEscapeToggle) so it is EditMode-testable
-            // without a Keyboard.current — see PauseFlowTests. The shell only translates the decision
-            // into the Open/Close side effects (panel + Time.timeScale).
-            switch (PauseFlow.DecideEscapeToggle(IsOpen, IsRoundOver(), EscapePressedThisFrame(), IsChoosingAbility(), _activeSettingsModal != null))
+            // The shell only translates the engine-free decision into panel and pause side effects.
+            switch (PauseFlow.DecideEscapeToggle(
+                isOpen: IsOpen,
+                isGameOver: IsRoundOver(),
+                escapePressed: EscapePressedThisFrame(),
+                isChoosingAbility: IsChoosingAbility(),
+                isRoundStartGateActive: IsRoundStartGateActive(),
+                isNestedModalOpen: _activeSettingsModal != null))
             {
                 case PauseToggleAction.Open: Open(); break;
                 case PauseToggleAction.Close: Close(); break;
@@ -69,7 +73,12 @@ namespace CapySwarm.UI
 
         public void Open()
         {
-            if (!PauseFlow.CanOpen(IsOpen, IsRoundOver(), IsChoosingAbility()))
+            // Open is shared by Escape and the HUD button, so all screen owners are checked here.
+            if (!PauseFlow.CanOpen(
+                isOpen: IsOpen,
+                isGameOver: IsRoundOver(),
+                isChoosingAbility: IsChoosingAbility(),
+                isRoundStartGateActive: IsRoundStartGateActive()))
                 return;
 
             IsOpen = true;
@@ -96,6 +105,8 @@ namespace CapySwarm.UI
             _controller?.SetPaused(false);
         }
 
+        /// <summary>Hides pause without resuming gameplay when another overlay takes ownership of
+        /// the existing freeze. The new owner is responsible for its own eventual release.</summary>
         public void HideForOverlay()
         {
             if (!IsOpen)
@@ -198,7 +209,10 @@ namespace CapySwarm.UI
 
         private bool IsRoundOver() => _controller?.Context?.State?.IsGameOver ?? false;
 
+        /// <summary>The ability choice overlay owns the screen while a choice is open.</summary>
         private bool IsChoosingAbility() => _controller?.Abilities?.IsChoosingAbility ?? false;
+
+        private bool IsRoundStartGateActive() => _controller?.IsRoundStartGateActive ?? false;
 
         private static bool EscapePressedThisFrame()
         {

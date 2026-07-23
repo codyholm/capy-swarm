@@ -1,5 +1,6 @@
 namespace CapySwarm.Tests
 {
+    using System.Linq;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
@@ -296,6 +297,185 @@ namespace CapySwarm.Tests
 
             var energy = _pool.Acquire(PickupType.Energy, PickupSource.Ambient, Vector2.zero);
             Assert.AreEqual("energy", energy.Icon.sprite.texture.name);
+        }
+
+        // ============================== round-start guidance visibility ==============================
+
+        private Pickup[] AcquireMixedActiveSet()
+        {
+            return new[]
+            {
+                _pool.Acquire(PickupType.Food, PickupSource.Ambient, new Vector2(100f, 100f)),
+                _pool.Acquire(PickupType.Coin, PickupSource.Ambient, new Vector2(200f, 200f)),
+                _pool.Acquire(PickupType.Coin, PickupSource.BattleReward, new Vector2(300f, 300f)),
+                _pool.Acquire(PickupType.Shield, PickupSource.Ambient, new Vector2(400f, 400f)),
+                _pool.Acquire(PickupType.Energy, PickupSource.Ambient, new Vector2(500f, 500f)),
+            };
+        }
+
+        [Test]
+        public void HideAllPickups_DisablesRenderersWithoutTouchingPoolState()
+        {
+            Pickup[] active = AcquireMixedActiveSet();
+            int[] expectedIds = active.Select(p => p.AcquisitionId).ToArray();
+            PickupType[] expectedTypes = active.Select(p => p.Type).ToArray();
+            PickupSource[] expectedSources = active.Select(p => p.Source).ToArray();
+            Vector2[] expectedPositionsPx = active.Select(p => p.PositionPx).ToArray();
+            Vector3[] expectedWorldPositions = active.Select(p => p.transform.position).ToArray();
+            Pickup[] expectedActiveOrder = _pool.Active.ToArray();
+            int expectedFood = _pool.ActiveCount(PickupType.Food);
+            int expectedCoin = _pool.ActiveCount(PickupType.Coin);
+            int expectedShield = _pool.ActiveCount(PickupType.Shield);
+            int expectedEnergy = _pool.ActiveCount(PickupType.Energy);
+
+            _pool.HideAllPickups();
+
+            for (int i = 0; i < active.Length; i++)
+            {
+                Pickup pickup = active[i];
+                Assert.IsFalse(pickup.Visible, "hiding must set Visible false on every active pickup.");
+                Assert.IsFalse(pickup.Icon.enabled, "hiding must disable the Icon renderer.");
+                Assert.IsFalse(pickup.Shadow.enabled, "hiding must disable the Shadow renderer.");
+                Assert.IsFalse(pickup.Glow.enabled, "hiding must disable the Glow renderer.");
+                Assert.AreEqual(expectedIds[i], pickup.AcquisitionId, "hiding must not change acquisition identity.");
+                Assert.AreEqual(expectedTypes[i], pickup.Type, "hiding must not change pickup type.");
+                Assert.AreEqual(expectedSources[i], pickup.Source, "hiding must not change pickup source.");
+                Assert.AreEqual(expectedPositionsPx[i], pickup.PositionPx, "hiding must not change PositionPx.");
+                Assert.AreEqual(expectedWorldPositions[i], pickup.transform.position, "hiding must not move the pickup.");
+                Assert.IsTrue(_pool.IsActive(pickup), "hiding must not remove any pickup from the active set.");
+            }
+
+            CollectionAssert.AreEqual(expectedActiveOrder, _pool.Active.ToArray(),
+                "hiding must not reorder or mutate the pool's active list.");
+            Assert.AreEqual(expectedFood, _pool.ActiveCount(PickupType.Food), "hiding must not change per-type active counts.");
+            Assert.AreEqual(expectedCoin, _pool.ActiveCount(PickupType.Coin), "hiding must not change per-type active counts.");
+            Assert.AreEqual(expectedShield, _pool.ActiveCount(PickupType.Shield), "hiding must not change per-type active counts.");
+            Assert.AreEqual(expectedEnergy, _pool.ActiveCount(PickupType.Energy), "hiding must not change per-type active counts.");
+        }
+
+        [Test]
+        public void RevealAllPickups_RestoresSameInstancesUnchanged()
+        {
+            Pickup[] active = AcquireMixedActiveSet();
+            Pickup[] expectedOrder = _pool.Active.ToArray();
+            int capacityBefore = _pool.ActiveCapacity;
+            int foodAvailableBefore = _pool.AvailableCount(PickupType.Food);
+            int coinAvailableBefore = _pool.AvailableCount(PickupType.Coin);
+            int shieldAvailableBefore = _pool.AvailableCount(PickupType.Shield);
+            int energyAvailableBefore = _pool.AvailableCount(PickupType.Energy);
+
+            _pool.HideAllPickups();
+            _pool.RevealAllPickups();
+
+            CollectionAssert.AreEqual(expectedOrder, _pool.Active.ToArray(),
+                "revealing must restore the exact same instances in the exact same order.");
+            foreach (Pickup pickup in active)
+            {
+                Assert.IsTrue(pickup.Visible, "revealing must set Visible true on every previously-hidden pickup.");
+                Assert.IsTrue(pickup.Icon.enabled, "revealing must re-enable the Icon renderer.");
+                Assert.IsTrue(pickup.Shadow.enabled, "revealing must re-enable the Shadow renderer.");
+                Assert.IsTrue(pickup.Glow.enabled, "revealing must re-enable the Glow renderer.");
+            }
+            Assert.AreEqual(capacityBefore, _pool.ActiveCapacity, "a hide/reveal cycle must not grow pool capacity.");
+            Assert.AreEqual(foodAvailableBefore, _pool.AvailableCount(PickupType.Food),
+                "a hide/reveal cycle must not create or drop instances.");
+            Assert.AreEqual(coinAvailableBefore, _pool.AvailableCount(PickupType.Coin),
+                "a hide/reveal cycle must not create or drop instances.");
+            Assert.AreEqual(shieldAvailableBefore, _pool.AvailableCount(PickupType.Shield),
+                "a hide/reveal cycle must not create or drop instances.");
+            Assert.AreEqual(energyAvailableBefore, _pool.AvailableCount(PickupType.Energy),
+                "a hide/reveal cycle must not create or drop instances.");
+        }
+
+        // Forward-looking guard rather than a regression guard: today's reveal is a stateless loop, so
+        // this cannot fail. It pins the asymmetry against the enemy precedent, where RevealAllBots
+        // routes through ActivateBot and a repeat WOULD re-fade and re-protect. Pickups must never
+        // grow an arrival path that makes a second reveal observable.
+        [Test]
+        public void RevealAllPickups_CalledTwice_IsIdempotent()
+        {
+            AcquireMixedActiveSet();
+            _pool.HideAllPickups();
+            _pool.RevealAllPickups();
+
+            Pickup[] afterFirstReveal = _pool.Active.ToArray();
+            int[] idsAfterFirstReveal = afterFirstReveal.Select(p => p.AcquisitionId).ToArray();
+            int foodAvailableAfterFirst = _pool.AvailableCount(PickupType.Food);
+            int coinAvailableAfterFirst = _pool.AvailableCount(PickupType.Coin);
+            int shieldAvailableAfterFirst = _pool.AvailableCount(PickupType.Shield);
+            int energyAvailableAfterFirst = _pool.AvailableCount(PickupType.Energy);
+
+            _pool.RevealAllPickups();
+
+            CollectionAssert.AreEqual(afterFirstReveal, _pool.Active.ToArray(),
+                "a repeated reveal must not duplicate, drop, or reorder active pickups.");
+            CollectionAssert.AreEqual(idsAfterFirstReveal, _pool.Active.Select(p => p.AcquisitionId).ToArray(),
+                "a repeated reveal must not re-acquire (change the identity of) any pickup.");
+            Assert.AreEqual(foodAvailableAfterFirst, _pool.AvailableCount(PickupType.Food),
+                "a repeated reveal must not consume pool capacity.");
+            Assert.AreEqual(coinAvailableAfterFirst, _pool.AvailableCount(PickupType.Coin),
+                "a repeated reveal must not consume pool capacity.");
+            Assert.AreEqual(shieldAvailableAfterFirst, _pool.AvailableCount(PickupType.Shield),
+                "a repeated reveal must not consume pool capacity.");
+            Assert.AreEqual(energyAvailableAfterFirst, _pool.AvailableCount(PickupType.Energy),
+                "a repeated reveal must not consume pool capacity.");
+        }
+
+        [Test]
+        public void HideAndRevealAllPickups_OnEmptyPool_NeverInstantiatesOrPrewarms()
+        {
+            // Configure() alone does not initialize/prewarm the pool (EnsureInitialized runs lazily on
+            // first Acquire/Release/ReleaseAll/AvailableCount), so childCount is genuinely zero here.
+            // That uninitialized state is the whole point: it is what makes this able to catch someone
+            // adding EnsureInitialized() to the presentation path, where prewarm would instantiate.
+            // Reading AvailableCount here instead would initialize the pool and destroy the signal.
+            Assert.AreEqual(0, _poolGo.transform.childCount, "precondition: nothing has been prewarmed yet.");
+
+            _pool.HideAllPickups();
+            _pool.RevealAllPickups();
+
+            Assert.AreEqual(0, _poolGo.transform.childCount,
+                "hide/reveal on an empty, uninitialized pool must not trigger prewarm instantiation.");
+        }
+
+        [Test]
+        public void Release_WhileHidden_ReacquiredInstance_IsVisibleAgain_GuardsRestartDuringGuidance()
+        {
+            var pickup = _pool.Acquire(PickupType.Coin, PickupSource.Ambient, Vector2.zero);
+            int firstAcquisitionId = pickup.AcquisitionId;
+            _pool.HideAllPickups();
+            Assert.IsFalse(pickup.Visible, "precondition: the pickup must be hidden before release.");
+
+            _pool.Release(pickup);
+            var reacquired = _pool.Acquire(PickupType.Coin, PickupSource.Ambient, Vector2.zero);
+
+            Assert.AreSame(pickup, reacquired, "the same pooled instance must be reused.");
+            Assert.AreNotEqual(firstAcquisitionId, reacquired.AcquisitionId,
+                "a restart during guidance must not smuggle the previous lifecycle's identity across the release.");
+            Assert.IsTrue(reacquired.Visible,
+                "a pickup released while hidden (e.g. a restart during round-start guidance) must be rented back visible.");
+            Assert.IsTrue(reacquired.Icon.enabled, "a re-acquired pickup's Icon renderer must be re-enabled.");
+            Assert.IsTrue(reacquired.Shadow.enabled, "a re-acquired pickup's Shadow renderer must be re-enabled.");
+            Assert.IsTrue(reacquired.Glow.enabled, "a re-acquired pickup's Glow renderer must be re-enabled.");
+        }
+
+        [Test]
+        public void RoundResetWhileHidden_ReacquiredPickups_AreVisible()
+        {
+            Pickup[] active = AcquireMixedActiveSet();
+            _pool.HideAllPickups();
+            foreach (Pickup pickup in active)
+                Assert.IsFalse(pickup.Visible, "precondition: every active pickup must be hidden.");
+
+            _pool.ReleaseAll();
+            _pool.PrepareForRound(20, 10, 1, 3, 20);
+
+            var nextRoundFood = _pool.Acquire(PickupType.Food, PickupSource.Ambient, Vector2.zero);
+            Assert.IsTrue(nextRoundFood.Visible,
+                "a full round reset while hidden must not carry hidden presentation state into the next round.");
+            Assert.IsTrue(nextRoundFood.Icon.enabled, "the next round's re-acquired pickup Icon renderer must be enabled.");
+            Assert.IsTrue(nextRoundFood.Shadow.enabled, "the next round's re-acquired pickup Shadow renderer must be enabled.");
+            Assert.IsTrue(nextRoundFood.Glow.enabled, "the next round's re-acquired pickup Glow renderer must be enabled.");
         }
     }
 }

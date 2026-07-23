@@ -139,10 +139,10 @@ namespace CapySwarm.Game
         private bool _visible = true;
 
         /// <summary>
-        /// Renderer visibility. Defeated bots are hidden
-        /// (Visible=false) and reused on respawn rather than destroyed — the AI/collision loops skip
-        /// non-visible bots. Toggles the SpriteRenderers only; the herd keeps ticking while hidden and is repositioned by
-        /// <c>BotManager.RespawnBot</c> when it comes back.
+        /// Renderer visibility, via the shared <see cref="SpriteVisibility"/> seam. Defeated bots are
+        /// hidden (Visible=false) and reused on respawn rather than destroyed — the AI/collision loops
+        /// skip non-visible bots. Toggles the SpriteRenderers only; the herd keeps ticking while hidden
+        /// and is repositioned by <c>BotManager.RespawnBot</c> when it comes back.
         /// </summary>
         public bool Visible
         {
@@ -150,8 +150,7 @@ namespace CapySwarm.Game
             set
             {
                 _visible = value;
-                foreach (var sr in GetComponentsInChildren<SpriteRenderer>(true))
-                    sr.enabled = value;
+                SpriteVisibility.SetVisible(this, value);
             }
         }
 

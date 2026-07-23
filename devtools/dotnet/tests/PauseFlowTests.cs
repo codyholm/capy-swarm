@@ -3,10 +3,14 @@ namespace CapySwarm.Tests
     using NUnit.Framework;
     using CapySwarm.UI;
 
+    /// <summary>
+    /// Engine-free truth table for pause input, including screen ownership and nested-modal
+    /// priority. No scene or runtime shell is needed to verify these decisions.
+    /// </summary>
     [TestFixture]
     public sealed class PauseFlowTests
     {
-        // ==================== CanOpen (the "not over results" + idempotency guard) ====================
+        // ==================== CanOpen ====================
 
         [Test]
         public void CanOpen_NotOpen_And_RoundLive_ReturnsTrue()
@@ -45,7 +49,27 @@ namespace CapySwarm.Tests
             Assert.IsTrue(PauseFlow.CanOpen(isOpen: false, isGameOver: false, isChoosingAbility: false));
         }
 
-        // ==================== CanClose (Resume is unconditional while open) ====================
+        [Test]
+        public void CanOpen_RoundStartGateActive_ReturnsFalse()
+        {
+            Assert.IsFalse(PauseFlow.CanOpen(
+                isOpen: false,
+                isGameOver: false,
+                isChoosingAbility: false,
+                isRoundStartGateActive: true));
+        }
+
+        [Test]
+        public void CanOpen_RoundStartGateInactive_PreservesOpenDecision()
+        {
+            Assert.IsTrue(PauseFlow.CanOpen(
+                isOpen: false,
+                isGameOver: false,
+                isChoosingAbility: false,
+                isRoundStartGateActive: false));
+        }
+
+        // ==================== CanClose ====================
 
         [Test]
         public void CanClose_IsOpen_ReturnsTrue()
@@ -59,7 +83,7 @@ namespace CapySwarm.Tests
             Assert.IsFalse(PauseFlow.CanClose(isOpen: false));
         }
 
-        // ==================== DecideEscapeToggle (the Escape-key feel) ====================
+        // ==================== DecideEscapeToggle ====================
 
         [Test]
         public void DecideEscapeToggle_NoEscapePress_ReturnsNone()
@@ -72,14 +96,22 @@ namespace CapySwarm.Tests
         public void DecideEscapeToggle_Escape_And_Open_ReturnsClose()
         {
             Assert.AreEqual(PauseToggleAction.Close,
-                PauseFlow.DecideEscapeToggle(isOpen: true, isGameOver: false, escapePressed: true));
+                PauseFlow.DecideEscapeToggle(
+                    isOpen: true,
+                    isGameOver: false,
+                    escapePressed: true,
+                    isRoundStartGateActive: false));
         }
 
         [Test]
         public void DecideEscapeToggle_Escape_And_NotOpen_And_RoundLive_ReturnsOpen()
         {
             Assert.AreEqual(PauseToggleAction.Open,
-                PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true));
+                PauseFlow.DecideEscapeToggle(
+                    isOpen: false,
+                    isGameOver: false,
+                    escapePressed: true,
+                    isRoundStartGateActive: false));
         }
 
         [Test]
@@ -113,14 +145,49 @@ namespace CapySwarm.Tests
                 PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true, isChoosingAbility: false));
         }
 
+        [Test]
+        public void DecideEscapeToggle_Escape_And_RoundStartGateActive_And_NotOpen_ReturnsNone()
+        {
+            Assert.AreEqual(PauseToggleAction.None,
+                PauseFlow.DecideEscapeToggle(
+                    isOpen: false,
+                    isGameOver: false,
+                    escapePressed: true,
+                    isChoosingAbility: false,
+                    isRoundStartGateActive: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_RoundStartGateActive_And_Open_ReturnsNone()
+        {
+            Assert.AreEqual(PauseToggleAction.None,
+                PauseFlow.DecideEscapeToggle(
+                    isOpen: true,
+                    isGameOver: false,
+                    escapePressed: true,
+                    isChoosingAbility: false,
+                    isRoundStartGateActive: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_NoEscape_And_RoundStartGateActive_ReturnsNone()
+        {
+            Assert.AreEqual(PauseToggleAction.None,
+                PauseFlow.DecideEscapeToggle(
+                    isOpen: true,
+                    isGameOver: false,
+                    escapePressed: false,
+                    isChoosingAbility: false,
+                    isRoundStartGateActive: true,
+                    isNestedModalOpen: true));
+        }
+
         // ==================== DecideEscapeToggle: nested-modal dismissal ====================
 
         [Test]
         public void DecideEscapeToggle_Escape_And_NestedModalOpen_ReturnsCloseNestedModal_NotClose()
         {
-            // The bug this pins: Escape while the Settings modal is open on top of pause must dismiss
-            // the modal first, never fall through to Close (which would resume gameplay behind a
-            // still-open, still-interactive modal).
+            // The topmost modal owns Escape and must close before gameplay can resume.
             Assert.AreEqual(PauseToggleAction.CloseNestedModal,
                 PauseFlow.DecideEscapeToggle(isOpen: true, isGameOver: false, escapePressed: true, isNestedModalOpen: true));
         }
@@ -128,11 +195,22 @@ namespace CapySwarm.Tests
         [Test]
         public void DecideEscapeToggle_Escape_And_NestedModalOpen_TakesPriorityEvenIfNotOpen()
         {
-            // Structurally unreachable in practice (a nested modal cannot exist while pause itself is
-            // closed) but the priority ordering is defined for safety, mirroring this class's existing
-            // "unreachable but defined" convention (see the RoundOver case above).
+            // Input priority follows visible modal stacking even if callers report inconsistent state.
             Assert.AreEqual(PauseToggleAction.CloseNestedModal,
                 PauseFlow.DecideEscapeToggle(isOpen: false, isGameOver: false, escapePressed: true, isNestedModalOpen: true));
+        }
+
+        [Test]
+        public void DecideEscapeToggle_Escape_And_NestedModalOpen_TakesPriorityOverRoundStartGate()
+        {
+            Assert.AreEqual(PauseToggleAction.CloseNestedModal,
+                PauseFlow.DecideEscapeToggle(
+                    isOpen: true,
+                    isGameOver: false,
+                    escapePressed: true,
+                    isChoosingAbility: false,
+                    isRoundStartGateActive: true,
+                    isNestedModalOpen: true));
         }
     }
 }
