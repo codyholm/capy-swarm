@@ -5,8 +5,8 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
-    /// <see cref="AbilityStagePresentation"/>'s data contract for the three defensive abilities: every
-    /// stage must look distinct so a player can tell
+    /// <see cref="AbilityStagePresentation"/>'s data contract for the three defensive abilities added
+    /// alongside the offensive wave's table rows: every stage must look distinct so a player can tell
     /// base/Evolution 1/Evolution 2 apart, Picnic Patch's RingCount must actually step up at
     /// Evolution 1 (it is the one defensive ability where that channel drives the render -- see
     /// AbilitySystem.CreateCircleZoneVisual), and an out-of-range stage must clamp rather than throw,

@@ -24,6 +24,7 @@ namespace CapySwarm.Game
         public float Damage { get; init; }
         public int ProjectileCount { get; init; }
         public float ProjectileSpeed { get; init; }
+        public float ProjectileRangePx { get; init; }
         public float Range { get; init; }
         public int MaxActiveEffects { get; init; }
         public float TickSeconds { get; init; }

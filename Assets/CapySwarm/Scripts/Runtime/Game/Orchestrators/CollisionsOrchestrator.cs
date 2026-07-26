@@ -523,7 +523,7 @@ namespace CapySwarm.Game.Orchestrators
         /// <summary><c>internal static</c> so AbilitiesOrchestrator's
         /// <c>RefreshShieldVisual</c> callback can call this directly. It is BubbleGuard-aware
         /// (reads <see cref="AbilitySystem.HasBubbleGuardCharges"/>) and adds the actual charge count
-        /// (bubbles around the hero, count = charges) alongside
+        /// (bubbles around the hero, count = charges) and evolution stage (bubble tint) alongside
         /// the existing visible/hidden bool; a plain pickup shield (no BubbleGuard) still shows as a
         /// single generic bubble.</summary>
         internal static void RefreshShieldVisual(GameContext ctx)
@@ -531,7 +531,8 @@ namespace CapySwarm.Game.Orchestrators
             bool bubbleGuardActive = ctx.Abilities?.HasBubbleGuardCharges ?? false;
             bool visible = ctx.State.HasActiveShield || bubbleGuardActive;
             int chargeCount = bubbleGuardActive ? (ctx.Abilities?.BubbleGuardChargeCount ?? 0) : 0;
-            ctx.PlayerHerd?.SetShieldActive(visible, chargeCount);
+            int stage = bubbleGuardActive ? (ctx.Abilities?.BubbleGuardStage ?? -1) : -1;
+            ctx.PlayerHerd?.SetShieldActive(visible, chargeCount, stage);
         }
 
         private void ApplyPlayerObstacleKnockback(GameContext ctx, Vector2 obstaclePositionPx)

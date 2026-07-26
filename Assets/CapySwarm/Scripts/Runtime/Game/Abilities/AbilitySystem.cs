@@ -23,6 +23,18 @@ namespace CapySwarm.Game.Abilities
 
         private readonly List<Vector2> _reusableSegmentPositions = new();
         private readonly HashSet<int> _reusableHitBots = new();
+
+        // Scratch buffers for AbilityEffectMotion.Configure's fadeSprites parameter and the jagged
+        // Thunder Lash polyline -- reused across casts rather than allocated per cast. Safe to reuse
+        // across simultaneously-alive instances: LineRenderer.SetPositions copies the array's values
+        // immediately, and AbilityEffectMotion.Configure copies each fadeSprites element into its own
+        // per-instance storage rather than retaining this array's reference.
+        private readonly Vector3[] _thunderLashPositionsScratch = new Vector3[ThunderLashMaxPositionCount];
+        private readonly SpriteRenderer[] _snackProjectileFadeScratch = new SpriteRenderer[1];
+        private readonly SpriteRenderer[] _hazardZoneFadeScratch = new SpriteRenderer[HazardZoneMaxRingCount + 1]; // Fill, Outline, InnerRing
+        private readonly SpriteRenderer[] _sinkBurstFadeScratch = new SpriteRenderer[2]; // Fill, Ring
+        private readonly SpriteRenderer[] _thunderLashFlareFadeScratch = new SpriteRenderer[1];
+
         private readonly List<SnackProjectile> _snackProjectiles = new();
         private readonly List<SnackCrumbZone> _snackCrumbZones = new();
         private readonly List<MudPuddleEffect> _mudPuddles = new();
@@ -38,6 +50,8 @@ namespace CapySwarm.Game.Abilities
         private static GameObject _thunderLashTemplate;
         private static GameObject _circleZoneTemplate;   // MudPuddle + PicnicPatch
         private static GameObject _circleEffectTemplate; // HerdRoar + BubbleGuard break-pop
+        private static GameObject _hazardZoneTemplate;   // MudPuddle's own zone + SnackToss's crumb zone
+        private static GameObject _sinkBurstTemplate;    // MudPuddle's defeat sink-burst
 
         private const int EffectFillSortingOrder = 1;
         private const int EffectOutlineSortingOrder = 2;
@@ -47,6 +61,43 @@ namespace CapySwarm.Game.Abilities
         private const float CircleZoneSafetyNetLifetimeSeconds = 90f; // explicit-release effect (relocated/expired by pure rules); generous leak guard only
         private const float CircleEffectPulseStartScale = 0.55f;
         private const float CircleEffectPulseEndScale = 1.05f;
+        // PicnicPatch's evolved second ring (RingCount 2). The zone is static for its whole lifetime
+        // -- unlike the pulse templates -- so a concentric inner ring reads cleanly as "this patch
+        // evolved" in greyscale. Kept well inside the outer ring for the same two-distinct-boundaries
+        // reason as HazardZoneInnerRingRadiusFactor below.
+        private const float CircleZoneInnerRingRadiusFactor = 0.6f;
+
+        // ==================== Decorative motion tuning (visual only; every value below is consumed
+        // by AbilityEffectMotion, which itself gates on AnimationSettings.ShouldAnimate) ====================
+        private const float SnackTossProjectileSpinDegreesPerSecond = 50f;  // slow tumble in flight
+        private const float SnackTossProjectilePopAmplitude = 0.22f;        // spawn scale-pop overshoot
+        private const float SnackTossProjectilePopFrequencyHz = 3.2f;
+        private const float SnackTossProjectilePopDecayPerSecond = 9f;      // settles within ~0.3s
+        // Kept late deliberately. A snack's flight time scales with its authored reach, so a fade
+        // expressed as a fraction of that flight stretches with it -- an earlier fraction meant the
+        // snack was already half-transparent by the time it crossed the screen edge, which is the
+        // very "it visibly dies partway there" read the reach was tuned to remove. This leaves the
+        // fade as a short tail at the very end of the throw rather than most of its travel.
+        private const float SnackTossProjectileFadeStartFraction = 0.92f;
+        private const float SnackCrumbZoneFadeStartFraction = 0.7f;
+
+        private const int HazardZoneMaxRingCount = 2;
+        // MudPuddle stage 1+'s second, inner ring. The ring sprite bakes a band that spans roughly the
+        // outer third of its own radius, so two rings placed close together render as one thick band
+        // and the "how many rings" cue -- the channel that carries stage and danger WITHOUT relying on
+        // colour -- collapses back onto hue. Kept well inside the outer ring so the pair always reads
+        // as two distinct boundaries, including in greyscale.
+        private const float HazardZoneInnerRingRadiusFactor = 0.55f;
+        private const float MudPuddleChurnAmplitude = 0.035f;        // gentle surface churn -- persists the whole lifetime (no decay)
+        private const float MudPuddleChurnFrequencyHz = 0.55f;
+        private const float MudPuddleFadeStartFraction = 0.78f;      // fill/rings fade together over the tail of the lifetime
+        private const float MudPuddleSinkBurstCollapseScale = 0.08f; // the sink-burst COLLAPSES (distinct from HerdRoar/BubbleGuard's shared expanding pulse)
+
+        private const int ThunderLashBaseSegmentCount = 3;     // stage 0: thin, few segments
+        private const int ThunderLashEvolvedSegmentCount = 6;  // stage >= 1: more segments
+        private const int ThunderLashMaxPositionCount = ThunderLashEvolvedSegmentCount + 1;
+        private const float ThunderLashJitterAmplitudePx = 14f; // deterministic zig-zag lateral offset
+        private const float ThunderLashImpactFlareRadiusPx = 16f;
 
         // ==================== Per-ability evolution behaviors ====================
         // Each effect is gated by its required stage or tier, so lower tiers never evaluate it.
@@ -79,6 +130,13 @@ namespace CapySwarm.Game.Abilities
         /// "bubbles around the hero, count = charges" display.</summary>
         public int BubbleGuardChargeCount
             => _runtimeStates.TryGetValue(AbilityId.BubbleGuard, out var runtimeState) ? runtimeState.ChargeCount : 0;
+
+        /// <summary>Current BubbleGuard evolution stage (0 if BubbleGuard isn't active) — feeds the
+        /// shield-bubble tint in <see cref="CapySwarm.Game.HerdView.SetShieldActive"/>.</summary>
+        public int BubbleGuardStage
+            => _runtimeStates.TryGetValue(AbilityId.BubbleGuard, out var runtimeState)
+                ? AbilityChoiceSystem.GetStageForTier(runtimeState.Tier)
+                : 0;
 
         /// <summary>The wired callback contract this instance runs against — exposed (read-only) so
         /// tests can invoke one <see cref="AbilityEffectContext"/> delegate directly and assert its
@@ -472,15 +530,20 @@ namespace CapySwarm.Game.Abilities
                     : 1f,
             };
 
-            // Higher stages use a darker visual tint; visual creation remains headless-safe.
-            var fillColor = stage >= 1
-                ? new Color(0.16f, 0.11f, 0.04f, 0.42f)
-                : new Color(0.26f, 0.18f, 0.08f, 0.32f);
-            var outlineColor = stage >= 1
-                ? new Color(0.5f, 0.32f, 0.1f, 0.7f)
-                : new Color(0.64f, 0.44f, 0.18f, 0.62f);
-
-            puddle.Visual = CreateCircleZoneVisual("MudPuddle", puddle.Position, puddle.Radius, fillColor, outlineColor, 2f);
+            // Higher stages darken the fill AND add a second boundary ring -- "stickier" reads through
+            // ring count, not hue alone; visual creation remains headless-safe.
+            var visual = AbilityStagePresentation.Get(AbilityId.MudPuddle, stage);
+            puddle.Visual = CreateHazardZoneVisual(
+                "MudPuddle",
+                puddle.Position,
+                puddle.Radius,
+                visual.FillColor,
+                visual.EdgeColor,
+                visual.RingCount,
+                Math.Max(0.05f, tierDefinition.DurationSeconds),
+                fadeStartFraction: MudPuddleFadeStartFraction,
+                churnAmplitude: MudPuddleChurnAmplitude,
+                churnFrequencyHz: MudPuddleChurnFrequencyHz);
 
             _mudPuddles.Add(puddle);
             runtimeState.ActiveEffectCount++;
@@ -535,13 +598,14 @@ namespace CapySwarm.Game.Abilities
             _picnicPatch.PlayerFeedRemaining = 0f;
             _picnicPatch.EnemyTickRemaining = Math.Max(0.05f, tierDefinition.TickSeconds);
             _picnicPatch.PickupSpawnRemaining = Math.Max(0.5f, PicnicGardenPatchPickupCadenceSeconds);
+            var visual = AbilityStagePresentation.Get(AbilityId.PicnicPatch, AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier));
             _picnicPatch.Visual = CreateCircleZoneVisual(
                 "PicnicPatch",
                 _picnicPatch.Position,
                 _picnicPatch.Radius,
-                new Color(0.36f, 0.72f, 0.34f, 0.22f),
-                new Color(0.92f, 0.95f, 0.58f, 0.68f),
-                2.5f);
+                visual.FillColor,
+                visual.EdgeColor,
+                visual.RingCount);
             _context.RecordAbilityCast(AbilityId.PicnicPatch, tierDefinition.Tier, 1);
         }
 
@@ -676,16 +740,78 @@ namespace CapySwarm.Game.Abilities
             }
         }
 
+        // Deliberately NOT AddCircleEffect/_circleEffectTemplate: that path is shared by
+        // HerdRoar's ring and BubbleGuard's break-pop (both keep their existing expanding pulse), while
+        // a defeat sink-burst reads as the ground COLLAPSING, not expanding -- a distinct, dedicated
+        // template keeps those two abilities' current look untouched.
         private void AddMudPuddleSinkBurst(Vector2 position)
         {
-            AddCircleEffect(
-                "MudPuddleSinkBurst",
-                position,
-                MudPuddleSinkBurstRadius,
-                new Color(0.2f, 0.14f, 0.05f, 0.3f),
-                new Color(0.55f, 0.36f, 0.12f, 0.62f),
-                2f,
-                MudPuddleSinkBurstLifetimeSeconds);
+            if (!_context.CreateVisualEffectNodes)
+            {
+                _context.AddEffectNode(null);
+                return;
+            }
+
+            var template = GetOrBuildSinkBurstTemplate();
+            var instance = _context.AcquireEffectVisual(template, position, MudPuddleSinkBurstLifetimeSeconds);
+            if (instance == null)
+                return;
+
+            float radiusUnits = ViewScale.PxToUnits(MudPuddleSinkBurstRadius);
+            var fillSr = instance.transform.Find("Fill")?.GetComponent<SpriteRenderer>();
+            if (fillSr != null)
+            {
+                fillSr.color = new Color(0.2f, 0.14f, 0.05f, 0.3f);
+                AbilityVisualFactory.ScaleSpriteToRadius(fillSr, radiusUnits);
+            }
+
+            var ringSr = instance.transform.Find("Ring")?.GetComponent<SpriteRenderer>();
+            if (ringSr != null)
+            {
+                ringSr.color = new Color(0.55f, 0.36f, 0.12f, 0.62f);
+                AbilityVisualFactory.ScaleSpriteToRadius(ringSr, radiusUnits);
+            }
+
+            _sinkBurstFadeScratch[0] = fillSr;
+            _sinkBurstFadeScratch[1] = ringSr;
+
+            var motion = instance.GetComponent<AbilityEffectMotion>();
+            motion?.Configure(
+                motionTarget: instance.transform,
+                durationSeconds: MudPuddleSinkBurstLifetimeSeconds,
+                fadeStartFraction: 0f,
+                collapseToScale: MudPuddleSinkBurstCollapseScale,
+                fadeSprites: _sinkBurstFadeScratch);
+
+            instance.name = "MudPuddleSinkBurst";
+            _context.AddEffectNode(instance);
+        }
+
+        private static GameObject GetOrBuildSinkBurstTemplate()
+        {
+            if (_sinkBurstTemplate != null)
+                return _sinkBurstTemplate;
+
+            var root = new GameObject("MudPuddleSinkBurstTemplate");
+            root.SetActive(false);
+
+            var fillGo = new GameObject("Fill");
+            fillGo.transform.SetParent(root.transform, false);
+            var fillSr = fillGo.AddComponent<SpriteRenderer>();
+            fillSr.sprite = AbilityVisualFactory.SoftCircleSprite;
+            fillSr.sortingOrder = EffectFillSortingOrder;
+
+            var ringGo = new GameObject("Ring");
+            ringGo.transform.SetParent(root.transform, false);
+            var ringSr = ringGo.AddComponent<SpriteRenderer>();
+            ringSr.sprite = AbilityVisualFactory.RingSprite;
+            ringSr.sortingOrder = EffectOutlineSortingOrder;
+
+            root.AddComponent<AbilityEffectMotion>();
+            root.AddComponent<AbilityEffectLifetime>();
+
+            _sinkBurstTemplate = root;
+            return _sinkBurstTemplate;
         }
 
         private void SlowBotsInsideCircle(Vector2 center, float radius, float slowMultiplier)
@@ -720,7 +846,8 @@ namespace CapySwarm.Game.Abilities
         private void EmitBubbleGuardBreakPop(AbilityTierDefinition tierDefinition)
         {
             Vector2 center = _context.GetPlayerLeaderPosition();
-            AddCircleEffect("BubbleGuardBreakPop", center, 82f, new Color(0.55f, 0.95f, 1f, 0.12f), new Color(0.75f, 1f, 1f, 0.55f), 3f, 0.18f);
+            var visual = AbilityStagePresentation.Get(AbilityId.BubbleGuard, AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier));
+            AddCircleEffect("BubbleGuardBreakPop", center, 82f, visual.FillColor, visual.EdgeColor, 3f, 0.18f);
             _context.RecordAbilityCast(AbilityId.BubbleGuard, tierDefinition.Tier, 1);
             KnockVisibleBotsInRadius(center, 82f, 72f, damage: 0, AbilityId.BubbleGuard);
             _context.GrantTimedShield(FortressPopInvulnSeconds); // Brief invulnerability after the break pop.
@@ -729,7 +856,9 @@ namespace CapySwarm.Game.Abilities
         private void EmitHerdRoar(AbilityTierDefinition tierDefinition)
         {
             Vector2 center = _context.GetPlayerLeaderPosition();
-            AddCircleEffect("HerdRoarRing", center, tierDefinition.Radius, new Color(0.9f, 0.95f, 1f, 0.05f), new Color(0.9f, 0.95f, 1f, 0.4f), 2f, 0.28f);
+            int stage = AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier);
+            var visual = AbilityStagePresentation.Get(AbilityId.HerdRoar, stage);
+            AddCircleEffect("HerdRoarRing", center, tierDefinition.Radius, visual.FillColor, visual.EdgeColor, 2f, 0.28f);
             _context.RecordAbilityCast(AbilityId.HerdRoar, tierDefinition.Tier, 1);
             KnockVisibleBotsInRadius(
                 center,
@@ -739,7 +868,6 @@ namespace CapySwarm.Game.Abilities
                 AbilityId.HerdRoar);
 
             // Higher stages add the effects below.
-            int stage = AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier);
             if (stage >= 1)
                 AddBattleCryStaggers(center, tierDefinition.Radius); // Battle Cry: fear-stagger every bot the roar reaches
             if (stage >= 2)
@@ -888,7 +1016,8 @@ namespace CapySwarm.Game.Abilities
         private void AddSnackProjectile(AbilityRuntimeState runtimeState, AbilityTierDefinition tierDefinition, Vector2 origin, Vector2 direction)
         {
             float speed = Math.Max(1f, tierDefinition.ProjectileSpeed);
-            float lifetimeSeconds = 1.35f;
+            float range = tierDefinition.ProjectileRangePx > 0f ? tierDefinition.ProjectileRangePx : AbilityCatalog.SnackTossReachPx;
+            float lifetimeSeconds = Math.Max(0.05f, range / speed);
             var projectile = new SnackProjectile
             {
                 Position = origin,
@@ -899,12 +1028,13 @@ namespace CapySwarm.Game.Abilities
                 Radius = 18f,
             };
 
-            projectile.Visual = CreateSnackProjectileVisual(origin, lifetimeSeconds);
+            int stage = AbilityChoiceSystem.GetStageForTier(tierDefinition.Tier);
+            projectile.Visual = CreateSnackProjectileVisual(origin, lifetimeSeconds, stage);
             _snackProjectiles.Add(projectile);
             runtimeState.ActiveEffectCount++;
         }
 
-        private GameObject CreateSnackProjectileVisual(Vector2 origin, float lifetimeSeconds)
+        private GameObject CreateSnackProjectileVisual(Vector2 origin, float lifetimeSeconds, int stage)
         {
             if (!_context.CreateVisualEffectNodes)
             {
@@ -920,21 +1050,44 @@ namespace CapySwarm.Game.Abilities
             var sr = instance.GetComponentInChildren<SpriteRenderer>();
             if (sr != null)
             {
-                // Reuse the SAME food icon Sprite the Food pickup prefab already carries (Decision
-                // Log: no new bespoke VFX authoring) — fall back to the procedural soft-circle dot if
-                // unwired (e.g. a degraded test context with no PickupPool).
+                // Reuse the SAME food icon Sprite the Food pickup prefab already carries — fall back
+                // to the procedural soft-circle dot if unwired (e.g. a degraded test context with no
+                // PickupPool). The real icon already carries its own baked-in colour, so it only takes
+                // a near-white warm tint (a strong tint would wash it out); the flat fallback circle
+                // has no colour of its own, so it needs a fully-saturated tint to read as a snack at
+                // all. Both brighten at Snack Volley+ (stage >= 1) -- a secondary tell alongside the
+                // existing 2-shot spread, which carries the read on its own.
                 var foodSprite = _context.GetFoodIconSprite();
                 if (foodSprite != null)
                 {
                     sr.sprite = foodSprite;
-                    sr.color = new Color(1f, 0.95f, 0.62f, 1f);
+                    sr.color = stage >= 1 ? new Color(1f, 0.92f, 0.5f, 1f) : new Color(1f, 0.95f, 0.62f, 1f);
                 }
                 else
                 {
                     sr.sprite = AbilityVisualFactory.SoftCircleSprite;
-                    sr.color = new Color(1f, 0.85f, 0.35f, 1f);
+                    sr.color = stage >= 1 ? new Color(1f, 0.72f, 0.16f, 1f) : new Color(1f, 0.85f, 0.35f, 1f);
                 }
                 AbilityVisualFactory.ScaleSpriteToRadius(sr, SnackProjectileVisualRadiusUnits);
+
+                // Decorative-only flight polish: a brief spawn scale-pop, a slow tumble, and a fade
+                // across the tail of the tracked lifetime so the sprite is already near-invisible by
+                // the time the pure rules release it (hit-triggered releases stay an instant pop, same
+                // as before this pass).
+                var motion = sr.GetComponent<AbilityEffectMotion>();
+                if (motion != null)
+                {
+                    _snackProjectileFadeScratch[0] = sr;
+                    motion.Configure(
+                        motionTarget: sr.transform,
+                        durationSeconds: lifetimeSeconds,
+                        fadeStartFraction: SnackTossProjectileFadeStartFraction,
+                        spinDegreesPerSecond: SnackTossProjectileSpinDegreesPerSecond,
+                        pulseAmplitude: SnackTossProjectilePopAmplitude,
+                        pulseFrequencyHz: SnackTossProjectilePopFrequencyHz,
+                        pulseDecayPerSecond: SnackTossProjectilePopDecayPerSecond,
+                        fadeSprites: _snackProjectileFadeScratch);
+                }
             }
 
             instance.name = "SnackTossProjectile";
@@ -954,6 +1107,7 @@ namespace CapySwarm.Game.Abilities
             visual.transform.SetParent(root.transform, false);
             var sr = visual.AddComponent<SpriteRenderer>();
             sr.sortingOrder = EffectFillSortingOrder;
+            visual.AddComponent<AbilityEffectMotion>();
 
             root.AddComponent<AbilityEffectLifetime>();
 
@@ -997,13 +1151,20 @@ namespace CapySwarm.Game.Abilities
                 Damage = SnackCrumbZoneDamage,
             };
 
-            crumb.Visual = CreateCircleZoneVisual(
+            // Buffet Barrage's crumb zone: a hatched hazard ring plus soft fill so the hazard boundary
+            // reads without colour.
+            var visual = AbilityStagePresentation.Get(AbilityId.SnackToss, 2);
+            crumb.Visual = CreateHazardZoneVisual(
                 "SnackCrumbZone",
                 crumb.Position,
                 crumb.Radius,
-                new Color(0.98f, 0.86f, 0.42f, 0.22f),
-                new Color(1f, 0.94f, 0.6f, 0.55f),
-                1.5f);
+                visual.FillColor,
+                visual.EdgeColor,
+                visual.RingCount,
+                SnackCrumbZoneLifetimeSeconds,
+                fadeStartFraction: SnackCrumbZoneFadeStartFraction,
+                churnAmplitude: 0f,
+                churnFrequencyHz: 0f);
 
             _snackCrumbZones.Add(crumb);
         }
@@ -1172,34 +1333,122 @@ namespace CapySwarm.Game.Abilities
             if (instance == null)
                 return;
 
+            // Gameplay-pixel direction (+Y down) -> Unity view direction (+Y up): negate Y, the
+            // same convention HerdView.ViewDirToGameplay/its inverse already establishes. Position
+            // (origin) already went through the full px->units affine map via AcquireEffectVisual;
+            // a raw DIRECTION only needs the axis flip, no bounds-relative translation.
+            Vector3 viewDirection = new Vector3(direction.x, -direction.y, 0f);
+            float rangeUnits = ViewScale.PxToUnits(range);
+
             var line = instance.GetComponentInChildren<LineRenderer>();
             if (line != null)
             {
                 line.sharedMaterial = _context.AbilityLineMaterial;
 
-                // Gameplay-pixel direction (+Y down) -> Unity view direction (+Y up): negate Y, the
-                // same convention HerdView.ViewDirToGameplay/its inverse already establishes. Position
-                // (origin) already went through the full px->units affine map via AcquireEffectVisual;
-                // a raw DIRECTION only needs the axis flip, no bounds-relative translation.
-                Vector3 endLocal = new Vector3(direction.x, -direction.y, 0f) * ViewScale.PxToUnits(range);
                 float widthUnits = ViewScale.PxToUnits(Math.Max(4f, radius * 0.34f));
+                int segmentCount = stage >= 1 ? ThunderLashEvolvedSegmentCount : ThunderLashBaseSegmentCount;
                 if (stage >= 1)
                     widthUnits *= ThunderLashEvolvedWidthMultiplier; // Higher stages use a thicker crackle.
 
-                line.SetPosition(0, Vector3.zero);
-                line.SetPosition(1, endLocal);
+                BuildJaggedBoltPositions(origin, viewDirection, rangeUnits, segmentCount, _thunderLashPositionsScratch);
+                int positionCount = segmentCount + 1;
+                line.positionCount = positionCount;
+                // Assigned one index at a time rather than via SetPositions: the scratch buffer is
+                // sized for the longest (evolved) bolt and stays that length for a shorter base-stage
+                // bolt, and handing a renderer more positions than it has vertices is not a
+                // well-defined operation. Indexing writes exactly the live vertices and still
+                // allocates nothing.
+                for (int i = 0; i < positionCount; i++)
+                    line.SetPosition(i, _thunderLashPositionsScratch[i]);
                 line.startWidth = widthUnits;
                 line.endWidth = widthUnits;
 
-                var color = stage >= 1
-                    ? new Color(0.98f, 1f, 0.55f, 0.92f) // Higher-stage charge-up crackle tint.
-                    : new Color(0.92f, 0.97f, 1f, 0.88f);
+                var color = AbilityStagePresentation.Get(AbilityId.ThunderLash, stage).FillColor;
                 line.startColor = color;
                 line.endColor = color;
             }
 
+            // The whole bolt fades fast across its own short lifetime (reads as the crackle
+            // flickering out); decorative-only, so Reduced Motion holds it at full opacity instead.
+            var boltMotion = instance.GetComponent<AbilityEffectMotion>();
+            boltMotion?.Configure(
+                motionTarget: instance.transform,
+                durationSeconds: ThunderLashLifetimeSeconds,
+                fadeStartFraction: 0f,
+                fadeLine: line);
+
+            var flareTransform = instance.transform.Find("ImpactFlare");
+            if (flareTransform != null)
+            {
+                // Storm Lash+ (stage >= 1) adds an impact flare at the strike end; stage 0 hides it --
+                // this pooled instance may have shown one on an earlier, higher-stage cast.
+                bool showFlare = stage >= 1;
+                flareTransform.gameObject.SetActive(showFlare);
+                if (showFlare)
+                {
+                    flareTransform.localPosition = viewDirection * rangeUnits;
+                    var flareSr = flareTransform.GetComponent<SpriteRenderer>();
+                    if (flareSr != null)
+                    {
+                        flareSr.color = new Color(1f, 1f, 0.85f, 0.95f);
+                        AbilityVisualFactory.ScaleSpriteToRadius(flareSr, ViewScale.PxToUnits(ThunderLashImpactFlareRadiusPx));
+                    }
+
+                    var flareMotion = flareTransform.GetComponent<AbilityEffectMotion>();
+                    if (flareMotion != null && flareSr != null)
+                    {
+                        _thunderLashFlareFadeScratch[0] = flareSr;
+                        flareMotion.Configure(
+                            motionTarget: flareTransform,
+                            durationSeconds: ThunderLashLifetimeSeconds,
+                            fadeStartFraction: 0f,
+                            pulseAmplitude: 0.35f,
+                            pulseFrequencyHz: 6f,
+                            pulseDecayPerSecond: 14f,
+                            fadeSprites: _thunderLashFlareFadeScratch);
+                    }
+                }
+            }
+
             instance.name = "ThunderLash";
             _context.AddEffectNode(instance);
+        }
+
+        /// <summary>Fills <paramref name="positions"/> (local Unity-view space, matching the bolt's
+        /// useWorldSpace=false LineRenderer) with a deterministic zig-zag from the origin (index 0,
+        /// always local zero) to the strike end (index <paramref name="segmentCount"/>, always exactly
+        /// on the straight line) -- only the intermediate points jitter sideways. The caller must size
+        /// <paramref name="positions"/> to at least segmentCount + 1 and set
+        /// <c>line.positionCount = segmentCount + 1</c> before calling <c>LineRenderer.SetPositions</c>
+        /// with it; this never allocates a new array itself.</summary>
+        private static void BuildJaggedBoltPositions(Vector2 origin, Vector3 viewDirection, float rangeUnits, int segmentCount, Vector3[] positions)
+        {
+            Vector3 perpendicular = new Vector3(-viewDirection.y, viewDirection.x, 0f);
+            float amplitudeUnits = ViewScale.PxToUnits(ThunderLashJitterAmplitudePx);
+
+            positions[0] = Vector3.zero;
+            for (int i = 1; i < segmentCount; i++)
+            {
+                float t = (float)i / segmentCount;
+                Vector3 basePoint = viewDirection * (rangeUnits * t);
+                float jitter = DeterministicJitter(i, origin) * amplitudeUnits;
+                positions[i] = basePoint + (perpendicular * jitter);
+            }
+            positions[segmentCount] = viewDirection * rangeUnits;
+        }
+
+        /// <summary>Pure-arithmetic, deterministic pseudo-noise (a classic GLSL-style hash: the
+        /// fractional part of a large scaled sine) -- NEVER touches GameRng/System.Random/
+        /// UnityEngine.Random, so the bolt's jagged shape can never shift replay-affecting RNG draw
+        /// order or fail the RNG IL audit. Seeded from the segment index and the cast's own origin, so
+        /// the SAME cast always renders the SAME shape while different casts (different origins) don't
+        /// all jag identically.</summary>
+        private static float DeterministicJitter(int segmentIndex, Vector2 origin)
+        {
+            float seed = (segmentIndex * 12.9898f) + (origin.x * 0.041f) + (origin.y * 0.057f);
+            float sine = Mathf.Sin(seed) * 43758.5453f;
+            float fractional = sine - Mathf.Floor(sine); // [0, 1)
+            return (fractional * 2f) - 1f; // [-1, 1)
         }
 
         private static GameObject GetOrBuildThunderLashTemplate(Material lineMaterial)
@@ -1224,6 +1473,15 @@ namespace CapySwarm.Game.Abilities
             line.sortingOrder = EffectFillSortingOrder;
             line.sharedMaterial = lineMaterial;
 
+            var flareGo = new GameObject("ImpactFlare");
+            flareGo.transform.SetParent(root.transform, false);
+            var flareSr = flareGo.AddComponent<SpriteRenderer>();
+            flareSr.sprite = AbilityVisualFactory.SparkSprite;
+            flareSr.sortingOrder = EffectOutlineSortingOrder;
+            flareGo.AddComponent<AbilityEffectMotion>();
+            flareGo.SetActive(false);
+
+            root.AddComponent<AbilityEffectMotion>();
             root.AddComponent<AbilityEffectLifetime>();
 
             _thunderLashTemplate = root;
@@ -1362,9 +1620,10 @@ namespace CapySwarm.Game.Abilities
             public float Multiplier { get; set; }
         }
 
-        // NOTE (both AddCircleEffect and CreateCircleZoneVisual below): outlineWidth is intentionally
-        // unused. RingSprite (AbilityVisualFactory) bakes a fixed ~28%-of-radius band ratio rather than
-        // a variable-thickness ring per call.
+        // NOTE: outlineWidth below is intentionally unused. RingSprite (AbilityVisualFactory) bakes a
+        // fixed ~28%-of-radius band ratio rather than a variable-thickness ring per call; HerdRoar and
+        // BubbleGuard's break-pop stay single-ring pulses (see AbilityStagePresentation), so this
+        // parameter carries no live ring-count either.
         private void AddCircleEffect(string name, Vector2 position, float radius, Color fillColor, Color outlineColor, float outlineWidth, float lifetimeSeconds)
         {
             if (!_context.CreateVisualEffectNodes)
@@ -1394,7 +1653,7 @@ namespace CapySwarm.Game.Abilities
             _context.AddEffectNode(instance);
         }
 
-        private GameObject CreateCircleZoneVisual(string name, Vector2 position, float radius, Color fillColor, Color outlineColor, float outlineWidth)
+        private GameObject CreateCircleZoneVisual(string name, Vector2 position, float radius, Color fillColor, Color outlineColor, int ringCount)
         {
             if (!_context.CreateVisualEffectNodes)
             {
@@ -1409,6 +1668,20 @@ namespace CapySwarm.Game.Abilities
 
             float radiusUnits = ViewScale.PxToUnits(radius);
             ConfigureCircleInstance(instance, radiusUnits, fillColor, outlineColor, out _);
+
+            // PicnicPatch's only live RingCount consumer (see AbilityStagePresentation): a second
+            // static ring reads as "this patch evolved" without the pulse-desync risk that keeps
+            // RingCount inert on the expanding templates.
+            var innerRingTransform = instance.transform.Find("InnerRing");
+            var innerRingSr = innerRingTransform != null ? innerRingTransform.GetComponent<SpriteRenderer>() : null;
+            bool showInnerRing = ringCount >= 2 && innerRingSr != null;
+            if (innerRingTransform != null)
+                innerRingTransform.gameObject.SetActive(showInnerRing);
+            if (showInnerRing)
+            {
+                innerRingSr.color = outlineColor;
+                AbilityVisualFactory.ScaleSpriteToRadius(innerRingSr, radiusUnits * CircleZoneInnerRingRadiusFactor);
+            }
 
             instance.name = name;
             _context.AddEffectNode(instance);
@@ -1449,6 +1722,131 @@ namespace CapySwarm.Game.Abilities
             return _circleZoneTemplate;
         }
 
+        /// <summary>MudPuddle's own zone and SnackToss's crumb zone (NOT PicnicPatch, which keeps
+        /// <see cref="CreateCircleZoneVisual"/>/<see cref="_circleZoneTemplate"/> untouched): a Fill
+        /// plus a hatched hazard-ring boundary (the non-colour danger channel), an optional second
+        /// inner ring, decorative churn, and a tail fade -- all driven by <see cref="AbilityEffectMotion"/>.</summary>
+        private GameObject CreateHazardZoneVisual(
+            string name,
+            Vector2 position,
+            float radius,
+            Color fillColor,
+            Color edgeColor,
+            int ringCount,
+            float lifetimeSeconds,
+            float fadeStartFraction,
+            float churnAmplitude,
+            float churnFrequencyHz)
+        {
+            if (!_context.CreateVisualEffectNodes)
+            {
+                _context.AddEffectNode(null);
+                return null;
+            }
+
+            var template = GetOrBuildHazardZoneTemplate();
+            var instance = _context.AcquireEffectVisual(template, position, CircleZoneSafetyNetLifetimeSeconds);
+            if (instance == null)
+                return null;
+
+            float radiusUnits = ViewScale.PxToUnits(radius);
+            ConfigureHazardZoneInstance(instance, radiusUnits, fillColor, edgeColor, Math.Clamp(ringCount, 1, HazardZoneMaxRingCount), _hazardZoneFadeScratch);
+
+            // The churn drives the FILL only, never the whole zone. The outer and inner rings mark
+            // where the zone actually damages, so breathing them in and out would animate the very
+            // boundary the player reads to judge whether they are standing in danger. Scaling only the
+            // fill keeps the surface alive while the boundary stays exactly where the rules put it.
+            // The fade still covers every sprite, because it is driven by the sprite list rather than
+            // by the transform this animates.
+            var motion = instance.GetComponent<AbilityEffectMotion>();
+            var churnTarget = instance.transform.Find("Fill");
+            motion?.Configure(
+                motionTarget: churnTarget != null ? churnTarget : instance.transform,
+                durationSeconds: Math.Max(0.05f, lifetimeSeconds),
+                fadeStartFraction: fadeStartFraction,
+                pulseAmplitude: churnAmplitude,
+                pulseFrequencyHz: churnFrequencyHz,
+                fadeSprites: _hazardZoneFadeScratch);
+
+            instance.name = name;
+            _context.AddEffectNode(instance);
+            return instance;
+        }
+
+        /// <summary>Tints/scales the hazard zone template's Fill + Outline (outer ring, always on) +
+        /// InnerRing (second ring, only for ringCount >= 2) and records which of them
+        /// <see cref="AbilityEffectMotion"/> should fade together, into <paramref name="fadeScratch"/>
+        /// (caller-owned; <see cref="AbilityEffectMotion.Configure"/> copies it, so reusing one scratch
+        /// array across zones is safe).</summary>
+        private static void ConfigureHazardZoneInstance(GameObject instance, float radiusUnits, Color fillColor, Color edgeColor, int ringCount, SpriteRenderer[] fadeScratch)
+        {
+            var fillTransform = instance.transform.Find("Fill");
+            var fillSr = fillTransform != null ? fillTransform.GetComponent<SpriteRenderer>() : null;
+            if (fillSr != null)
+            {
+                fillSr.color = fillColor;
+                AbilityVisualFactory.ScaleSpriteToRadius(fillSr, radiusUnits);
+            }
+            fadeScratch[0] = fillSr;
+
+            var outlineTransform = instance.transform.Find("Outline");
+            var outlineSr = outlineTransform != null ? outlineTransform.GetComponent<SpriteRenderer>() : null;
+            if (outlineSr != null)
+            {
+                outlineSr.color = edgeColor;
+                AbilityVisualFactory.ScaleSpriteToRadius(outlineSr, radiusUnits);
+            }
+            fadeScratch[1] = outlineSr;
+
+            var innerRingTransform = instance.transform.Find("InnerRing");
+            var innerRingSr = innerRingTransform != null ? innerRingTransform.GetComponent<SpriteRenderer>() : null;
+            bool showInnerRing = ringCount >= 2 && innerRingSr != null;
+            if (innerRingTransform != null)
+                innerRingTransform.gameObject.SetActive(showInnerRing);
+            if (showInnerRing)
+            {
+                innerRingSr.color = edgeColor;
+                AbilityVisualFactory.ScaleSpriteToRadius(innerRingSr, radiusUnits * HazardZoneInnerRingRadiusFactor);
+            }
+            fadeScratch[2] = showInnerRing ? innerRingSr : null;
+        }
+
+        private static GameObject GetOrBuildHazardZoneTemplate()
+        {
+            if (_hazardZoneTemplate != null)
+                return _hazardZoneTemplate;
+
+            var root = new GameObject("HazardZoneTemplate");
+            root.SetActive(false);
+
+            var fillGo = new GameObject("Fill");
+            fillGo.transform.SetParent(root.transform, false);
+            var fillSr = fillGo.AddComponent<SpriteRenderer>();
+            fillSr.sprite = AbilityVisualFactory.SoftCircleSprite;
+            fillSr.sortingOrder = EffectFillSortingOrder;
+
+            var outlineGo = new GameObject("Outline");
+            outlineGo.transform.SetParent(root.transform, false);
+            var outlineSr = outlineGo.AddComponent<SpriteRenderer>();
+            outlineSr.sprite = AbilityVisualFactory.HazardRingSprite;
+            outlineSr.sortingOrder = EffectOutlineSortingOrder;
+
+            // The optional SECOND ring MudPuddle's stickier stages add -- built inactive so a renter
+            // that only needs one ring (ring count 1) pays nothing for it.
+            var innerRingGo = new GameObject("InnerRing");
+            innerRingGo.transform.SetParent(root.transform, false);
+            var innerRingSr = innerRingGo.AddComponent<SpriteRenderer>();
+            innerRingSr.sprite = AbilityVisualFactory.HazardRingSprite;
+            innerRingSr.sortingOrder = EffectOutlineSortingOrder + 1;
+            innerRingGo.SetActive(false);
+
+            root.AddComponent<AbilityEffectMotion>();
+            root.AddComponent<AbilityEffectLifetime>();
+
+            _hazardZoneTemplate = root;
+            return _hazardZoneTemplate;
+        }
+
         private static GameObject GetOrBuildCircleEffectTemplate()
         {
             if (_circleEffectTemplate != null)
@@ -1462,7 +1860,10 @@ namespace CapySwarm.Game.Abilities
         /// <summary>Both shared circle stubs (<see cref="CreateCircleZoneVisual"/> for MudPuddle/
         /// PicnicPatch, <see cref="AddCircleEffect"/> for HerdRoar/BubbleGuard break-pop) render as a
         /// translucent Fill (<see cref="AbilityVisualFactory.SoftCircleSprite"/>) plus a more-visible
-        /// Outline (<see cref="AbilityVisualFactory.RingSprite"/>).</summary>
+        /// Outline (<see cref="AbilityVisualFactory.RingSprite"/>). Only the non-pulse (zone) variant
+        /// also gets an InnerRing: a pulse's Outline is the thing that animates, so a second static
+        /// ring on it would desync from the expand the moment it began (see
+        /// <see cref="AbilityStagePresentation"/>'s Bubble Guard/Herd Roar comments).</summary>
         private static GameObject BuildCircleTemplate(string name, bool withPulse)
         {
             var root = new GameObject(name);
@@ -1481,7 +1882,18 @@ namespace CapySwarm.Game.Abilities
             outlineSr.sortingOrder = EffectOutlineSortingOrder;
 
             if (withPulse)
+            {
                 outlineGo.AddComponent<AbilityPulseAnimator>();
+            }
+            else
+            {
+                var innerRingGo = new GameObject("InnerRing");
+                innerRingGo.transform.SetParent(root.transform, false);
+                var innerRingSr = innerRingGo.AddComponent<SpriteRenderer>();
+                innerRingSr.sprite = AbilityVisualFactory.RingSprite;
+                innerRingSr.sortingOrder = EffectOutlineSortingOrder + 1;
+                innerRingGo.SetActive(false);
+            }
 
             root.AddComponent<AbilityEffectLifetime>();
             return root;

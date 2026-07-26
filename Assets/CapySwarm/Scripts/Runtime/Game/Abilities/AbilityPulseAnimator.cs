@@ -1,3 +1,4 @@
+using CapySwarm.UI;
 using UnityEngine;
 
 namespace CapySwarm.Game.Abilities
@@ -24,6 +25,17 @@ namespace CapySwarm.Game.Abilities
             _baseScale = baseScale;
             _elapsed = 0f;
             _running = true;
+
+            // Reduced Motion removes the decorative expand only; the ring's informational presence
+            // (it reached its final radius) still has to survive, so snap straight there instead of
+            // hiding it or leaving it at the smaller start scale.
+            if (!AnimationSettings.ShouldAnimate)
+            {
+                transform.localScale = _baseScale * _endScale;
+                _running = false;
+                return;
+            }
+
             transform.localScale = _baseScale * _startScale;
         }
 

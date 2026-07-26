@@ -581,17 +581,25 @@ namespace CapySwarm.Game
         private const int MaxShieldBubbles = 3;
         private const float ShieldBubbleOrbitRadiusUnits = 0.42f;
         private const float ShieldBubbleRadiusUnits = 0.15f;
+        private static readonly Color GenericShieldBubbleColor = new Color(0.55f, 0.95f, 1f, 0.75f);
         private readonly List<SpriteRenderer> _shieldBubbles = new List<SpriteRenderer>(MaxShieldBubbles);
 
         /// <summary>
         /// Toggle the herd's shield visual and, when active,
         /// show <paramref name="chargeCount"/> small bubble sprites orbiting the hero (0 or omitted =
-        /// a single generic bubble for a plain, non-BubbleGuard shield).
+        /// a single generic bubble for a plain, non-BubbleGuard shield). <paramref name="stage"/>
+        /// selects the BubbleGuard evolution-stage tint (see
+        /// <see cref="CapySwarm.Rendering.AbilityStagePresentation"/>); the sentinel -1 keeps the
+        /// generic cyan used by a plain, non-BubbleGuard shield.
         /// </summary>
-        public void SetShieldActive(bool active, int chargeCount = 0)
+        public void SetShieldActive(bool active, int chargeCount = 0, int stage = -1)
         {
             ShieldVisualActive = active;
             EnsureShieldBubblesBuilt();
+
+            Color tint = stage >= 0
+                ? CapySwarm.Rendering.AbilityStagePresentation.Get(AbilityId.BubbleGuard, stage).EdgeColor
+                : GenericShieldBubbleColor;
 
             int visibleCount = active ? Mathf.Clamp(chargeCount > 0 ? chargeCount : 1, 0, MaxShieldBubbles) : 0;
             for (int i = 0; i < _shieldBubbles.Count; i++)
@@ -605,6 +613,7 @@ namespace CapySwarm.Game
                 if (!show)
                     continue;
 
+                bubble.color = tint;
                 float angle = ((Mathf.PI * 2f) / visibleCount * i) + (Mathf.PI / 2f);
                 bubble.transform.localPosition = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * ShieldBubbleOrbitRadiusUnits;
             }
@@ -626,7 +635,7 @@ namespace CapySwarm.Game
 
                 var sr = go.AddComponent<SpriteRenderer>();
                 sr.sprite = CapySwarm.Rendering.AbilityVisualFactory.RingSprite;
-                sr.color = new Color(0.55f, 0.95f, 1f, 0.75f); // matches the pickup shield's cyan tint
+                sr.color = GenericShieldBubbleColor; // retinted per call in SetShieldActive
                 sr.sortingOrder = HeroBodySortingOrder + 1;
                 sr.enabled = false;
                 CapySwarm.Rendering.AbilityVisualFactory.ScaleSpriteToRadius(sr, ShieldBubbleRadiusUnits);

@@ -26,6 +26,8 @@ namespace CapySwarm.Rendering
 
         private static Sprite _softCircleSprite;
         private static Sprite _ringSprite;
+        private static Sprite _hazardRingSprite;
+        private static Sprite _sparkSprite;
 
         /// for zone tints (MudPuddle/PicnicPatch) and as the faint "fill" layer under pulse rings.</summary>
         public static Sprite SoftCircleSprite => _softCircleSprite != null ? _softCircleSprite : (_softCircleSprite = BuildSoftCircleSprite());
@@ -33,6 +35,15 @@ namespace CapySwarm.Rendering
         /// <summary>Hollow annulus (outer band only) — used for HerdRoar's expanding pulse ring,
         /// BubbleGuard's break-pop ring, and the BubbleGuard shield-charge bubbles.</summary>
         public static Sprite RingSprite => _ringSprite != null ? _ringSprite : (_ringSprite = BuildRingSprite());
+
+        /// <summary>Same band geometry as <see cref="RingSprite"/> but with evenly-spaced radial
+        /// notches cut out of it — a boundary that still reads as "danger ring, not a plain circle" in
+        /// greyscale, so a hazard's edge never depends on hue alone to be legible.</summary>
+        public static Sprite HazardRingSprite => _hazardRingSprite != null ? _hazardRingSprite : (_hazardRingSprite = BuildHazardRingSprite());
+
+        /// <summary>Small four-point star — a compact impact/expiry accent (e.g. Thunder Lash's strike
+        /// flare) distinct in silhouette from the round pickup/zone glyphs above.</summary>
+        public static Sprite SparkSprite => _sparkSprite != null ? _sparkSprite : (_sparkSprite = BuildSparkSprite());
 
         /// <summary>
         /// Scales <paramref name="renderer"/>'s transform so its sprite renders at exactly
@@ -111,6 +122,104 @@ namespace CapySwarm.Rendering
                     float outerFade = Mathf.Clamp01((bandOuter - dist) / featherPx);
                     float innerFade = Mathf.Clamp01((dist - bandInner) / featherPx);
                     float alpha = outerFade * innerFade;
+                    pixels[(y * TextureSize) + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+
+            return Sprite.Create(
+                tex,
+                new Rect(0f, 0f, TextureSize, TextureSize),
+                new Vector2(0.5f, 0.5f),
+                SpritePixelsPerUnit);
+        }
+
+        private const int HazardRingNotchCount = 8;
+        private const float HazardRingNotchFraction = 0.34f; // fraction of each angular slice the notch gap consumes
+        private static readonly float HazardRingSliceRadians = (2f * Mathf.PI) / HazardRingNotchCount;
+        private static readonly float HazardRingNotchHalfWidthRadians = HazardRingSliceRadians * HazardRingNotchFraction * 0.5f;
+
+        private static Sprite BuildHazardRingSprite()
+        {
+            var tex = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, false)
+            {
+                name = "AbilityVisualFactory_HazardRing",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+
+            const float center = TextureSize / 2f;
+            const float bandOuter = TextureRadius;
+            const float bandInner = TextureRadius * 0.72f; // RingSprite band ratio
+            const float featherPx = 2.5f;
+
+            var pixels = new Color[TextureSize * TextureSize];
+            for (int y = 0; y < TextureSize; y++)
+            {
+                float dy = y - center;
+                for (int x = 0; x < TextureSize; x++)
+                {
+                    float dx = x - center;
+                    float dist = Mathf.Sqrt((dx * dx) + (dy * dy));
+                    float outerFade = Mathf.Clamp01((bandOuter - dist) / featherPx);
+                    float innerFade = Mathf.Clamp01((dist - bandInner) / featherPx);
+                    float alpha = outerFade * innerFade;
+
+                    if (alpha > 0f)
+                    {
+                        float angle = Mathf.Atan2(dy, dx);
+                        if (angle < 0f)
+                            angle += 2f * Mathf.PI;
+                        float angleWithinSlice = angle % HazardRingSliceRadians;
+                        float distanceFromSliceCenter = Mathf.Abs(angleWithinSlice - (HazardRingSliceRadians * 0.5f));
+                        if (distanceFromSliceCenter < HazardRingNotchHalfWidthRadians)
+                            alpha = 0f; // evenly-spaced radial notch: the non-colour danger-boundary read.
+                    }
+
+                    pixels[(y * TextureSize) + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+
+            return Sprite.Create(
+                tex,
+                new Rect(0f, 0f, TextureSize, TextureSize),
+                new Vector2(0.5f, 0.5f),
+                SpritePixelsPerUnit);
+        }
+
+        private static Sprite BuildSparkSprite()
+        {
+            var tex = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, false)
+            {
+                name = "AbilityVisualFactory_Spark",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+
+            const float center = TextureSize / 2f;
+            const float outerRadius = TextureRadius;
+            const float innerRadius = TextureRadius * 0.22f;
+            const float featherPx = 2f;
+            const float lobeSharpness = 2.4f; // higher = narrower points
+
+            var pixels = new Color[TextureSize * TextureSize];
+            for (int y = 0; y < TextureSize; y++)
+            {
+                float dy = y - center;
+                for (int x = 0; x < TextureSize; x++)
+                {
+                    float dx = x - center;
+                    float dist = Mathf.Sqrt((dx * dx) + (dy * dy));
+                    float angle = Mathf.Atan2(dy, dx);
+                    // Four-lobe polar star: |cos(2*angle)| peaks 4 times over a full turn, so the
+                    // radius at this angle oscillates between innerRadius (between points) and
+                    // outerRadius (at each of the 4 points).
+                    float lobe = Mathf.Pow(Mathf.Abs(Mathf.Cos(angle * 2f)), lobeSharpness);
+                    float radiusAtAngle = innerRadius + ((outerRadius - innerRadius) * lobe);
+                    float alpha = Mathf.Clamp01((radiusAtAngle - dist) / featherPx);
                     pixels[(y * TextureSize) + x] = new Color(1f, 1f, 1f, alpha);
                 }
             }

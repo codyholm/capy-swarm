@@ -16,11 +16,12 @@ namespace CapySwarm.Editor.Import
     /// Images (sprite assets)" half of the plan's Decision Log emoji rule (see
     /// <see cref="EmojiIconAtlas"/>'s doc for the full rationale).
     ///
-    /// ART SCOPE: draws one flat-tinted circle swatch per <see cref="EmojiIconAtlas.Entries"/> row —
-    /// deliberately placeholder-quality (a distinct solid color per icon, not a pictogram). This
-    /// missing-glyph warnings when substituted into text); illustrating final pictogram art is later
-    /// art-pass work and is a texture-only swap against the same sprite names (see
-    /// <see cref="EmojiIconAtlas"/>'s class doc).
+    /// ART SCOPE: draws a recognizable procedural pictogram per <see cref="EmojiIconAtlas.Entries"/>
+    /// row — primitive-built silhouettes via <see cref="IconRasterizer"/> (anti-aliased fills plus a
+    /// dark contrast outline, tinted with each icon's thematic <see cref="SwatchColors"/> fill), not
+    /// a flat placeholder swatch and not final illustrated art. Swapping in hand-illustrated art later
+    /// is still a texture-only change: replace this generator's output against the same sprite names
+    /// and nothing else in the UI layer needs to change.
     ///
     /// Headless entry point:
     ///   Unity -batchmode -quit -executeMethod CapySwarm.Editor.Import.EmojiSpriteAssetGenerator.GenerateAll
@@ -34,9 +35,9 @@ namespace CapySwarm.Editor.Import
         private const int CellSize = 128;
         private const int Columns = 5;
 
-        // Placeholder swatch tint per sprite name — thematically chosen (medal metals, diamond cyan,
-        // gold star/crown, etc.) purely so the 24 icons are visually distinguishable from each other
-        // in the sign-off/manual-QA pass; NOT meant to read as final art (see class doc).
+        // Per-icon pictogram fill color — thematically chosen (medal metals, diamond cyan, gold
+        // star/crown, etc.) and consumed by DrawIcon's recipes below; still procedural, not final
+        // illustrated art (see class doc).
         private static readonly Dictionary<string, Color32> SwatchColors = new Dictionary<string, Color32>
         {
             ["emoji_bronze_medal"] = new Color32(0xB8, 0x73, 0x33, 0xFF),
@@ -48,7 +49,9 @@ namespace CapySwarm.Editor.Import
             ["emoji_capybara"] = new Color32(0x8B, 0x45, 0x13, 0xFF),
             ["emoji_banana"] = new Color32(0xFF, 0xE1, 0x35, 0xFF),
             ["emoji_frog"] = new Color32(0x44, 0xAA, 0x44, 0xFF),
-            ["emoji_sunglasses"] = new Color32(0x26, 0x26, 0x26, 0xFF),
+            // Readability override: the swatch's near-black reads as a void on a transparent
+            // background — the sunglasses recipe needs a face color to sit the black lenses on.
+            ["emoji_sunglasses"] = new Color32(0xFF, 0xD2, 0x3F, 0xFF),
             ["emoji_party"] = new Color32(0xFF, 0x69, 0xB4, 0xFF),
             ["emoji_shield"] = new Color32(0x00, 0xDD, 0xDD, 0xFF),
             ["emoji_train"] = new Color32(0x66, 0x66, 0x66, 0xFF),
@@ -58,7 +61,9 @@ namespace CapySwarm.Editor.Import
             ["emoji_tent"] = new Color32(0xEB, 0x75, 0x24, 0xFF),
             // Screen-copy coverage (SkinsShop title + Tutorial pages).
             ["emoji_dress"] = new Color32(0xFF, 0x8A, 0xC4, 0xFF),
-            ["emoji_question"] = new Color32(0xFF, 0xFF, 0xFF, 0xFF),
+            // Readability override: plain white is unreadable on the app's light chrome; the recipe
+            // calls for a legible blue instead.
+            ["emoji_question"] = new Color32(0x3C, 0x6F, 0xD0, 0xFF),
             ["emoji_joystick"] = new Color32(0x55, 0x55, 0xDD, 0xFF),
             ["emoji_apple"] = new Color32(0xDD, 0x33, 0x33, 0xFF),
             ["emoji_warning"] = new Color32(0xFF, 0xB3, 0x00, 0xFF),
@@ -127,39 +132,300 @@ namespace CapySwarm.Editor.Import
                 // so the topmost logical row is the LAST texture row.
                 int originX = col * CellSize;
                 int originY = (rows - 1 - row) * CellSize;
-                Color32 tint = SwatchColors.TryGetValue(spriteNames[i], out var c) ? c : new Color32(255, 0, 255, 255);
-                DrawCircleSwatch(tex, originX, originY, CellSize, tint);
+                Color32 fill = SwatchColors.TryGetValue(spriteNames[i], out var c) ? c : new Color32(255, 0, 255, 255);
+                DrawIcon(tex, spriteNames[i], originX, originY, CellSize, fill);
             }
 
             tex.Apply(false, false);
             return tex;
         }
 
-        private static void DrawCircleSwatch(Texture2D tex, int originX, int originY, int size, Color32 tint)
+        // Shared detail colors for recipe elements the per-icon table calls out as "dark"/"black" or
+        // "white"/"light" rather than the icon's own SwatchColors fill.
+        private static readonly Color32 DarkDetail = new Color32(0x1A, 0x1A, 0x1A, 0xFF);
+        private static readonly Color32 LightDetail = new Color32(0xF2, 0xF2, 0xF2, 0xFF);
+
+        private static Color32 Darken(Color32 c, float factor = 0.65f)
+            => new Color32((byte)(c.r * factor), (byte)(c.g * factor), (byte)(c.b * factor), c.a);
+
+        /// <summary>Dispatches to the per-icon recipe (the icon recipe table) for one sprite name.</summary>
+        private static void DrawIcon(Texture2D tex, string spriteName, int originX, int originY, int size, Color32 fill)
         {
-            float radius = size * 0.42f;
-            float center = size * 0.5f;
-            float ringWidth = size * 0.06f;
-
-            for (int y = 0; y < size; y++)
+            switch (spriteName)
             {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = x + 0.5f - center;
-                    float dy = y + 0.5f - center;
-                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
-
-                    Color32 pixel;
-                    if (dist <= radius - ringWidth)
-                        pixel = tint;
-                    else if (dist <= radius)
-                        pixel = new Color32(255, 255, 255, 230); // soft white ring border for pop/contrast.
-                    else
-                        pixel = new Color32(0, 0, 0, 0);
-
-                    tex.SetPixel(originX + x, originY + y, pixel);
-                }
+                case "emoji_bronze_medal":
+                case "emoji_silver_medal":
+                case "emoji_gold_medal":
+                    DrawMedal(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_diamond":
+                    DrawDiamond(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_star":
+                    IconRasterizer.FillStar(tex, originX, originY, size, 0f, 0f, 5, 0.9f, 0.4f, fill);
+                    break;
+                case "emoji_crown":
+                    DrawCrown(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_capybara":
+                    DrawCapybara(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_banana":
+                    DrawBanana(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_frog":
+                    DrawFrog(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_sunglasses":
+                    DrawSunglasses(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_party":
+                    DrawParty(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_shield":
+                    DrawShield(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_train":
+                    DrawTrain(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_swords":
+                    DrawSwords(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_money_bag":
+                    DrawMoneyBag(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_lightning":
+                    DrawLightningBolt(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_tent":
+                    DrawTent(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_dress":
+                    DrawDress(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_question":
+                    DrawQuestion(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_joystick":
+                    DrawJoystick(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_apple":
+                    DrawApple(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_warning":
+                    DrawWarning(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_video_game":
+                    DrawVideoGame(tex, originX, originY, size, fill);
+                    break;
+                case "emoji_green_heart":
+                    DrawGreenHeart(tex, originX, originY, size, fill);
+                    break;
+                default:
+                    // Loud, obviously-wrong fallback for an uncatalogued key — mirrors the previous
+                    // magenta-tint fallback so a missing recipe is visually unmissable, not silently blank.
+                    IconRasterizer.FillDisc(tex, originX, originY, size, 0f, 0f, 0.5f, new Color32(255, 0, 255, 255));
+                    break;
             }
+        }
+
+        private static void DrawMedal(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.32f, 1f, -0.06f, 0.1f, 0.16f, fill);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, 0.32f, 1f, 0.06f, 0.1f, 0.16f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, -0.15f, 0.5f, fill);
+            IconRasterizer.Ring(tex, originX, originY, size, 0f, -0.15f, 0.28f, 0.07f, 0f, 360f, fill);
+        }
+
+        private static void DrawDiamond(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(-0.35f, 0.6f), new Vector2(0.35f, 0.6f), new Vector2(0.8f, 0.05f), new Vector2(-0.8f, 0.05f),
+            }, fill);
+            IconRasterizer.FillTriangle(tex, originX, originY, size, new Vector2(-0.8f, 0.05f), new Vector2(0.8f, 0.05f), new Vector2(0f, -0.8f), fill);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.3f, 0.55f, 0f, -0.55f, 0.04f, LightDetail, outline: false);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, 0.3f, 0.55f, 0f, -0.55f, 0.04f, LightDetail, outline: false);
+        }
+
+        private static void DrawCrown(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(-0.7f, -0.5f), new Vector2(-0.7f, 0.05f), new Vector2(-0.45f, 0.55f), new Vector2(-0.2f, 0.1f),
+                new Vector2(0f, 0.65f), new Vector2(0.2f, 0.1f), new Vector2(0.45f, 0.55f), new Vector2(0.7f, 0.05f), new Vector2(0.7f, -0.5f),
+            }, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.45f, 0.55f, 0.09f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, 0.65f, 0.09f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.45f, 0.55f, 0.09f, fill);
+        }
+
+        private static void DrawCapybara(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, 0f, 0.75f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.5f, 0.55f, 0.22f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.5f, 0.55f, 0.22f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, -0.35f, 0.35f, Darken(fill));
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.2f, 0.15f, 0.07f, DarkDetail, outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.2f, 0.15f, 0.07f, DarkDetail, outline: false);
+        }
+
+        private static void DrawBanana(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(-0.75f, -0.35f), new Vector2(-0.55f, 0.1f), new Vector2(-0.1f, 0.5f), new Vector2(0.35f, 0.6f), new Vector2(0.75f, 0.45f),
+                new Vector2(0.55f, 0.25f), new Vector2(0.15f, 0.25f), new Vector2(-0.25f, 0.05f), new Vector2(-0.55f, -0.15f),
+            }, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.75f, -0.35f, 0.08f, DarkDetail, outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.75f, 0.45f, 0.08f, DarkDetail, outline: false);
+        }
+
+        private static void DrawFrog(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, -0.1f, 0.65f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.3f, 0.45f, 0.22f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.3f, 0.45f, 0.22f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.3f, 0.45f, 0.09f, DarkDetail, outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.3f, 0.45f, 0.09f, DarkDetail, outline: false);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.35f, -0.35f, 0f, -0.25f, 0.05f, DarkDetail, outline: false);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, 0f, -0.25f, 0.35f, -0.35f, 0.05f, DarkDetail, outline: false);
+        }
+
+        private static void DrawSunglasses(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, 0f, 0.8f, fill);
+            IconRasterizer.FillRoundedRect(tex, originX, originY, size, -0.32f, 0.05f, 0.28f, 0.18f, 0.08f, DarkDetail);
+            IconRasterizer.FillRoundedRect(tex, originX, originY, size, 0.32f, 0.05f, 0.28f, 0.18f, 0.08f, DarkDetail);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.06f, 0.05f, 0.06f, 0.05f, 0.06f, DarkDetail, outline: false);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.25f, -0.4f, 0f, -0.5f, 0.05f, DarkDetail, outline: false);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, 0f, -0.5f, 0.25f, -0.4f, 0.05f, DarkDetail, outline: false);
+        }
+
+        private static void DrawParty(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillTriangle(tex, originX, originY, size, new Vector2(-0.65f, -0.65f), new Vector2(-0.15f, 0.6f), new Vector2(0.55f, -0.15f), fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.15f, 0.55f, 0.07f, new Color32(0xFF, 0xE8, 0x00, 0xFF), outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.45f, 0.65f, 0.06f, new Color32(0x00, 0xD4, 0xD4, 0xFF), outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.65f, 0.35f, 0.07f, new Color32(0x44, 0xAA, 0x44, 0xFF), outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.35f, 0.1f, 0.05f, new Color32(0xDD, 0x33, 0x33, 0xFF), outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.68f, 0.62f, 0.05f, new Color32(0x8A, 0x2B, 0xE2, 0xFF), outline: false);
+        }
+
+        private static void DrawShield(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(-0.6f, 0.6f), new Vector2(0.6f, 0.6f), new Vector2(0.6f, 0.1f), new Vector2(0f, -0.7f), new Vector2(-0.6f, 0.1f),
+            }, fill);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, 0f, -0.4f, 0f, 0.45f, 0.08f, fill);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.35f, 0.05f, 0.35f, 0.05f, 0.08f, fill);
+        }
+
+        private static void DrawTrain(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillRoundedRect(tex, originX, originY, size, 0f, -0.05f, 0.75f, 0.35f, 0.12f, fill);
+            IconRasterizer.FillRect(tex, originX, originY, size, -0.45f, 0.35f, 0.22f, 0.28f, fill);
+            IconRasterizer.FillRect(tex, originX, originY, size, -0.55f, 0.55f, 0.07f, 0.18f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.35f, -0.5f, 0.16f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.35f, -0.5f, 0.16f, fill);
+        }
+
+        private static void DrawSwords(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            var silver = new Color32(0xCF, 0xCF, 0xCF, 0xFF);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.7f, -0.7f, 0.7f, 0.7f, 0.1f, silver);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.7f, 0.7f, 0.7f, -0.7f, 0.1f, silver);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.82f, -0.58f, -0.58f, -0.82f, 0.06f, silver, outline: false);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.82f, 0.58f, -0.58f, 0.82f, 0.06f, silver, outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.75f, -0.75f, 0.09f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.75f, 0.75f, 0.09f, fill);
+        }
+
+        private static void DrawMoneyBag(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, -0.2f, 0.65f, fill);
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(-0.18f, 0.35f), new Vector2(0.18f, 0.35f), new Vector2(0.12f, 0.55f), new Vector2(-0.12f, 0.55f),
+            }, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, -0.15f, 0.22f, LightDetail, outline: false);
+        }
+
+        private static void DrawLightningBolt(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(0.15f, 0.9f), new Vector2(-0.35f, 0.15f), new Vector2(-0.05f, 0.15f), new Vector2(-0.25f, -0.9f),
+                new Vector2(0.35f, -0.05f), new Vector2(0.05f, -0.05f), new Vector2(0.35f, 0.55f),
+            }, fill);
+        }
+
+        private static void DrawTent(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillTriangle(tex, originX, originY, size, new Vector2(-0.75f, -0.6f), new Vector2(0f, 0.75f), new Vector2(0.75f, -0.6f), fill);
+            IconRasterizer.FillTriangle(tex, originX, originY, size, new Vector2(-0.12f, -0.6f), new Vector2(0f, 0.05f), new Vector2(0.12f, -0.6f), DarkDetail, outline: false);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, -0.85f, -0.62f, 0.85f, -0.62f, 0.05f, DarkDetail, outline: false);
+        }
+
+        private static void DrawDress(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(-0.28f, 0.75f), new Vector2(0.28f, 0.75f), new Vector2(0.18f, 0.05f), new Vector2(-0.18f, 0.05f),
+            }, fill);
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(-0.18f, 0.05f), new Vector2(0.18f, 0.05f), new Vector2(0.65f, -0.75f), new Vector2(-0.65f, -0.75f),
+            }, fill);
+        }
+
+        private static void DrawQuestion(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.Ring(tex, originX, originY, size, 0f, 0.25f, 0.45f, 0.16f, -45f, 270f, fill);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, 0f, -0.15f, 0f, -0.45f, 0.14f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, -0.75f, 0.13f, fill);
+        }
+
+        private static void DrawJoystick(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillRoundedRect(tex, originX, originY, size, 0f, -0.55f, 0.55f, 0.22f, 0.18f, DarkDetail);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, 0f, -0.4f, 0f, 0.35f, 0.12f, DarkDetail);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, 0.55f, 0.32f, new Color32(0xE2, 0x3B, 0x3B, 0xFF));
+        }
+
+        private static void DrawApple(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, -0.15f, 0.65f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, 0.45f, 0.14f, Darken(fill), outline: false);
+            IconRasterizer.StrokeLine(tex, originX, originY, size, 0.05f, 0.55f, 0.15f, 0.85f, 0.08f, new Color32(0x6B, 0x44, 0x23, 0xFF));
+            IconRasterizer.FillPolygon(tex, originX, originY, size, new[]
+            {
+                new Vector2(0.15f, 0.65f), new Vector2(0.4f, 0.8f), new Vector2(0.5f, 0.65f), new Vector2(0.3f, 0.55f),
+            }, new Color32(0x4C, 0xAF, 0x50, 0xFF));
+        }
+
+        private static void DrawWarning(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillTriangle(tex, originX, originY, size, new Vector2(0f, 0.8f), new Vector2(-0.75f, -0.6f), new Vector2(0.75f, -0.6f), fill);
+            IconRasterizer.FillRoundedRect(tex, originX, originY, size, 0f, 0.15f, 0.07f, 0.28f, 0.06f, DarkDetail);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0f, -0.35f, 0.09f, DarkDetail);
+        }
+
+        private static void DrawVideoGame(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillRoundedRect(tex, originX, originY, size, 0f, 0f, 0.85f, 0.4f, 0.35f, fill);
+            IconRasterizer.FillRect(tex, originX, originY, size, -0.45f, 0f, 0.18f, 0.06f, DarkDetail, outline: false);
+            IconRasterizer.FillRect(tex, originX, originY, size, -0.45f, 0f, 0.06f, 0.18f, DarkDetail, outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.35f, 0.12f, 0.08f, new Color32(0xE2, 0x3B, 0x3B, 0xFF), outline: false);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.5f, -0.05f, 0.08f, new Color32(0xFF, 0xE8, 0x00, 0xFF), outline: false);
+        }
+
+        private static void DrawGreenHeart(Texture2D tex, int originX, int originY, int size, Color32 fill)
+        {
+            IconRasterizer.FillDisc(tex, originX, originY, size, -0.28f, 0.25f, 0.35f, fill);
+            IconRasterizer.FillDisc(tex, originX, originY, size, 0.28f, 0.25f, 0.35f, fill);
+            IconRasterizer.FillTriangle(tex, originX, originY, size, new Vector2(-0.55f, 0.1f), new Vector2(0.55f, 0.1f), new Vector2(0f, -0.75f), fill);
         }
 
         private static void SaveAtlasPng(Texture2D atlas)

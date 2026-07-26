@@ -445,7 +445,12 @@ namespace CapySwarm.Tests
             AssertThat(system.TryGetRuntimeState(AbilityId.SnackToss, out var runtimeState)).IsTrue();
             AssertInt(runtimeState.ActiveEffectCount).IsEqual(1);
 
-            system.Tick(1.35f);
+            // The target sits at 1500px, further than a snack can be thrown, so the throw is spent
+            // when it has flown its full authored reach. Derived from the catalog rather than a fixed
+            // duration so that retuning the reach retunes this expiry along with it.
+            var snackTier = AbilityCatalog.Definitions[AbilityId.SnackToss].Tiers[0];
+            float flightSeconds = snackTier.ProjectileRangePx / snackTier.ProjectileSpeed;
+            system.Tick(flightSeconds + 0.05f);
 
             AssertInt(counters.BotDamageApplied).IsEqual(0);
             AssertInt(runtimeState.ActiveEffectCount).IsEqual(0);

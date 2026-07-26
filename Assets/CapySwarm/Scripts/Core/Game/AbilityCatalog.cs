@@ -5,6 +5,23 @@ namespace CapySwarm.Game
 {
     public static class AbilityCatalog
     {
+        // Snack Toss is the only offensive ability that throws a screen-crossing projectile (Thunder
+        // Lash is a directional melee-range strike; Mud Puddle/Herd Roar are self-centred zones), so
+        // its reach is tuned against the camera's own worst-case framing rather than an arbitrary
+        // distance. The responsive "expand" camera fit pins the arena's design WIDTH on every phone,
+        // so the visible half-width stays ~405 gameplay px on any aspect, while the half-height grows
+        // with the phone's own aspect ratio. The furthest an enemy can sit and still be on screen is
+        // therefore the corner of the tallest panel: ~826 px at the 9:16 design aspect, ~967 px on a
+        // typical 19.5:9 phone, ~1028 px at 21:9, and ~1070 px at an extreme 22:9. The reach has to
+        // clear the TALLEST of those, not the common case, or the throw still dies short on exactly
+        // the phones that show the most arena.
+        //
+        // 1200 gameplay px clears every one of them with room to spare, so a snack thrown at an enemy
+        // visible near the screen edge reliably reaches it instead of visibly vanishing partway there.
+        // At the unchanged 360 px/s throw speed that is a 3.33s flight, comfortably inside the
+        // shortest cooldown (4.0s), so a throw is never still in the air when the next one is due.
+        public const float SnackTossReachPx = 1200f;
+
         public static readonly IReadOnlyDictionary<AbilityId, AbilityDefinition> Definitions
             = new Dictionary<AbilityId, AbilityDefinition>
             {
@@ -18,11 +35,11 @@ namespace CapySwarm.Game
                     Weight = 1.0f,
                     Tiers = new[]
                     {
-                        new AbilityTierDefinition { Tier = 1, Summary = "Throw 1 snack", CooldownSeconds = 4.5f, Damage = 1f, ProjectileCount = 1, ProjectileSpeed = 360f },
-                        new AbilityTierDefinition { Tier = 2, Summary = "Faster throws", CooldownSeconds = 4.0f, Damage = 1f, ProjectileCount = 1, ProjectileSpeed = 360f },
-                        new AbilityTierDefinition { Tier = 3, Summary = "Throw 2 snacks", StageName = "Snack Volley", CooldownSeconds = 4.0f, Damage = 1f, ProjectileCount = 2, ProjectileSpeed = 360f },
-                        new AbilityTierDefinition { Tier = 4, Summary = "Harder hits", StageName = "Snack Volley", CooldownSeconds = 4.0f, Damage = 2f, ProjectileCount = 2, ProjectileSpeed = 360f },
-                        new AbilityTierDefinition { Tier = 5, Summary = "Throw 3 snacks", StageName = "Buffet Barrage", CooldownSeconds = 4.0f, Damage = 2f, ProjectileCount = 3, ProjectileSpeed = 360f, MaxActiveEffects = 3 },
+                        new AbilityTierDefinition { Tier = 1, Summary = "Throw 1 snack", CooldownSeconds = 4.5f, Damage = 1f, ProjectileCount = 1, ProjectileSpeed = 360f, ProjectileRangePx = SnackTossReachPx },
+                        new AbilityTierDefinition { Tier = 2, Summary = "Faster throws", CooldownSeconds = 4.0f, Damage = 1f, ProjectileCount = 1, ProjectileSpeed = 360f, ProjectileRangePx = SnackTossReachPx },
+                        new AbilityTierDefinition { Tier = 3, Summary = "Throw 2 snacks", StageName = "Snack Volley", CooldownSeconds = 4.0f, Damage = 1f, ProjectileCount = 2, ProjectileSpeed = 360f, ProjectileRangePx = SnackTossReachPx },
+                        new AbilityTierDefinition { Tier = 4, Summary = "Harder hits", StageName = "Snack Volley", CooldownSeconds = 4.0f, Damage = 2f, ProjectileCount = 2, ProjectileSpeed = 360f, ProjectileRangePx = SnackTossReachPx },
+                        new AbilityTierDefinition { Tier = 5, Summary = "Throw 3 snacks", StageName = "Buffet Barrage", CooldownSeconds = 4.0f, Damage = 2f, ProjectileCount = 3, ProjectileSpeed = 360f, MaxActiveEffects = 3, ProjectileRangePx = SnackTossReachPx },
                     },
                 },
                 [AbilityId.MudPuddle] = new()

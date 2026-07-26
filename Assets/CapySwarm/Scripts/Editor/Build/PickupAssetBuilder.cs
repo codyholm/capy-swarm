@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using CapySwarm.Editor.Import;
 using CapySwarm.Game;
 using CapySwarm.Types;
 using UnityEditor;
@@ -207,58 +208,47 @@ namespace CapySwarm.Editor.Build
 
         private static void BakeEnergyIcon()
         {
-            if (AssetDatabase.LoadAssetAtPath<Sprite>(EnergyIconPath) != null)
-                return;
-
             const int size = 64;
-            float cx = (size - 1) / 2f;
-            float cy = (size - 1) / 2f;
-            float r = size * 0.44f;
 
-            var bolt = new Vector2[]
+            // Bolt silhouette in IconRasterizer's cell-local, y-up, normalized [-1, 1] convention.
+            var bolt = new[]
             {
-                new Vector2(-0.10f, -0.95f),
-                new Vector2( 0.35f, -0.95f),
-                new Vector2( 0.05f, -0.15f),
-                new Vector2( 0.42f, -0.15f),
-                new Vector2(-0.32f,  0.95f),
-                new Vector2(-0.05f,  0.20f),
-                new Vector2(-0.42f,  0.20f),
+                new Vector2(-0.10f, 0.95f),
+                new Vector2(0.35f, 0.95f),
+                new Vector2(0.05f, 0.15f),
+                new Vector2(0.42f, 0.15f),
+                new Vector2(-0.32f, -0.95f),
+                new Vector2(-0.05f, -0.20f),
+                new Vector2(-0.42f, -0.20f),
             };
 
-            var mask = new bool[size, size];
-            for (int topDownY = 0; topDownY < size; topDownY++)
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var clearPixels = new Color32[size * size];
+            for (int i = 0; i < clearPixels.Length; i++)
+                clearPixels[i] = new Color32(0, 0, 0, 0);
+            tex.SetPixels32(clearPixels);
+
+            IconRasterizer.FillPolygon(tex, 0, 0, size, bolt, new Color32(255, 255, 255, 255));
+
+            // Vertical luminance gradient: brighter core toward the top, mid-tone toward the bottom.
+            // Multiplying (rather than replacing) RGB keeps the fill/rim contrast IconRasterizer
+            // already drew, just adds the gradient on top of it.
+            for (int y = 0; y < size; y++)
             {
-                float ny = (topDownY - cy) / r;
+                float rowLuminance = Mathf.Lerp(0.55f, 1f, y / (float)(size - 1));
                 for (int x = 0; x < size; x++)
                 {
-                    float nx = (x - cx) / r;
-                    mask[x, topDownY] = PointInPolygon(new Vector2(nx, ny), bolt);
+                    Color pixel = tex.GetPixel(x, y);
+                    if (pixel.a <= 0f)
+                        continue;
+                    tex.SetPixel(x, y, new Color(pixel.r * rowLuminance, pixel.g * rowLuminance, pixel.b * rowLuminance, pixel.a));
                 }
             }
 
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            var pixels = new Color[size * size];
-            for (int topDownY = 0; topDownY < size; topDownY++)
-            {
-                int unityRow = size - 1 - topDownY; // top-down -> bottom-up flip (see doc comment)
-                for (int x = 0; x < size; x++)
-                {
-                    Color c;
-                    if (!mask[x, topDownY])
-                    {
-                        c = new Color(0f, 0f, 0f, 0f);
-                    }
-                    else
-                    {
-                        bool edge = HasOutsideNeighbor(mask, size, x, topDownY);
-                        float value = edge ? 0.55f : 0.95f;
-                        c = new Color(value, value, value, 1f);
-                    }
-                    pixels[(unityRow * size) + x] = c;
-                }
-            }
-            tex.SetPixels(pixels);
+            // Bright highlight streak down the bolt's spine, drawn last so the gradient pass above
+            // doesn't dim it back down.
+            IconRasterizer.StrokeLine(tex, 0, 0, size, 0.1f, 0.85f, -0.12f, -0.75f, 0.07f, new Color32(255, 255, 255, 170), outline: false);
+
             tex.Apply();
 
             EnsureFolder(PickupArtDir);
@@ -297,43 +287,6 @@ namespace CapySwarm.Editor.Build
             File.WriteAllBytes(Path.GetFullPath(GlowPath), tex.EncodeToPNG());
             UnityEngine.Object.DestroyImmediate(tex);
             AssetDatabase.ImportAsset(GlowPath, ImportAssetOptions.ForceUpdate);
-        }
-
-        // Pickup icon geometry helpers (point-in-polygon via ray casting; mask-edge detection).
-        private static bool PointInPolygon(Vector2 point, Vector2[] polygon)
-        {
-            bool inside = false;
-            int count = polygon.Length;
-            for (int i = 0, j = count - 1; i < count; j = i++)
-            {
-                Vector2 pi = polygon[i];
-                Vector2 pj = polygon[j];
-
-                bool intersect = ((pi.y > point.y) != (pj.y > point.y))
-                                  && (point.x < (((pj.x - pi.x) * (point.y - pi.y)) / ((pj.y - pi.y) + 1e-6f)) + pi.x);
-                if (intersect)
-                    inside = !inside;
-            }
-            return inside;
-        }
-
-        private static bool HasOutsideNeighbor(bool[,] mask, int size, int x, int y)
-        {
-            for (int oy = -1; oy <= 1; oy++)
-            {
-                for (int ox = -1; ox <= 1; ox++)
-                {
-                    if (ox == 0 && oy == 0) continue;
-
-                    int nx = x + ox;
-                    int ny = y + oy;
-                    if (nx < 0 || ny < 0 || nx >= size || ny >= size)
-                        return true;
-                    if (!mask[nx, ny])
-                        return true;
-                }
-            }
-            return false;
         }
 
         // ======================================================================================
