@@ -7,13 +7,19 @@ using UnityEngine.UI;
 
 namespace CapySwarm.Editor.Build
 {
+    /// <summary>
+    /// Builds the shop's fixed-size Skin Card prefab. Its inset content keeps a fixed,
+    /// aspect-preserving character preview beside the plain skin name and state-owned action chip.
+    /// </summary>
     public static class SkinCardPrefabBuilder
     {
         public const string PrefabPath = "Assets/CapySwarm/Content/Prefabs/UI/SkinCard.prefab";
 
-        private const float CardWidth = 480f;
-        private const float CardHeight = 220f;
-        private const float ActionButtonHeight = 64f;
+        private const float NameRowHeight = 68f;
+        private const float PreviewSize = 144f;
+        private const float PreviewInset = 8f;
+        private const int HorizontalPadding = 16;
+        private const int VerticalPadding = 14;
 
         [MenuItem("CapySwarm/Rebuild Skin Card Prefab")]
         public static void BuildAllMenu()
@@ -27,49 +33,49 @@ namespace CapySwarm.Editor.Build
             EnsureFolder("Assets/Prefabs");
             EnsureFolder("Assets/CapySwarm/Content/Prefabs/UI");
 
-            var palette = ThemePalette.Load();
+            ThemePalette palette = ThemePalette.Load();
             if (palette == null)
                 throw new FileNotFoundException("SkinCardPrefabBuilder: ThemePalette.Load() returned null — run ThemePaletteGenerator.GenerateFoundationAssets first.");
-            TMP_FontAsset font = palette.KenneyFuture;
-            if (font == null)
-                throw new FileNotFoundException("SkinCardPrefabBuilder: ThemePalette.KenneyFuture is unset.");
+            if (palette.KenneyFuture == null || palette.NunitoBold == null || palette.EmojiSpriteAsset == null)
+                throw new FileNotFoundException("SkinCardPrefabBuilder: KenneyFuture, NunitoBold, and EmojiSpriteAsset must all be assigned.");
 
-            var root = new GameObject("SkinCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel));
+            var root = new GameObject(
+                "SkinCard",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(GlowPanel));
             try
             {
-                // No LayoutElement here — the shop's SkinsGrid parent is a GridLayoutGroup, which
-                // controls every child's size uniformly via its own cellSize and ignores
-                // LayoutElement/RectTransform.sizeDelta entirely. This sizeDelta only matters for a
-                // standalone instantiation with no such parent (e.g. an EditMode test).
-                var rootRt = (RectTransform)root.transform;
-                rootRt.sizeDelta = new Vector2(CardWidth, CardHeight);
+                RectTransform rootRect = (RectTransform)root.transform;
+                rootRect.sizeDelta = new Vector2(
+                    MenuSurfaceLayout.SkinCardWidth,
+                    MenuSurfaceLayout.SkinCardHeight);
 
-                var framePanel = root.GetComponent<GlowPanel>();
-                framePanel.ApplyStyle(StyleFactory.SkinStyle(StyleFactory.SkinVisualState.Locked)); // initial default — SkinCard.SetData restyles per state at runtime.
+                GlowPanel framePanel = root.GetComponent<GlowPanel>();
+                framePanel.ApplyStyle(StyleFactory.SkinStyle(StyleFactory.SkinVisualState.Locked));
 
                 RectTransform content = framePanel.ContentRect;
-                var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
-                layout.padding = new RectOffset(16, 16, 14, 14);
-                layout.spacing = 12f;
-                layout.childAlignment = TextAnchor.UpperCenter;
-                layout.childControlWidth = true;
-                layout.childControlHeight = true;
-                layout.childForceExpandWidth = true;
-                layout.childForceExpandHeight = false;
-
-                TextMeshProUGUI nameText = CreateRowText(content, "NameText", "SKIN NAME", 48f, palette.SizeScale.SM, font, FontStyles.Bold);
-
+                ConfigureContentLayout(content);
+                (Image previewBacking, Image previewImage, TextMeshProUGUI previewFallbackText) =
+                    BuildPreviewRegion(content, palette);
+                Transform rightColumn = BuildRightColumn(content);
+                TextMeshProUGUI nameText = BuildNameText(rightColumn, palette);
                 (Button actionButton, GlowPanel actionButtonPanel, TextMeshProUGUI actionButtonText) =
-                    BuildActionButton(content, font, palette);
+                    BuildActionButton(rightColumn, palette);
+                AddFocusTarget(actionButton, palette.NeonCyan);
 
                 var skinCard = root.AddComponent<SkinCard>();
-                var so = new SerializedObject(skinCard);
-                so.FindProperty("_framePanel").objectReferenceValue = framePanel;
-                so.FindProperty("_nameText").objectReferenceValue = nameText;
-                so.FindProperty("_actionButtonPanel").objectReferenceValue = actionButtonPanel;
-                so.FindProperty("_actionButton").objectReferenceValue = actionButton;
-                so.FindProperty("_actionButtonText").objectReferenceValue = actionButtonText;
-                so.ApplyModifiedPropertiesWithoutUndo();
+                var serialized = new SerializedObject(skinCard);
+                serialized.FindProperty("_framePanel").objectReferenceValue = framePanel;
+                serialized.FindProperty("_previewBacking").objectReferenceValue = previewBacking;
+                serialized.FindProperty("_previewImage").objectReferenceValue = previewImage;
+                serialized.FindProperty("_previewFallbackText").objectReferenceValue = previewFallbackText;
+                serialized.FindProperty("_nameText").objectReferenceValue = nameText;
+                serialized.FindProperty("_actionButtonPanel").objectReferenceValue = actionButtonPanel;
+                serialized.FindProperty("_actionButton").objectReferenceValue = actionButton;
+                serialized.FindProperty("_actionButtonText").objectReferenceValue = actionButtonText;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(skinCard);
 
                 GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
@@ -87,89 +93,260 @@ namespace CapySwarm.Editor.Build
             }
         }
 
-        // ==================== action button ====================
+        private static void ConfigureContentLayout(RectTransform content)
+        {
+            var layout = content.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(
+                HorizontalPadding,
+                HorizontalPadding,
+                VerticalPadding,
+                VerticalPadding);
+            layout.spacing = MenuSurfaceLayout.SmallGap;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+        }
+
+        private static (Image backing, Image preview, TextMeshProUGUI fallback) BuildPreviewRegion(
+            Transform parent,
+            ThemePalette palette)
+        {
+            var regionObject = new GameObject(
+                "PreviewRegion",
+                typeof(RectTransform),
+                typeof(LayoutElement));
+            regionObject.transform.SetParent(parent, false);
+            LayoutElement regionElement = regionObject.GetComponent<LayoutElement>();
+            regionElement.minWidth = PreviewSize;
+            regionElement.preferredWidth = PreviewSize;
+            regionElement.minHeight = PreviewSize;
+            regionElement.preferredHeight = PreviewSize;
+            regionElement.flexibleWidth = 0f;
+            regionElement.flexibleHeight = 0f;
+
+            var backingObject = new GameObject(
+                "PreviewBacking",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image));
+            backingObject.transform.SetParent(regionObject.transform, false);
+            StretchFull((RectTransform)backingObject.transform);
+            Image backing = backingObject.GetComponent<Image>();
+            backing.color = palette.NeonCyanMuted;
+            backing.raycastTarget = false;
+
+            var previewObject = new GameObject(
+                "PreviewImage",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image));
+            previewObject.transform.SetParent(regionObject.transform, false);
+            RectTransform previewRect = (RectTransform)previewObject.transform;
+            StretchFull(previewRect);
+            previewRect.offsetMin = new Vector2(PreviewInset, PreviewInset);
+            previewRect.offsetMax = new Vector2(-PreviewInset, -PreviewInset);
+            Image preview = previewObject.GetComponent<Image>();
+            preview.color = Color.white;
+            preview.preserveAspect = true;
+            preview.raycastTarget = false;
+            preview.enabled = false;
+
+            TextMeshProUGUI fallback = CreateText(
+                regionObject.transform,
+                "PreviewFallbackText",
+                "?",
+                palette.SizeScale.XL,
+                palette.NunitoBold,
+                TextAlignmentOptions.Center);
+            StretchFull(fallback.rectTransform);
+            fallback.color = Color.white;
+
+            return (backing, preview, fallback);
+        }
+
+        private static Transform BuildRightColumn(Transform parent)
+        {
+            var columnObject = new GameObject(
+                "RightColumn",
+                typeof(RectTransform),
+                typeof(LayoutElement),
+                typeof(VerticalLayoutGroup));
+            columnObject.transform.SetParent(parent, false);
+
+            LayoutElement element = columnObject.GetComponent<LayoutElement>();
+            element.minHeight = PreviewSize;
+            element.preferredHeight = PreviewSize;
+            element.flexibleWidth = 1f;
+
+            VerticalLayoutGroup layout = columnObject.GetComponent<VerticalLayoutGroup>();
+            layout.spacing = MenuSurfaceLayout.SmallGap;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            return columnObject.transform;
+        }
+
+        private static TextMeshProUGUI BuildNameText(Transform parent, ThemePalette palette)
+        {
+            TextMeshProUGUI nameText = CreateRowText(
+                parent,
+                "NameText",
+                "SKIN NAME",
+                palette.SizeScale.MD,
+                palette.NunitoBold,
+                TextAlignmentOptions.MidlineLeft);
+            LayoutElement element = nameText.GetComponent<LayoutElement>();
+            element.minHeight = NameRowHeight;
+            element.preferredHeight = NameRowHeight;
+            element.flexibleWidth = 1f;
+            return nameText;
+        }
 
         private static (Button button, GlowPanel panel, TextMeshProUGUI label) BuildActionButton(
-            Transform parent, TMP_FontAsset font, ThemePalette palette)
+            Transform parent,
+            ThemePalette palette)
         {
-            var go = new GameObject("ActionButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button), typeof(LayoutElement), typeof(AnimatedButton));
-            go.transform.SetParent(parent, false);
+            var gameObject = new GameObject(
+                "ActionButton",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(GlowPanel),
+                typeof(Button),
+                typeof(LayoutElement),
+                typeof(AnimatedButton));
+            gameObject.transform.SetParent(parent, false);
 
-            var layoutElement = go.GetComponent<LayoutElement>();
-            layoutElement.minHeight = ActionButtonHeight;
-            layoutElement.preferredHeight = ActionButtonHeight;
+            LayoutElement layoutElement = gameObject.GetComponent<LayoutElement>();
+            layoutElement.minHeight = MenuSurfaceLayout.ControlHeight;
+            layoutElement.preferredHeight = MenuSurfaceLayout.ControlHeight;
 
-            var panel = go.GetComponent<GlowPanel>();
-            panel.ApplyStyle(StyleFactory.BtnNormal()); // initial default — SkinCard.SetData restyles per state at runtime.
-
-            var image = go.GetComponent<Image>();
-            var button = go.GetComponent<Button>();
+            GlowPanel panel = gameObject.GetComponent<GlowPanel>();
+            panel.ApplyStyle(StyleFactory.BtnNormal());
+            Image image = gameObject.GetComponent<Image>();
+            Button button = gameObject.GetComponent<Button>();
             button.targetGraphic = image;
-            button.transition = Selectable.Transition.None; // GlowPanel owns the visual, matching every other button in this codebase.
+            button.transition = Selectable.Transition.None;
+            Navigation navigation = button.navigation;
+            navigation.mode = Navigation.Mode.Explicit;
+            navigation.selectOnUp = null;
+            navigation.selectOnDown = null;
+            navigation.selectOnLeft = null;
+            navigation.selectOnRight = null;
+            button.navigation = navigation;
 
-            // ownerStyled: true — SkinCard.SetData rewrites this exact panel's style per skin state
-            // (locked/owned/equipped), so AnimatedButton must never fight it with its own hover/press style.
-            var animatedButton = go.GetComponent<AnimatedButton>();
-            var animatedSo = new SerializedObject(animatedButton);
-            animatedSo.FindProperty("_glowPanel").objectReferenceValue = panel;
-            animatedSo.FindProperty("_ownerStyled").boolValue = true;
-            animatedSo.ApplyModifiedPropertiesWithoutUndo();
+            AnimatedButton animatedButton = gameObject.GetComponent<AnimatedButton>();
+            var serialized = new SerializedObject(animatedButton);
+            serialized.FindProperty("_glowPanel").objectReferenceValue = panel;
+            serialized.FindProperty("_ownerStyled").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(animatedButton);
 
-            var text = CreateText(panel.ContentRect, "Label", "EQUIP", 0f, 0f, palette.SizeScale.SM, font, TextAlignmentOptions.Center);
+            TextMeshProUGUI text = CreateText(
+                panel.ContentRect,
+                "Label",
+                "EQUIP",
+                palette.SizeScale.SM,
+                palette.KenneyFuture,
+                TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);
-            text.fontStyle = FontStyles.Bold;
-
             return (button, panel, text);
         }
 
-        // ==================== small uGUI/TMP helpers (mirrors SettingsModalPrefabBuilder's own) ====================
-
-        private static TextMeshProUGUI CreateRowText(Transform parent, string name, string text, float height,
-            float fontSize, TMP_FontAsset font, FontStyles fontStyle)
+        private static TextMeshProUGUI CreateRowText(
+            Transform parent,
+            string name,
+            string text,
+            float fontSize,
+            TMP_FontAsset font,
+            TextAlignmentOptions alignment)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(LayoutElement));
-            go.transform.SetParent(parent, false);
-
-            var layoutElement = go.GetComponent<LayoutElement>();
-            layoutElement.minHeight = height;
-            layoutElement.preferredHeight = height;
-
-            var tmp = go.AddComponent<TextMeshProUGUI>();
-            tmp.font = font;
-            tmp.fontSize = fontSize;
-            tmp.text = text;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.color = Color.white;
-            tmp.fontStyle = fontStyle;
-            tmp.raycastTarget = false;
-            return tmp;
+            var gameObject = new GameObject(name, typeof(RectTransform), typeof(LayoutElement));
+            gameObject.transform.SetParent(parent, false);
+            TextMeshProUGUI label = gameObject.AddComponent<TextMeshProUGUI>();
+            label.font = font;
+            label.fontSize = fontSize;
+            label.text = text;
+            label.alignment = alignment;
+            label.color = Color.white;
+            label.raycastTarget = false;
+            return label;
         }
 
-        private static void StretchFull(RectTransform rt)
+        private static void AddFocusTarget(Selectable selectable, Color color)
         {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
+            GameObject indicator = BuildFocusIndicator(selectable.transform, color);
+            ScrollFocusTarget focusTarget = selectable.gameObject.AddComponent<ScrollFocusTarget>();
+            var serialized = new SerializedObject(focusTarget);
+            serialized.FindProperty("_focusIndicator").objectReferenceValue = indicator;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(focusTarget);
         }
 
-        private static TextMeshProUGUI CreateText(Transform parent, string name, string text, float width, float height,
-            float fontSize, TMP_FontAsset font, TextAlignmentOptions alignment)
+        private static GameObject BuildFocusIndicator(Transform parent, Color color)
         {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var rt = (RectTransform)go.transform;
-            rt.sizeDelta = new Vector2(width, height);
+            var indicator = new GameObject("FocusIndicator", typeof(RectTransform));
+            indicator.transform.SetParent(parent, false);
+            StretchFull((RectTransform)indicator.transform);
+            BuildFocusEdge(indicator.transform, "Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(-2f, 2f), new Vector2(2f, 5f), color);
+            BuildFocusEdge(indicator.transform, "Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(-2f, -5f), new Vector2(2f, -2f), color);
+            BuildFocusEdge(indicator.transform, "Left", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(-5f, -2f), new Vector2(-2f, 2f), color);
+            BuildFocusEdge(indicator.transform, "Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(2f, -2f), new Vector2(5f, 2f), color);
+            indicator.SetActive(false);
+            return indicator;
+        }
 
-            var tmp = go.AddComponent<TextMeshProUGUI>();
-            tmp.font = font;
-            tmp.fontSize = fontSize;
-            tmp.text = text;
-            tmp.alignment = alignment;
-            tmp.color = Color.white;
-            tmp.raycastTarget = false;
-            return tmp;
+        private static void BuildFocusEdge(
+            Transform parent,
+            string name,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax,
+            Color color)
+        {
+            var edge = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            edge.transform.SetParent(parent, false);
+            RectTransform rectTransform = (RectTransform)edge.transform;
+            rectTransform.anchorMin = anchorMin;
+            rectTransform.anchorMax = anchorMax;
+            rectTransform.offsetMin = offsetMin;
+            rectTransform.offsetMax = offsetMax;
+            Image image = edge.GetComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+        }
+
+        private static TextMeshProUGUI CreateText(
+            Transform parent,
+            string name,
+            string text,
+            float fontSize,
+            TMP_FontAsset font,
+            TextAlignmentOptions alignment)
+        {
+            var gameObject = new GameObject(name, typeof(RectTransform));
+            gameObject.transform.SetParent(parent, false);
+            TextMeshProUGUI label = gameObject.AddComponent<TextMeshProUGUI>();
+            label.font = font;
+            label.fontSize = fontSize;
+            label.text = text;
+            label.alignment = alignment;
+            label.color = Color.white;
+            label.raycastTarget = false;
+            return label;
+        }
+
+        private static void StretchFull(RectTransform rectTransform)
+        {
+            rectTransform.anchorMin = Vector2.zero;
+            rectTransform.anchorMax = Vector2.one;
+            rectTransform.offsetMin = Vector2.zero;
+            rectTransform.offsetMax = Vector2.zero;
         }
 
         private static void EnsureFolder(string folder)

@@ -145,7 +145,7 @@ namespace CapySwarm.Validation
                 }
             }
 
-            // (3) ArtCatalog key resolution.
+            // (3) ArtCatalog key and required idle-preview resolution.
             var catalogGaps = AuditArtCatalog();
 
             // (4) Registry completeness: every base arena has a prefab, every enemy species has an
@@ -265,10 +265,9 @@ namespace CapySwarm.Validation
             return match.Success && match.Index == index;
         }
 
-        /// <summary>Flags any ArtCatalog entry with a Key but no AnimationSet (dangling — resolves
-        /// to null for every caller, silently) or an AnimationSet but no Key (orphaned — unreachable
-        /// through GetCharacterAnimationSet). ArtCatalog.EnsureLookup() skips both kinds silently at
-        /// runtime; this audit is the only thing that ever catches them.</summary>
+        /// <summary>Flags unreachable/dangling ArtCatalog entries and registered animation sets that
+        /// cannot provide their required idle preview. Runtime lookup remains non-throwing; this
+        /// authoring audit is the strict boundary.</summary>
         private static List<string> AuditArtCatalog()
         {
             var gaps = new List<string>();
@@ -282,15 +281,28 @@ namespace CapySwarm.Validation
                 for (int i = 0; i < catalog.CharacterAnimationSets.Count; i++)
                 {
                     var entry = catalog.CharacterAnimationSets[i];
-                    if (string.IsNullOrEmpty(entry.Key) && entry.AnimationSet == null)
-                        gaps.Add($"{path}[{i}]: entry has neither a Key nor an AnimationSet");
-                    else if (string.IsNullOrEmpty(entry.Key))
-                        gaps.Add($"{path}[{i}]: entry has an AnimationSet but no Key (unreachable)");
-                    else if (entry.AnimationSet == null)
-                        gaps.Add($"{path}[{i}]: key '{entry.Key}' has no AnimationSet (resolves to null)");
+                    string gap = GetArtCatalogEntryGap(path, i, entry);
+                    if (gap != null)
+                        gaps.Add(gap);
                 }
             }
             return gaps;
+        }
+
+        internal static string GetArtCatalogEntryGap(
+            string catalogPath,
+            int entryIndex,
+            ArtCatalog.CharacterEntry entry)
+        {
+            if (string.IsNullOrEmpty(entry.Key) && entry.AnimationSet == null)
+                return $"{catalogPath}[{entryIndex}]: entry has neither a Key nor an AnimationSet";
+            if (string.IsNullOrEmpty(entry.Key))
+                return $"{catalogPath}[{entryIndex}]: entry has an AnimationSet but no Key (unreachable)";
+            if (entry.AnimationSet == null)
+                return $"{catalogPath}[{entryIndex}]: key '{entry.Key}' has no AnimationSet (resolves to null)";
+            if (entry.AnimationSet.IdleFrame == null)
+                return $"{catalogPath}[{entryIndex}]: key '{entry.Key}' AnimationSet '{entry.AnimationSet.name}' has no IdleFrame";
+            return null;
         }
 
         /// <summary>Every ArenaId in Arenas.BaseArenas must resolve through ArenaRegistry; every
@@ -343,8 +355,9 @@ namespace CapySwarm.Validation
 
         /// <summary>Walks every scene under Assets/CapySwarm/Content/Scenes/ and every prefab under Assets/ via
         /// SerializedObject, flagging a property only when it was assigned and the target has since
-        /// been deleted/moved (objectReferenceEntityIdValue != 0 but objectReferenceValue == null)
-        /// — an always-empty optional field (entity id 0) is not a violation.</summary>
+        /// been deleted/moved (objectReferenceEntityIdValue != 0 but objectReferenceValue == null).
+        /// Unity 6 can also give never-assigned references a nonzero entity id, so deliberately empty
+        /// fields require the instance-scoped rules in <see cref="IsKnownOptionalReference"/>.</summary>
         private static List<string> AuditMissingReferences()
         {
             var violations = new List<string>();
@@ -406,15 +419,25 @@ namespace CapySwarm.Validation
             "Assets/CapySwarm/Content/Scenes/Game.unity::Camera::FollowCamera._target",
         };
 
-        // AnimatedButton's scale/haptics-only mode deliberately has no GlowPanel, so its serialized
-        // _glowPanel may remain null. The exception must be checked per instance: applying it to the
-        // component+field pair globally would also hide a broken reference on a styled button that
-        // still has a GlowPanel component and therefore requires explicit authored wiring.
+        // These modes deliberately leave _glowPanel null. Exceptions must be checked per instance:
+        // applying either component+field pair globally would hide broken references on controls
+        // whose enabled styling mode requires explicit authored wiring.
         private static bool IsKnownOptionalReference(Component component, string propertyName)
         {
-            return component is AnimatedButton
-                && propertyName == "_glowPanel"
-                && component.GetComponent<GlowPanel>() == null;
+            if (component is AnimatedButton && propertyName == "_glowPanel")
+                return component.GetComponent<GlowPanel>() == null;
+
+            if (component is ScrollFocusTarget && propertyName == "_glowPanel")
+            {
+                var serialized = new SerializedObject(component);
+                SerializedProperty applyGlowStyles = serialized.FindProperty("_applyGlowStyles");
+                return applyGlowStyles != null && !applyGlowStyles.boolValue;
+            }
+
+            if (component is ScrollFocusTarget && propertyName == "_owner")
+                return component.GetComponentInParent<CappedScrollPanel>(includeInactive: true) == null;
+
+            return false;
         }
 
         private static void WalkForMissingReferences(GameObject root, string assetPath, List<string> violations)

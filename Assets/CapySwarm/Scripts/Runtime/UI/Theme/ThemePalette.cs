@@ -317,6 +317,17 @@ namespace CapySwarm.UI
 
         public GlowStyle Modal = new GlowStyle
         {
+            Fill = new Color(0.06f, 0.08f, 0.09f, 1f),
+            BorderColor = new Color(0f, 0.83f, 0.83f, 0.35f),
+            BorderWidth = 2f,
+            CornerRadius = 12f,
+            GlowColor = new Color(0f, 0.83f, 0.83f, 0.55f),
+            GlowSize = 10f,
+            GlowOffset = Vector2.zero,
+        };
+
+        public GlowStyle SettingsToggleOn = new GlowStyle
+        {
             Fill = new Color(0.06f, 0.08f, 0.09f, 0.92f),
             BorderColor = new Color(0f, 0.83f, 0.83f, 0.35f),
             BorderWidth = 2f,
@@ -380,10 +391,9 @@ namespace CapySwarm.UI
         };
 
         // Live source: SettingsController.cs CreateToggleStyleBox(enabled: false) — the settings
-        // (glowStrength: 1.0f) is BYTE-IDENTICAL to <see cref="Modal"/> above (see that field's own
-        // doc — Modal's live source IS this same method's `enabled: true` branch), so there is no
-        // separate "SettingsToggleOn" field here; StyleFactory.SettingsToggleOn() aliases Modal
-        // directly instead of duplicating these exact values a second time.
+        // toggle chip's "off" look. The `enabled` branch of that same method is the chip's "on" look,
+        // now its own field <see cref="SettingsToggleOn"/> (it used to alias <see cref="Modal"/>
+        // directly; decoupled when Modal became opaque — see SettingsToggleOn's doc).
         public GlowStyle SettingsToggleOff = new GlowStyle
         {
             Fill = new Color(0.05f, 0.05f, 0.06f, 0.9f),
@@ -419,7 +429,7 @@ namespace CapySwarm.UI
             GlowOffset = Vector2.zero,
         };
 
-        /// <summary>All 20 named glow presets keyed by their stable style name — used
+        /// <summary>All 21 named glow presets keyed by their stable style name — used
         /// by StyleFactory's string-keyed lookup and by the sign-off capture tool.</summary>
         public IReadOnlyDictionary<string, GlowStyle> AllGlowStyles()
         {
@@ -438,6 +448,7 @@ namespace CapySwarm.UI
                 ["btn_disabled"] = BtnDisabled,
                 ["btn_secondary"] = BtnSecondary,
                 ["modal"] = Modal,
+                ["settings_toggle_on"] = SettingsToggleOn,
                 ["skin_equipped"] = SkinEquipped,
                 ["skin_unlocked"] = SkinUnlocked,
                 ["skin_purchasable"] = SkinPurchasable,

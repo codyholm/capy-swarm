@@ -6,6 +6,7 @@ namespace CapySwarm.Tests
     using CapySwarm.Testing;
     using CapySwarm.Game;
     using CapySwarm.Services;
+    using CapySwarm.Types;
     using CapySwarm.UI;
     using TMPro;
     using UnityEditor;
@@ -42,6 +43,8 @@ namespace CapySwarm.Tests
     [TestSuite]
     public class SkinsShopControllerTests
     {
+        private const string ArtCatalogPath = "Assets/CapySwarm/Content/Prefabs/ArtCatalog.asset";
+
         private string _tempDir;
         private GameObject _globalStateGo;
         private GameObject _controllerGo;
@@ -49,6 +52,8 @@ namespace CapySwarm.Tests
         private GameObject _confirmModalTemplateGo;
         private GameObject _settingsModalTemplateGo;
         private GameObject _navGo;
+        private ArtCatalog _testArtCatalog;
+        private CharacterAnimationSet _testAnimationSet;
 
         [SetUp]
         public void SetUp()
@@ -74,6 +79,8 @@ namespace CapySwarm.Tests
             if (_confirmModalTemplateGo != null) UnityEngine.Object.DestroyImmediate(_confirmModalTemplateGo);
             if (_settingsModalTemplateGo != null) UnityEngine.Object.DestroyImmediate(_settingsModalTemplateGo);
             if (_navGo != null) UnityEngine.Object.DestroyImmediate(_navGo);
+            if (_testArtCatalog != null) UnityEngine.Object.DestroyImmediate(_testArtCatalog);
+            if (_testAnimationSet != null) UnityEngine.Object.DestroyImmediate(_testAnimationSet);
             if (_globalStateGo != null) UnityEngine.Object.DestroyImmediate(_globalStateGo);
             if (GlobalState.Instance != null)
                 UnityEngine.Object.DestroyImmediate(GlobalState.Instance.gameObject);
@@ -83,7 +90,9 @@ namespace CapySwarm.Tests
         }
 
         private (SkinsShopController controller, TextMeshProUGUI coinsLabel, RectTransform skinsGrid,
-            Button backButton, BottomNavBar navBar, Button skinsButton, Button settingsButton, RectTransform modalRoot) Build()
+            Button backButton, BottomNavBar navBar, Button skinsButton, Button settingsButton, RectTransform modalRoot) Build(
+                bool wireArtCatalog = true,
+                ArtCatalog artCatalogOverride = null)
         {
             var modalRootGo = new GameObject("ModalRoot", typeof(RectTransform));
             var modalRoot = (RectTransform)modalRootGo.transform;
@@ -130,8 +139,14 @@ namespace CapySwarm.Tests
             so.FindProperty("_coinsLabel").objectReferenceValue = coinsLabel;
             so.FindProperty("_skinsGrid").objectReferenceValue = skinsGrid;
             so.FindProperty("_skinCardPrefab").objectReferenceValue = _skinCardTemplateGo;
+            so.FindProperty("_artCatalog").objectReferenceValue = wireArtCatalog
+                ? artCatalogOverride ?? AssetDatabase.LoadAssetAtPath<ArtCatalog>(ArtCatalogPath)
+                : null;
             so.FindProperty("_backButton").objectReferenceValue = backButton;
             so.FindProperty("_bottomNav").objectReferenceValue = navBar;
+            so.FindProperty("_homeTabButton").objectReferenceValue = homeButton;
+            so.FindProperty("_skinsTabButton").objectReferenceValue = skinsButton;
+            so.FindProperty("_settingsTabButton").objectReferenceValue = settingsButton;
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = _settingsModalTemplateGo;
             so.FindProperty("_modalRoot").objectReferenceValue = modalRoot;
             so.FindProperty("_confirmModalPrefab").objectReferenceValue = _confirmModalTemplateGo;
@@ -153,6 +168,19 @@ namespace CapySwarm.Tests
             var framePanel = template.GetComponent<GlowPanel>();
             framePanel.ApplyStyle(GlowStyle.None);
 
+            var previewBackingGo = new GameObject("PreviewBacking", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            previewBackingGo.transform.SetParent(template.transform, false);
+            var previewBacking = previewBackingGo.GetComponent<Image>();
+
+            var previewImageGo = new GameObject("PreviewImage", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            previewImageGo.transform.SetParent(previewBackingGo.transform, false);
+            var previewImage = previewImageGo.GetComponent<Image>();
+
+            var fallbackGo = new GameObject("PreviewFallbackText", typeof(RectTransform));
+            fallbackGo.transform.SetParent(previewBackingGo.transform, false);
+            var previewFallbackText = fallbackGo.AddComponent<TextMeshProUGUI>();
+            previewFallbackText.text = "?";
+
             var nameGo = new GameObject("NameText", typeof(RectTransform));
             nameGo.transform.SetParent(template.transform, false);
             var nameText = nameGo.AddComponent<TextMeshProUGUI>();
@@ -171,6 +199,9 @@ namespace CapySwarm.Tests
             var card = template.AddComponent<SkinCard>();
             var so = new SerializedObject(card);
             so.FindProperty("_framePanel").objectReferenceValue = framePanel;
+            so.FindProperty("_previewBacking").objectReferenceValue = previewBacking;
+            so.FindProperty("_previewImage").objectReferenceValue = previewImage;
+            so.FindProperty("_previewFallbackText").objectReferenceValue = previewFallbackText;
             so.FindProperty("_nameText").objectReferenceValue = nameText;
             so.FindProperty("_actionButtonPanel").objectReferenceValue = actionButtonPanel;
             so.FindProperty("_actionButton").objectReferenceValue = actionButton;
@@ -250,6 +281,18 @@ namespace CapySwarm.Tests
 
         private static TextMeshProUGUI ActionText(SkinCard card) => card.GetComponentInChildren<Button>(true).GetComponentInChildren<TextMeshProUGUI>(true);
         private static Button ActionButton(SkinCard card) => card.GetComponentInChildren<Button>(true);
+        private static Image PreviewBacking(SkinCard card) => card.transform.Find("PreviewBacking").GetComponent<Image>();
+        private static Image PreviewImage(SkinCard card) => card.transform.Find("PreviewBacking/PreviewImage").GetComponent<Image>();
+        private static TextMeshProUGUI PreviewFallback(SkinCard card) =>
+            card.transform.Find("PreviewBacking/PreviewFallbackText").GetComponent<TextMeshProUGUI>();
+
+        private static Sprite ExpectedPreview(string skinId)
+        {
+            CapySkin skin = GlobalState.Instance.State.Skins.First(candidate => candidate.Id == skinId);
+            ArtCatalog catalog = AssetDatabase.LoadAssetAtPath<ArtCatalog>(ArtCatalogPath);
+            return catalog.GetCharacterAnimationSet(skin.SpriteFramesPath)
+                .GetWalkFrames(AnimDirection.Right)[0];
+        }
 
         /// <summary>Invokes <see cref="SkinCard"/>'s private click handler directly rather than
         /// <c>Button.onClick.Invoke()</c> — a cloned card's <c>Awake</c> (where
@@ -276,6 +319,22 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void OnEnable_EveryCardUsesTheFirstRightFacingSpriteForItsOwnCatalogKey()
+        {
+            var (_, _, skinsGrid, _, _, _, _, _) = Build();
+
+            foreach (SkinCard card in skinsGrid.GetComponentsInChildren<SkinCard>(true))
+            {
+                NUnit.Framework.Assert.AreSame(
+                    ExpectedPreview(card.CurrentSkinId),
+                    PreviewImage(card).sprite,
+                    $"Skin '{card.CurrentSkinId}' borrowed or omitted its first right-facing frame.");
+                NUnit.Framework.Assert.IsTrue(PreviewImage(card).enabled, card.CurrentSkinId);
+                NUnit.Framework.Assert.IsFalse(PreviewFallback(card).enabled, card.CurrentSkinId);
+            }
+        }
+
+        [TestCase]
         public void OnEnable_DefaultSkin_IsEquipped_ButtonDisabled_TextEquipped()
         {
             var (_, _, skinsGrid, _, _, _, _, _) = Build();
@@ -284,6 +343,10 @@ namespace CapySwarm.Tests
             AssertBool(card != null).IsTrue();
             AssertString(ActionText(card).text).IsEqual("EQUIPPED");
             AssertBool(ActionButton(card).interactable).IsFalse();
+            NUnit.Framework.Assert.AreSame(ExpectedPreview("default"), PreviewImage(card).sprite);
+            NUnit.Framework.Assert.AreEqual(Color.white, PreviewImage(card).color);
+            NUnit.Framework.Assert.AreEqual(Color.clear, PreviewBacking(card).color);
+            NUnit.Framework.Assert.IsFalse(PreviewFallback(card).enabled);
         }
 
         [TestCase]
@@ -295,6 +358,10 @@ namespace CapySwarm.Tests
             AssertBool(card != null).IsTrue();
             AssertString(ActionText(card).text).Contains("BUY 800");
             AssertBool(ActionButton(card).interactable).IsFalse();
+            NUnit.Framework.Assert.AreSame(ExpectedPreview("crown"), PreviewImage(card).sprite);
+            NUnit.Framework.Assert.AreEqual(Color.black, PreviewImage(card).color);
+            NUnit.Framework.Assert.AreEqual(ThemePalette.Load().NeonCyanMuted, PreviewBacking(card).color);
+            NUnit.Framework.Assert.IsFalse(PreviewFallback(card).enabled);
         }
 
         [TestCase]
@@ -310,6 +377,22 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
+        public void Navigation_DownFallsAcrossColumnsWhenSameColumnCellsAreDisabled()
+        {
+            GlobalState.Instance.AddCoins(300);
+            var (_, _, skinsGrid, _, _, _, _, _) = Build();
+            SkinCard banana = FindCard(skinsGrid, "banana");
+            SkinCard frog = FindCard(skinsGrid, "frog");
+
+            NUnit.Framework.Assert.IsTrue(ActionButton(banana).interactable);
+            NUnit.Framework.Assert.IsTrue(ActionButton(frog).interactable);
+            NUnit.Framework.Assert.AreSame(
+                ActionButton(frog),
+                ActionButton(banana).navigation.selectOnDown,
+                "Down from the right column must fall back to the available control in the next row.");
+        }
+
+        [TestCase]
         public void OnEnable_OwnedNotEquippedSkin_ButtonEnabled_TextEquip()
         {
             GlobalState.Instance.AddCoins(1000);
@@ -320,6 +403,108 @@ namespace CapySwarm.Tests
             AssertBool(card != null).IsTrue();
             AssertString(ActionText(card).text).IsEqual("EQUIP");
             AssertBool(ActionButton(card).interactable).IsTrue();
+            NUnit.Framework.Assert.AreSame(ExpectedPreview("banana"), PreviewImage(card).sprite);
+            NUnit.Framework.Assert.AreEqual(Color.white, PreviewImage(card).color);
+            NUnit.Framework.Assert.AreEqual(Color.clear, PreviewBacking(card).color);
+        }
+
+        [TestCase]
+        public void OnEnable_WithoutArtCatalog_ShowsFallbackForEveryCard()
+        {
+            var (_, _, skinsGrid, _, _, _, _, _) = Build(wireArtCatalog: false);
+
+            foreach (SkinCard card in skinsGrid.GetComponentsInChildren<SkinCard>(true))
+            {
+                NUnit.Framework.Assert.IsNull(PreviewImage(card).sprite, card.CurrentSkinId);
+                NUnit.Framework.Assert.IsFalse(PreviewImage(card).enabled, card.CurrentSkinId);
+                NUnit.Framework.Assert.IsTrue(PreviewFallback(card).enabled, card.CurrentSkinId);
+                NUnit.Framework.Assert.AreEqual("?", PreviewFallback(card).text, card.CurrentSkinId);
+                NUnit.Framework.Assert.AreEqual(ThemePalette.Load().NeonCyanMuted, PreviewBacking(card).color, card.CurrentSkinId);
+            }
+        }
+
+        [TestCase]
+        public void OnEnable_WithoutRightOrIdleFrame_ShowsFallbackWithoutThrowing()
+        {
+            _testAnimationSet = ScriptableObject.CreateInstance<CharacterAnimationSet>();
+            _testArtCatalog = ScriptableObject.CreateInstance<ArtCatalog>();
+            CapySkin defaultSkin = GlobalState.Instance.State.Skins.First(candidate => candidate.Id == "default");
+            var serializedCatalog = new SerializedObject(_testArtCatalog);
+            SerializedProperty entries = serializedCatalog.FindProperty("_characterAnimationSets");
+            entries.arraySize = 1;
+            entries.GetArrayElementAtIndex(0).FindPropertyRelative("Key").stringValue = defaultSkin.SpriteFramesPath;
+            entries.GetArrayElementAtIndex(0).FindPropertyRelative("AnimationSet").objectReferenceValue = _testAnimationSet;
+            serializedCatalog.ApplyModifiedPropertiesWithoutUndo();
+
+            var (_, _, skinsGrid, _, _, _, _, _) = Build(artCatalogOverride: _testArtCatalog);
+            SkinCard card = FindCard(skinsGrid, "default");
+
+            NUnit.Framework.Assert.IsNull(PreviewImage(card).sprite);
+            NUnit.Framework.Assert.IsFalse(PreviewImage(card).enabled);
+            NUnit.Framework.Assert.IsTrue(PreviewFallback(card).enabled);
+            NUnit.Framework.Assert.AreEqual(ThemePalette.Load().NeonCyanMuted, PreviewBacking(card).color);
+        }
+
+        [TestCase]
+        public void OnEnable_WithoutRightFrame_UsesIdleFrameFallback()
+        {
+            ArtCatalog productionCatalog = AssetDatabase.LoadAssetAtPath<ArtCatalog>(ArtCatalogPath);
+            CapySkin defaultSkin = GlobalState.Instance.State.Skins.First(candidate => candidate.Id == "default");
+            Sprite idleFrame = productionCatalog
+                .GetCharacterAnimationSet(defaultSkin.SpriteFramesPath)
+                .IdleFrame;
+
+            _testAnimationSet = ScriptableObject.CreateInstance<CharacterAnimationSet>();
+            _testAnimationSet.IdleFrame = idleFrame;
+            _testArtCatalog = ScriptableObject.CreateInstance<ArtCatalog>();
+            var serializedCatalog = new SerializedObject(_testArtCatalog);
+            SerializedProperty entries = serializedCatalog.FindProperty("_characterAnimationSets");
+            entries.arraySize = 1;
+            entries.GetArrayElementAtIndex(0).FindPropertyRelative("Key").stringValue = defaultSkin.SpriteFramesPath;
+            entries.GetArrayElementAtIndex(0).FindPropertyRelative("AnimationSet").objectReferenceValue = _testAnimationSet;
+            serializedCatalog.ApplyModifiedPropertiesWithoutUndo();
+
+            var (_, _, skinsGrid, _, _, _, _, _) = Build(artCatalogOverride: _testArtCatalog);
+            SkinCard card = FindCard(skinsGrid, "default");
+
+            NUnit.Framework.Assert.AreSame(idleFrame, PreviewImage(card).sprite);
+            NUnit.Framework.Assert.IsTrue(PreviewImage(card).enabled);
+            NUnit.Framework.Assert.IsFalse(PreviewFallback(card).enabled);
+        }
+
+        [TestCase]
+        public void OnEnable_WithNullFirstRightFrame_UsesIdleFrameFallback()
+        {
+            ArtCatalog productionCatalog = AssetDatabase.LoadAssetAtPath<ArtCatalog>(ArtCatalogPath);
+            CapySkin defaultSkin = GlobalState.Instance.State.Skins.First(candidate => candidate.Id == "default");
+            Sprite idleFrame = productionCatalog
+                .GetCharacterAnimationSet(defaultSkin.SpriteFramesPath)
+                .IdleFrame;
+
+            _testAnimationSet = ScriptableObject.CreateInstance<CharacterAnimationSet>();
+            _testAnimationSet.IdleFrame = idleFrame;
+            _testAnimationSet.WalkAnimations = new[]
+            {
+                new DirectionalWalk
+                {
+                    Direction = AnimDirection.Right,
+                    Frames = new Sprite[] { null },
+                },
+            };
+            _testArtCatalog = ScriptableObject.CreateInstance<ArtCatalog>();
+            var serializedCatalog = new SerializedObject(_testArtCatalog);
+            SerializedProperty entries = serializedCatalog.FindProperty("_characterAnimationSets");
+            entries.arraySize = 1;
+            entries.GetArrayElementAtIndex(0).FindPropertyRelative("Key").stringValue = defaultSkin.SpriteFramesPath;
+            entries.GetArrayElementAtIndex(0).FindPropertyRelative("AnimationSet").objectReferenceValue = _testAnimationSet;
+            serializedCatalog.ApplyModifiedPropertiesWithoutUndo();
+
+            var (_, _, skinsGrid, _, _, _, _, _) = Build(artCatalogOverride: _testArtCatalog);
+            SkinCard card = FindCard(skinsGrid, "default");
+
+            NUnit.Framework.Assert.AreSame(idleFrame, PreviewImage(card).sprite);
+            NUnit.Framework.Assert.IsTrue(PreviewImage(card).enabled);
+            NUnit.Framework.Assert.IsFalse(PreviewFallback(card).enabled);
         }
 
         // ==================== coins display ====================
@@ -345,6 +530,8 @@ namespace CapySwarm.Tests
             AssertString(coinsLabel.text).Contains("500");
             var refreshedCard = FindCard(skinsGrid, "banana");
             AssertBool(ActionButton(refreshedCard).interactable).IsTrue();
+            NUnit.Framework.Assert.AreEqual(Color.black, PreviewImage(refreshedCard).color);
+            NUnit.Framework.Assert.AreEqual(ThemePalette.Load().NeonCyanMuted, PreviewBacking(refreshedCard).color);
         }
 
         // ==================== equip flow ====================
@@ -362,6 +549,9 @@ namespace CapySwarm.Tests
             AssertString(GlobalState.Instance.State.SelectedSkinId).IsEqual("banana");
             var refreshedBanana = FindCard(skinsGrid, "banana");
             AssertString(ActionText(refreshedBanana).text).IsEqual("EQUIPPED");
+            NUnit.Framework.Assert.AreSame(ExpectedPreview("banana"), PreviewImage(refreshedBanana).sprite);
+            NUnit.Framework.Assert.AreEqual(Color.white, PreviewImage(refreshedBanana).color);
+            NUnit.Framework.Assert.AreEqual(Color.clear, PreviewBacking(refreshedBanana).color);
             var refreshedDefault = FindCard(skinsGrid, "default");
             AssertString(ActionText(refreshedDefault).text).IsEqual("EQUIP"); // no longer equipped.
         }
@@ -400,6 +590,9 @@ namespace CapySwarm.Tests
             AssertString(GlobalState.Instance.State.SelectedSkinId).IsEqual("banana"); // auto-equipped.
             var refreshedBanana = FindCard(skinsGrid, "banana");
             AssertString(ActionText(refreshedBanana).text).IsEqual("EQUIPPED");
+            NUnit.Framework.Assert.AreSame(ExpectedPreview("banana"), PreviewImage(refreshedBanana).sprite);
+            NUnit.Framework.Assert.AreEqual(Color.white, PreviewImage(refreshedBanana).color);
+            NUnit.Framework.Assert.AreEqual(Color.clear, PreviewBacking(refreshedBanana).color);
         }
 
         [TestCase]
@@ -416,6 +609,7 @@ namespace CapySwarm.Tests
 
             AssertInt(GlobalState.Instance.State.Coins).IsEqual(1000); // untouched.
             AssertString(GlobalState.Instance.State.SelectedSkinId).IsEqual("default"); // untouched.
+            NUnit.Framework.Assert.AreEqual(Color.black, PreviewImage(FindCard(skinsGrid, "banana")).color);
 
             // Guard must have cleared — pressing Buy again must open a fresh modal.
             var refreshedBanana = FindCard(skinsGrid, "banana");

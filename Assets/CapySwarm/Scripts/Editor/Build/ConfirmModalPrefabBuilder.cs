@@ -59,6 +59,9 @@ namespace CapySwarm.Editor.Build
 
                 (Button cancelButton, TextMeshProUGUI cancelLabel, Button confirmButton, TextMeshProUGUI confirmLabel) =
                     BuildButtonRow(content, font, palette);
+                WireButtonNavigation(cancelButton, confirmButton);
+                AddFocusTarget(cancelButton, palette.NeonCyan);
+                AddFocusTarget(confirmButton, palette.NeonCyan);
 
                 var confirmModal = root.AddComponent<ConfirmModal>();
                 var so = new SerializedObject(confirmModal);
@@ -196,6 +199,63 @@ namespace CapySwarm.Editor.Build
             text.fontStyle = FontStyles.Bold;
 
             return (button, text);
+        }
+
+        private static void WireButtonNavigation(Button cancelButton, Button confirmButton)
+        {
+            Navigation cancelNavigation = cancelButton.navigation;
+            cancelNavigation.mode = Navigation.Mode.Explicit;
+            cancelNavigation.selectOnRight = confirmButton;
+            cancelButton.navigation = cancelNavigation;
+
+            Navigation confirmNavigation = confirmButton.navigation;
+            confirmNavigation.mode = Navigation.Mode.Explicit;
+            confirmNavigation.selectOnLeft = cancelButton;
+            confirmButton.navigation = confirmNavigation;
+        }
+
+        private static void AddFocusTarget(Selectable selectable, Color color)
+        {
+            GameObject indicator = BuildFocusIndicator(selectable.transform, color);
+            ScrollFocusTarget focusTarget = selectable.gameObject.AddComponent<ScrollFocusTarget>();
+            var serialized = new SerializedObject(focusTarget);
+            serialized.FindProperty("_focusIndicator").objectReferenceValue = indicator;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(focusTarget);
+        }
+
+        private static GameObject BuildFocusIndicator(Transform parent, Color color)
+        {
+            var indicator = new GameObject("FocusIndicator", typeof(RectTransform));
+            indicator.transform.SetParent(parent, false);
+            StretchFull((RectTransform)indicator.transform);
+            BuildFocusEdge(indicator.transform, "Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(-2f, 2f), new Vector2(2f, 5f), color);
+            BuildFocusEdge(indicator.transform, "Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(-2f, -5f), new Vector2(2f, -2f), color);
+            BuildFocusEdge(indicator.transform, "Left", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(-5f, -2f), new Vector2(-2f, 2f), color);
+            BuildFocusEdge(indicator.transform, "Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(2f, -2f), new Vector2(5f, 2f), color);
+            indicator.SetActive(false);
+            return indicator;
+        }
+
+        private static void BuildFocusEdge(
+            Transform parent,
+            string name,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax,
+            Color color)
+        {
+            var edge = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            edge.transform.SetParent(parent, false);
+            RectTransform rectTransform = (RectTransform)edge.transform;
+            rectTransform.anchorMin = anchorMin;
+            rectTransform.anchorMax = anchorMax;
+            rectTransform.offsetMin = offsetMin;
+            rectTransform.offsetMax = offsetMax;
+            Image image = edge.GetComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
         }
 
         // ==================== small uGUI/TMP helpers (mirrors SettingsModalPrefabBuilder's own) ====================

@@ -211,15 +211,38 @@ namespace CapySwarm.UI
 
             if (lines == null) return;
 
+            Color rowFill = StyleFactory.Panel().Fill;
             foreach (var line in lines)
             {
-                var go = new GameObject("Line", typeof(RectTransform));
+                var go = new GameObject(
+                    "Line",
+                    typeof(RectTransform),
+                    typeof(CanvasRenderer),
+                    typeof(Image),
+                    typeof(LayoutElement));
                 go.transform.SetParent(container, false);
-                var label = go.AddComponent<TextMeshProUGUI>();
+                LayoutElement layoutElement = go.GetComponent<LayoutElement>();
+                layoutElement.minHeight = 48f;
+                layoutElement.preferredHeight = 48f;
+
+                Image background = go.GetComponent<Image>();
+                background.color = rowFill;
+                background.raycastTarget = false;
+
+                var labelObject = new GameObject("Label", typeof(RectTransform));
+                labelObject.transform.SetParent(go.transform, false);
+                RectTransform labelRect = (RectTransform)labelObject.transform;
+                labelRect.anchorMin = Vector2.zero;
+                labelRect.anchorMax = Vector2.one;
+                labelRect.offsetMin = new Vector2(12f, 6f);
+                labelRect.offsetMax = new Vector2(-12f, -6f);
+                var label = labelObject.AddComponent<TextMeshProUGUI>();
                 label.text = line;
                 label.fontSize = 20;
                 label.color = Color.white;
                 label.alignment = TextAlignmentOptions.Center;
+                label.enableWordWrapping = true;
+                label.raycastTarget = false;
                 if (font != null) label.font = font;
             }
         }

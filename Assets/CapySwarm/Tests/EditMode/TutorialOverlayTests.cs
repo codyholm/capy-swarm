@@ -4,6 +4,7 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
     using UnityEditor;
     using UnityEngine;
+    using UnityEngine.EventSystems;
     using UnityEngine.UI;
     using static CapySwarm.Testing.Assertions;
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
@@ -163,6 +164,100 @@ namespace CapySwarm.Tests
 
             AssertBool(prevButton.interactable).IsTrue();
             AssertBool(nextButton.interactable).IsFalse();
+        }
+
+        [TestCase]
+        public void PageChanges_RebuildExplicitNavigationAndMoveDisabledNextSelectionToClose()
+        {
+            var (overlay, _, _, prevButton, nextButton, closeButton) = Build();
+            var eventSystemGo = new GameObject("EventSystem");
+            eventSystemGo.SetActive(false);
+            EventSystem eventSystem = eventSystemGo.AddComponent<EventSystem>();
+            InvokePrivate(eventSystem, "OnEnable");
+            EventSystem.current = eventSystem;
+
+            try
+            {
+                AssertBool(nextButton.navigation.mode == Navigation.Mode.Explicit).IsTrue();
+                AssertBool(nextButton.navigation.selectOnDown == closeButton).IsTrue();
+
+                eventSystem.SetSelectedGameObject(nextButton.gameObject);
+                for (int i = 0; i < overlay.PageCount - 1; i++)
+                    nextButton.onClick.Invoke();
+
+                AssertBool(nextButton.interactable).IsFalse();
+                AssertBool(eventSystem.currentSelectedGameObject == closeButton.gameObject).IsTrue();
+                AssertBool(closeButton.navigation.selectOnUp == prevButton).IsTrue();
+                AssertBool(prevButton.navigation.selectOnDown == closeButton).IsTrue();
+            }
+            finally
+            {
+                InvokePrivate(eventSystem, "OnDisable");
+                Object.DestroyImmediate(eventSystemGo);
+            }
+        }
+
+        [TestCase]
+        public void Disable_WhenPriorSelectionWasDestroyed_ClearsOwnedTutorialSelection()
+        {
+            var (overlay, _, _, _, nextButton, _) = Build();
+            var eventSystemGo = new GameObject("EventSystem");
+            eventSystemGo.SetActive(false);
+            EventSystem eventSystem = eventSystemGo.AddComponent<EventSystem>();
+            InvokePrivate(eventSystem, "OnEnable");
+            EventSystem.current = eventSystem;
+            var prior = new GameObject("Prior", typeof(RectTransform), typeof(Button));
+
+            try
+            {
+                eventSystem.SetSelectedGameObject(prior);
+                InvokePrivate(overlay, "OnEnable");
+                AssertBool(eventSystem.currentSelectedGameObject == nextButton.gameObject).IsTrue();
+                Object.DestroyImmediate(prior);
+
+                InvokePrivate(overlay, "OnDisable");
+
+                AssertBool(eventSystem.currentSelectedGameObject == null).IsTrue();
+            }
+            finally
+            {
+                if (prior != null)
+                    Object.DestroyImmediate(prior);
+                InvokePrivate(eventSystem, "OnDisable");
+                Object.DestroyImmediate(eventSystemGo);
+            }
+        }
+
+        [TestCase]
+        public void Disable_WhenSelectionMovedOutsideTutorial_DoesNotOverwriteIt()
+        {
+            var (overlay, _, _, _, nextButton, _) = Build();
+            var eventSystemGo = new GameObject("EventSystem");
+            eventSystemGo.SetActive(false);
+            EventSystem eventSystem = eventSystemGo.AddComponent<EventSystem>();
+            InvokePrivate(eventSystem, "OnEnable");
+            EventSystem.current = eventSystem;
+            var prior = new GameObject("Prior", typeof(RectTransform), typeof(Button));
+            var external = new GameObject("External", typeof(RectTransform), typeof(Button));
+
+            try
+            {
+                eventSystem.SetSelectedGameObject(prior);
+                InvokePrivate(overlay, "OnEnable");
+                AssertBool(eventSystem.currentSelectedGameObject == nextButton.gameObject).IsTrue();
+                eventSystem.SetSelectedGameObject(external);
+
+                InvokePrivate(overlay, "OnDisable");
+
+                AssertBool(eventSystem.currentSelectedGameObject == external).IsTrue();
+            }
+            finally
+            {
+                Object.DestroyImmediate(prior);
+                Object.DestroyImmediate(external);
+                InvokePrivate(eventSystem, "OnDisable");
+                Object.DestroyImmediate(eventSystemGo);
+            }
         }
 
         [TestCase]

@@ -23,10 +23,14 @@ namespace CapySwarm.UI
         public static GlowStyle BtnSecondary() => Palette.BtnSecondary;
         public static GlowStyle Modal() => Palette.Modal;
 
-        /// <summary>Settings toggle chip, "on" state — aliases <see cref="Modal"/> directly rather
-        /// than a duplicate field: SettingsController.cs's own CreateToggleStyleBox(enabled: true) is
-        /// byte-identical to the Modal preset's live source (see ThemePalette.Modal's doc).</summary>
-        public static GlowStyle SettingsToggleOn() => Palette.Modal;
+        /// <summary>Settings toggle chip, "on" state — returns the dedicated
+        /// <see cref="ThemePalette.SettingsToggleOn"/> preset. This used to alias <see cref="Modal"/>
+        /// directly (one preset binding both the modal card and the toggle chip); it was decoupled
+        /// when Modal became opaque so the toggle chip could stay on its translucent 0.92 chip recipe
+        /// (8% transmission is invisible on a small chip over the now-opaque card). See
+        /// ThemePalette.SettingsToggleOn's and ThemePalette.Modal's docs for the bleed-through root
+        /// cause this decoupling fixed.</summary>
+        public static GlowStyle SettingsToggleOn() => Palette.SettingsToggleOn;
 
         /// <summary>Settings toggle chip, "off" state — SettingsController.cs
         /// CreateToggleStyleBox(enabled: false).</summary>

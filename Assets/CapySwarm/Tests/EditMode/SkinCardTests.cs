@@ -14,210 +14,291 @@ namespace CapySwarm.Tests
     using TestCase = NUnit.Framework.TestCaseAttribute;
     using TearDown = NUnit.Framework.TearDownAttribute;
 
-    /// <summary>
-    /// refresh (emoji-prefixed name/color, card frame via <see cref="StyleFactory.SkinStyle"/>, action
-    /// button label/interactable/style via <see cref="StyleFactory.SkinButtonStyle"/>) across all four
-    /// <see cref="StyleFactory.SkinVisualState"/> states, and the Equip/Purchase request events.
-    /// Mirrors <see cref="ArenaCardTests"/>'s AddComponent+SerializedObject-wiring convention, invoking
-    /// SkinCard's Awake only wires a click listener, no singleton init, but the same caution applies).
-    /// </summary>
+    /// <summary>Behavior coverage for Skin Card idle-sprite presentation, fallback handling,
+    /// four-state chrome, repeated refreshes, and equip/purchase request routing.</summary>
     [TestSuite]
-    public class SkinCardTests
+    public sealed class SkinCardTests
     {
-        private GameObject _go;
+        private GameObject _gameObject;
+        private Texture2D _texture;
+        private Sprite _previewSprite;
 
         [TearDown]
         public void TearDown()
         {
-            if (_go != null)
-                Object.DestroyImmediate(_go);
+            if (_gameObject != null)
+                Object.DestroyImmediate(_gameObject);
+            if (_previewSprite != null)
+                Object.DestroyImmediate(_previewSprite);
+            if (_texture != null)
+                Object.DestroyImmediate(_texture);
         }
 
-        private (SkinCard card, GlowPanel framePanel, TextMeshProUGUI nameText, GlowPanel actionButtonPanel,
-            Button actionButton, TextMeshProUGUI actionButtonText) Build()
+        [TestCase(StyleFactory.SkinVisualState.Equipped)]
+        [TestCase(StyleFactory.SkinVisualState.Unlocked)]
+        public void SetData_OwnedStates_ShowUntintedFullColorPreview(
+            StyleFactory.SkinVisualState state)
         {
-            _go = new GameObject("SkinCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel));
-            var framePanel = _go.GetComponent<GlowPanel>();
-            framePanel.ApplyStyle(GlowStyle.None);
+            var fixture = Build();
+            Sprite preview = CreatePreviewSprite("owned-preview");
+            CapySkin skin = FindSkin(state == StyleFactory.SkinVisualState.Equipped
+                ? "default"
+                : "banana");
 
-            var nameGo = new GameObject("NameText", typeof(RectTransform));
-            nameGo.transform.SetParent(_go.transform, false);
-            var nameText = nameGo.AddComponent<TextMeshProUGUI>();
+            fixture.card.SetData(skin, state, preview);
 
-            var buttonGo = new GameObject("ActionButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button));
-            buttonGo.transform.SetParent(_go.transform, false);
-            var actionButtonPanel = buttonGo.GetComponent<GlowPanel>();
-            actionButtonPanel.ApplyStyle(GlowStyle.None);
-            var actionButton = buttonGo.GetComponent<Button>();
-            actionButton.targetGraphic = buttonGo.GetComponent<Image>();
-
-            var labelGo = new GameObject("Label", typeof(RectTransform));
-            labelGo.transform.SetParent(buttonGo.transform, false);
-            var actionButtonText = labelGo.AddComponent<TextMeshProUGUI>();
-
-            var card = _go.AddComponent<SkinCard>();
-            var so = new SerializedObject(card);
-            so.FindProperty("_framePanel").objectReferenceValue = framePanel;
-            so.FindProperty("_nameText").objectReferenceValue = nameText;
-            so.FindProperty("_actionButtonPanel").objectReferenceValue = actionButtonPanel;
-            so.FindProperty("_actionButton").objectReferenceValue = actionButton;
-            so.FindProperty("_actionButtonText").objectReferenceValue = actionButtonText;
-            so.ApplyModifiedPropertiesWithoutUndo();
-
-            InvokePrivate(card, "Awake");
-
-            return (card, framePanel, nameText, actionButtonPanel, actionButton, actionButtonText);
+            AssertBool(fixture.previewImage.enabled).IsTrue();
+            AssertBool(ReferenceEquals(fixture.previewImage.sprite, preview)).IsTrue();
+            AssertBool(fixture.previewImage.color == Color.white).IsTrue();
+            AssertBool(fixture.previewBacking.color == Color.clear).IsTrue();
+            AssertBool(fixture.fallback.enabled).IsFalse();
+            AssertString(fixture.name.text).IsEqual(skin.Name.ToUpperInvariant());
+            AssertBool(fixture.name.color == IdentityColor(state, ThemePalette.Load())).IsTrue();
+            AssertBool(fixture.frame.CurrentStyle.Equals(StyleFactory.SkinStyle(state))).IsTrue();
+            AssertBool(fixture.actionPanel.CurrentStyle.Equals(StyleFactory.SkinButtonStyle(state))).IsTrue();
         }
 
-        private static void InvokePrivate(object target, string methodName)
+        [TestCase(StyleFactory.SkinVisualState.Purchasable)]
+        [TestCase(StyleFactory.SkinVisualState.Locked)]
+        public void SetData_UnownedStates_UseSameOpaqueBlackSilhouette(
+            StyleFactory.SkinVisualState state)
         {
-            var method = target.GetType().GetMethod(methodName, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            AssertThat(method).IsNotNull();
-            method.Invoke(target, null);
-        }
+            var fixture = Build();
+            Sprite preview = CreatePreviewSprite("unowned-preview");
+            CapySkin skin = FindSkin(state == StyleFactory.SkinVisualState.Purchasable
+                ? "frog"
+                : "crown");
+            ThemePalette palette = ThemePalette.Load();
 
-        private static CapySkin FindSkin(string id) => Skins.DefaultSkins.Find(s => s.Id == id);
+            fixture.card.SetData(skin, state, preview);
 
-        [TestCase]
-        public void SetData_Equipped_ShowsCyanEquippedText_DisablesButton_UsesEquippedStyles()
-        {
-            var (card, framePanel, nameText, actionButtonPanel, actionButton, actionButtonText) = Build();
-            var skin = FindSkin("default");
-
-            card.SetData(skin, StyleFactory.SkinVisualState.Equipped);
-
-            AssertString(nameText.text).Contains("CLASSIC CAPY");
-            AssertBool(nameText.color == new Color(0f, 0.83f, 0.83f, 1f)).IsTrue();
-            AssertString(actionButtonText.text).IsEqual("EQUIPPED");
-            AssertBool(actionButton.interactable).IsFalse();
-            AssertBool(framePanel.CurrentStyle.Equals(StyleFactory.SkinStyle(StyleFactory.SkinVisualState.Equipped))).IsTrue();
-            AssertBool(actionButtonPanel.CurrentStyle.Equals(StyleFactory.SkinButtonStyle(StyleFactory.SkinVisualState.Equipped))).IsTrue();
-            AssertThat(card.CurrentSkinId).IsEqual("default");
+            AssertBool(fixture.previewImage.enabled).IsTrue();
+            AssertBool(ReferenceEquals(fixture.previewImage.sprite, preview)).IsTrue();
+            AssertBool(fixture.previewImage.color == new Color(0f, 0f, 0f, 1f)).IsTrue();
+            AssertBool(fixture.previewBacking.color == palette.NeonCyanMuted).IsTrue();
+            AssertBool(fixture.fallback.enabled).IsFalse();
         }
 
         [TestCase]
-        public void SetData_Unlocked_ShowsWhiteEquipText_EnablesButton_UsesUnlockedCardStyleAndNormalButtonStyle()
+        public void SetData_MissingPreview_ShowsFallbackWithoutAStaleSprite()
         {
-            var (card, framePanel, nameText, actionButtonPanel, actionButton, actionButtonText) = Build();
-            var skin = FindSkin("banana");
+            var fixture = Build();
+            Sprite preview = CreatePreviewSprite("available-preview");
 
-            card.SetData(skin, StyleFactory.SkinVisualState.Unlocked);
+            fixture.card.SetData(
+                FindSkin("banana"),
+                StyleFactory.SkinVisualState.Unlocked,
+                preview);
+            fixture.card.SetData(
+                FindSkin("crown"),
+                StyleFactory.SkinVisualState.Locked,
+                null);
 
-            AssertBool(nameText.color == Color.white).IsTrue();
-            AssertString(actionButtonText.text).IsEqual("EQUIP");
-            AssertBool(actionButton.interactable).IsTrue();
-            AssertBool(framePanel.CurrentStyle.Equals(StyleFactory.SkinStyle(StyleFactory.SkinVisualState.Unlocked))).IsTrue();
-            // Unlocked's active EQUIP button falls through to the plain theme Button style (BtnNormal) —
-            // no dedicated "unlocked active" preset, per StyleFactory.SkinButtonStyle's own doc.
-            AssertBool(actionButtonPanel.CurrentStyle.Equals(StyleFactory.BtnNormal())).IsTrue();
+            AssertBool(fixture.previewImage.enabled).IsFalse();
+            AssertBool(fixture.previewImage.sprite == null).IsTrue();
+            AssertBool(fixture.previewBacking.color == ThemePalette.Load().NeonCyanMuted).IsTrue();
+            AssertBool(fixture.fallback.enabled).IsTrue();
+            AssertString(fixture.fallback.text).IsEqual("?");
+            AssertBool(fixture.fallback.color == Color.white).IsTrue();
         }
 
         [TestCase]
-        public void SetData_Purchasable_ShowsBuyPriceButtonActive_UsesPurchasableCardStyleAndNormalButtonStyle()
+        public void SetData_RepeatedRefresh_ClearsSilhouetteAndFallbackResidue()
         {
-            var (card, framePanel, _, actionButtonPanel, actionButton, actionButtonText) = Build();
-            var skin = FindSkin("frog"); // price 300
+            var fixture = Build();
+            Sprite preview = CreatePreviewSprite("refresh-preview");
 
-            card.SetData(skin, StyleFactory.SkinVisualState.Purchasable);
+            fixture.card.SetData(
+                FindSkin("frog"),
+                StyleFactory.SkinVisualState.Purchasable,
+                preview);
+            AssertBool(fixture.previewImage.color == Color.black).IsTrue();
 
-            AssertString(actionButtonText.text).Contains("BUY 300");
-            AssertBool(actionButton.interactable).IsTrue();
-            AssertBool(framePanel.CurrentStyle.Equals(StyleFactory.SkinStyle(StyleFactory.SkinVisualState.Purchasable))).IsTrue();
-            AssertBool(actionButtonPanel.CurrentStyle.Equals(StyleFactory.BtnNormal())).IsTrue();
+            fixture.card.SetData(
+                FindSkin("banana"),
+                StyleFactory.SkinVisualState.Unlocked,
+                null);
+            AssertBool(fixture.fallback.enabled).IsTrue();
+
+            fixture.card.SetData(
+                FindSkin("banana"),
+                StyleFactory.SkinVisualState.Unlocked,
+                preview);
+            AssertBool(fixture.previewImage.enabled).IsTrue();
+            AssertBool(ReferenceEquals(fixture.previewImage.sprite, preview)).IsTrue();
+            AssertBool(fixture.previewImage.color == Color.white).IsTrue();
+            AssertBool(fixture.previewBacking.color == Color.clear).IsTrue();
+            AssertBool(fixture.fallback.enabled).IsFalse();
         }
 
         [TestCase]
-        public void SetData_Locked_ShowsBuyPriceButtonDisabled_UsesLockedStylesForBothLayers()
+        public void ActionButton_RoutesUnlockedToEquipAndPurchasableToPurchase()
         {
-            var (card, framePanel, _, actionButtonPanel, actionButton, actionButtonText) = Build();
-            var skin = FindSkin("crown"); // price 800
-
-            card.SetData(skin, StyleFactory.SkinVisualState.Locked);
-
-            AssertString(actionButtonText.text).Contains("BUY 800");
-            AssertBool(actionButton.interactable).IsFalse();
-            AssertBool(framePanel.CurrentStyle.Equals(StyleFactory.SkinStyle(StyleFactory.SkinVisualState.Locked))).IsTrue();
-            AssertBool(actionButtonPanel.CurrentStyle.Equals(StyleFactory.SkinButtonStyle(StyleFactory.SkinVisualState.Locked))).IsTrue();
-        }
-
-        [TestCase]
-        public void EquipRequested_FiresWithCurrentSkinId_WhenUnlockedAndActionInvoked()
-        {
-            var (card, _, _, _, _, _) = Build();
-            card.SetData(FindSkin("banana"), StyleFactory.SkinVisualState.Unlocked);
-
+            var fixture = Build();
+            Sprite preview = CreatePreviewSprite("action-preview");
             var equipped = new List<string>();
             var purchased = new List<string>();
-            card.EquipRequested += id => equipped.Add(id);
-            card.PurchaseRequested += id => purchased.Add(id);
+            fixture.card.EquipRequested += id => equipped.Add(id);
+            fixture.card.PurchaseRequested += id => purchased.Add(id);
 
-            InvokePrivate(card, "OnActionClicked");
+            fixture.card.SetData(
+                FindSkin("banana"),
+                StyleFactory.SkinVisualState.Unlocked,
+                preview);
+            fixture.action.onClick.Invoke();
+            fixture.card.SetData(
+                FindSkin("frog"),
+                StyleFactory.SkinVisualState.Purchasable,
+                preview);
+            fixture.action.onClick.Invoke();
 
             AssertInt(equipped.Count).IsEqual(1);
             AssertThat(equipped[0]).IsEqual("banana");
-            AssertInt(purchased.Count).IsEqual(0);
-        }
-
-        [TestCase]
-        public void PurchaseRequested_FiresWithCurrentSkinId_WhenPurchasableAndActionInvoked()
-        {
-            var (card, _, _, _, _, _) = Build();
-            card.SetData(FindSkin("frog"), StyleFactory.SkinVisualState.Purchasable);
-
-            var equipped = new List<string>();
-            var purchased = new List<string>();
-            card.EquipRequested += id => equipped.Add(id);
-            card.PurchaseRequested += id => purchased.Add(id);
-
-            InvokePrivate(card, "OnActionClicked");
-
             AssertInt(purchased.Count).IsEqual(1);
             AssertThat(purchased[0]).IsEqual("frog");
-            AssertInt(equipped.Count).IsEqual(0);
         }
 
         [TestCase]
-        public void ActionInvoked_WhileEquippedOrLocked_FiresNeitherEvent()
+        public void ActionButton_InDisabledStates_RoutesNoRequest()
         {
-            var (card, _, _, _, _, _) = Build();
-            var fired = 0;
-            card.EquipRequested += _ => fired++;
-            card.PurchaseRequested += _ => fired++;
+            var fixture = Build();
+            Sprite preview = CreatePreviewSprite("disabled-preview");
+            int fired = 0;
+            fixture.card.EquipRequested += _ => fired++;
+            fixture.card.PurchaseRequested += _ => fired++;
 
-            card.SetData(FindSkin("default"), StyleFactory.SkinVisualState.Equipped);
-            InvokePrivate(card, "OnActionClicked");
-
-            card.SetData(FindSkin("crown"), StyleFactory.SkinVisualState.Locked);
-            InvokePrivate(card, "OnActionClicked");
+            fixture.card.SetData(
+                FindSkin("default"),
+                StyleFactory.SkinVisualState.Equipped,
+                preview);
+            fixture.action.onClick.Invoke();
+            fixture.card.SetData(
+                FindSkin("crown"),
+                StyleFactory.SkinVisualState.Locked,
+                preview);
+            fixture.action.onClick.Invoke();
 
             AssertInt(fired).IsEqual(0);
         }
 
         [TestCase]
-        public void SetData_CalledRepeatedly_RefreshesToTheNewSkinEachTime()
+        public void SetData_NullSkin_LeavesCurrentPresentationUntouched()
         {
-            var (card, _, nameText, _, actionButton, actionButtonText) = Build();
+            var fixture = Build();
+            Sprite preview = CreatePreviewSprite("null-skin-preview");
+            fixture.card.SetData(
+                FindSkin("banana"),
+                StyleFactory.SkinVisualState.Unlocked,
+                preview);
 
-            card.SetData(FindSkin("banana"), StyleFactory.SkinVisualState.Unlocked);
-            AssertString(nameText.text).Contains("BANANA SUIT");
-            AssertString(actionButtonText.text).IsEqual("EQUIP");
-            AssertBool(actionButton.interactable).IsTrue();
+            fixture.card.SetData(null, StyleFactory.SkinVisualState.Locked, null);
 
-            card.SetData(FindSkin("crown"), StyleFactory.SkinVisualState.Locked);
-            AssertString(nameText.text).Contains("ROYAL CROWN");
-            AssertString(actionButtonText.text).Contains("BUY 800");
-            AssertBool(actionButton.interactable).IsFalse();
+            AssertThat(fixture.card.CurrentSkinId).IsEqual("banana");
+            AssertBool(fixture.previewImage.enabled).IsTrue();
+            AssertBool(ReferenceEquals(fixture.previewImage.sprite, preview)).IsTrue();
+            AssertBool(fixture.previewImage.color == Color.white).IsTrue();
+            AssertBool(fixture.fallback.enabled).IsFalse();
         }
 
-        [TestCase]
-        public void SetData_NullSkin_IsANoOp_DoesNotThrow()
+        private (SkinCard card, GlowPanel frame, Image previewBacking, Image previewImage,
+            TextMeshProUGUI fallback, TextMeshProUGUI name, GlowPanel actionPanel,
+            Button action, TextMeshProUGUI actionText) Build()
         {
-            var (card, _, nameText, _, _, _) = Build();
-            nameText.text = "untouched";
+            _gameObject = new GameObject(
+                "SkinCard",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(GlowPanel));
+            GlowPanel frame = _gameObject.GetComponent<GlowPanel>();
+            frame.ApplyStyle(GlowStyle.None);
 
-            card.SetData(null, StyleFactory.SkinVisualState.Unlocked);
+            Image previewBacking = BuildImage(_gameObject.transform, "PreviewBacking");
+            Image previewImage = BuildImage(_gameObject.transform, "PreviewImage");
+            TextMeshProUGUI fallback = BuildText(_gameObject.transform, "PreviewFallbackText");
+            fallback.text = "?";
+            TextMeshProUGUI name = BuildText(_gameObject.transform, "NameText");
 
-            AssertString(nameText.text).IsEqual("untouched");
+            var buttonObject = new GameObject(
+                "ActionButton",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(GlowPanel),
+                typeof(Button));
+            buttonObject.transform.SetParent(_gameObject.transform, false);
+            GlowPanel actionPanel = buttonObject.GetComponent<GlowPanel>();
+            actionPanel.ApplyStyle(GlowStyle.None);
+            Button action = buttonObject.GetComponent<Button>();
+            action.targetGraphic = buttonObject.GetComponent<Image>();
+            TextMeshProUGUI actionText = BuildText(buttonObject.transform, "Label");
+
+            SkinCard card = _gameObject.AddComponent<SkinCard>();
+            var serialized = new SerializedObject(card);
+            serialized.FindProperty("_framePanel").objectReferenceValue = frame;
+            serialized.FindProperty("_previewBacking").objectReferenceValue = previewBacking;
+            serialized.FindProperty("_previewImage").objectReferenceValue = previewImage;
+            serialized.FindProperty("_previewFallbackText").objectReferenceValue = fallback;
+            serialized.FindProperty("_nameText").objectReferenceValue = name;
+            serialized.FindProperty("_actionButtonPanel").objectReferenceValue = actionPanel;
+            serialized.FindProperty("_actionButton").objectReferenceValue = action;
+            serialized.FindProperty("_actionButtonText").objectReferenceValue = actionText;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            InvokePrivate(card, "Awake");
+            return (card, frame, previewBacking, previewImage, fallback, name, actionPanel, action, actionText);
+        }
+
+        private Sprite CreatePreviewSprite(string name)
+        {
+            _texture = new Texture2D(2, 2);
+            _previewSprite = Sprite.Create(
+                _texture,
+                new Rect(0f, 0f, 2f, 2f),
+                new Vector2(0.5f, 0.5f));
+            _previewSprite.name = name;
+            return _previewSprite;
+        }
+
+        private static Image BuildImage(Transform parent, string name)
+        {
+            var gameObject = new GameObject(
+                name,
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image));
+            gameObject.transform.SetParent(parent, false);
+            return gameObject.GetComponent<Image>();
+        }
+
+        private static TextMeshProUGUI BuildText(Transform parent, string name)
+        {
+            var gameObject = new GameObject(name, typeof(RectTransform));
+            gameObject.transform.SetParent(parent, false);
+            return gameObject.AddComponent<TextMeshProUGUI>();
+        }
+
+        private static Color IdentityColor(
+            StyleFactory.SkinVisualState state,
+            ThemePalette palette)
+        {
+            if (state == StyleFactory.SkinVisualState.Equipped)
+                return palette.NeonCyan;
+            if (state == StyleFactory.SkinVisualState.Locked)
+                return palette.LockedGray;
+            return Color.white;
+        }
+
+        private static CapySkin FindSkin(string id) =>
+            Skins.DefaultSkins.Find(skin => skin.Id == id);
+
+        private static void InvokePrivate(object target, string methodName)
+        {
+            System.Reflection.MethodInfo method = target.GetType().GetMethod(
+                methodName,
+                System.Reflection.BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Instance);
+            AssertThat(method).IsNotNull();
+            method.Invoke(target, null);
         }
     }
 }

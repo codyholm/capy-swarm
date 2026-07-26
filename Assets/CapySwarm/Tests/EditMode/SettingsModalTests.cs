@@ -268,6 +268,21 @@ namespace CapySwarm.Tests
             AssertInt(saveCount).IsEqual(1); // exactly one SetJoystickSize call, not one per drag tick.
         }
 
+        [TestCase]
+        public void ClosingAfterKeyboardStyleSliderChange_CommitsExactlyOnce()
+        {
+            var (modal, _, _, _, _, _, slider, _, _, _, _, _, _, _) = Build();
+            slider.value = SaveLogic.LargeJoystickSize;
+
+            int saveCount = 0;
+            GlobalState.Instance.SettingsChanged += () => saveCount++;
+
+            modal.RequestClose();
+
+            AssertFloat(GlobalState.Instance.State.JoystickSize).IsEqual(SaveLogic.LargeJoystickSize);
+            AssertInt(saveCount).IsEqual(1);
+        }
+
         // ==================== joystick mode dispatch (pure — no dropdown UI needed) ====================
 
         [TestCase]

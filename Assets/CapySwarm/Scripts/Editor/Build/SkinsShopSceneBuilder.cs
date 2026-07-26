@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using TMPro;
+using CapySwarm.Game;
 using CapySwarm.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -14,10 +15,8 @@ namespace CapySwarm.Editor.Build
     public static class SkinsShopSceneBuilder
     {
         private const string ScenePath = "Assets/CapySwarm/Content/Scenes/SkinsShop.unity";
+        private const string ArtCatalogPath = "Assets/CapySwarm/Content/Prefabs/ArtCatalog.asset";
         private const float BottomNavHeight = 140f;
-        private const float GridCellWidth = 480f;
-        private const float GridCellHeight = 220f;
-        private const float GridSpacing = 20f;
 
         [MenuItem("CapySwarm/Rebuild Skins Shop Scene")]
         public static void BuildAllMenu()
@@ -66,11 +65,12 @@ namespace CapySwarm.Editor.Build
             TextMeshProUGUI coinsLabel = BuildCoinsLabel(contentRt, font, palette);
             RectTransform skinsGrid = BuildSkinsGrid(contentRt);
             Button backButton = BuildBackButton(contentRt, font, palette);
-            BottomNavBar bottomNav = BuildBottomNavBar(contentRt, font, palette);
+            (BottomNavBar bottomNav, Button homeTabButton, Button skinsTabButton, Button settingsTabButton) =
+                BuildBottomNavBar(contentRt, font, palette);
 
             BuildEventSystem();
 
-            // builder (MainMenuSceneBuilder/ArenaSelectSceneBuilder's identical note).
+            // Loaded here, close to point of use, matching the other menu scene builders.
             GameObject settingsModalPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
                 SettingsModalPrefabBuilder.PrefabPath);
             if (settingsModalPrefab == null)
@@ -89,14 +89,23 @@ namespace CapySwarm.Editor.Build
                 throw new FileNotFoundException(
                     $"SkinsShopSceneBuilder: SkinCard prefab missing at {SkinCardPrefabBuilder.PrefabPath} — run SkinCardPrefabBuilder.BuildAll first.");
 
+            ArtCatalog artCatalog = AssetDatabase.LoadAssetAtPath<ArtCatalog>(ArtCatalogPath);
+            if (artCatalog == null)
+                throw new FileNotFoundException(
+                    $"SkinsShopSceneBuilder: ArtCatalog missing at {ArtCatalogPath} — run ArtCatalogBuilder.BuildAll first.");
+
             var controllerGo = new GameObject("SkinsShopController");
             var controller = controllerGo.AddComponent<SkinsShopController>();
             var so = new SerializedObject(controller);
             so.FindProperty("_coinsLabel").objectReferenceValue = coinsLabel;
             so.FindProperty("_skinsGrid").objectReferenceValue = skinsGrid;
             so.FindProperty("_skinCardPrefab").objectReferenceValue = skinCardPrefab;
+            so.FindProperty("_artCatalog").objectReferenceValue = artCatalog;
             so.FindProperty("_backButton").objectReferenceValue = backButton;
             so.FindProperty("_bottomNav").objectReferenceValue = bottomNav;
+            so.FindProperty("_homeTabButton").objectReferenceValue = homeTabButton;
+            so.FindProperty("_skinsTabButton").objectReferenceValue = skinsTabButton;
+            so.FindProperty("_settingsTabButton").objectReferenceValue = settingsTabButton;
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = settingsModalPrefab;
             so.FindProperty("_modalRoot").objectReferenceValue = canvasRt;
             so.FindProperty("_confirmModalPrefab").objectReferenceValue = confirmModalPrefab;
@@ -225,12 +234,18 @@ namespace CapySwarm.Editor.Build
             rt.anchorMin = new Vector2(0.5f, 1f);
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.sizeDelta = new Vector2(2f * GridCellWidth + GridSpacing, 3f * GridCellHeight + 2f * GridSpacing);
+            rt.sizeDelta = new Vector2(
+                2f * MenuSurfaceLayout.SkinCardWidth + MenuSurfaceLayout.SkinGridGap,
+                3f * MenuSurfaceLayout.SkinCardHeight + 2f * MenuSurfaceLayout.SkinGridGap);
             rt.anchoredPosition = new Vector2(0f, -220f);
 
             var grid = go.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(GridCellWidth, GridCellHeight);
-            grid.spacing = new Vector2(GridSpacing, GridSpacing);
+            grid.cellSize = new Vector2(
+                MenuSurfaceLayout.SkinCardWidth,
+                MenuSurfaceLayout.SkinCardHeight);
+            grid.spacing = new Vector2(
+                MenuSurfaceLayout.SkinGridGap,
+                MenuSurfaceLayout.SkinGridGap);
             grid.startCorner = GridLayoutGroup.Corner.UpperLeft;
             grid.startAxis = GridLayoutGroup.Axis.Horizontal;
             grid.childAlignment = TextAnchor.UpperCenter;
@@ -260,6 +275,7 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None; // GlowPanel owns the visual, matching every other button in this codebase.
+            SetEmptyExplicitNavigation(button);
 
             // ownerStyled: true — BackButton is authored with the cyan btn_secondary family, which
             // StyleFactory.ButtonStyle doesn't know about (it only maps the gold btn_normal/hover/
@@ -268,6 +284,7 @@ namespace CapySwarm.Editor.Build
             // tabs below, nothing else ever rewrites BackButton's panel — the bypass is for the
             // authored-style-family reason, not the owner-rewrites-it reason.
             WireAnimatedButton(button, panel, ownerStyled: true);
+            AddFocusTarget(button, palette.NeonCyan);
 
             var label = CreateText(panel.ContentRect, "Label", "BACK", 0f, 0f, palette.SizeScale.MD, font, TextAlignmentOptions.Center);
             StretchFull(label.rectTransform);
@@ -279,7 +296,10 @@ namespace CapySwarm.Editor.Build
 
         // ==================== bottom nav (mirrors MainMenuSceneBuilder's/ArenaSelectSceneBuilder's own) ====================
 
-        private static BottomNavBar BuildBottomNavBar(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
+        private static (BottomNavBar navigation, Button home, Button skins, Button settings) BuildBottomNavBar(
+            Transform contentRt,
+            TMP_FontAsset font,
+            ThemePalette palette)
         {
             var rootGo = new GameObject("BottomNavBar", typeof(RectTransform));
             rootGo.transform.SetParent(contentRt, false);
@@ -303,9 +323,9 @@ namespace CapySwarm.Editor.Build
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = true;
 
-            (Button homeButton, GlowPanel homePanel, TextMeshProUGUI homeLabel) = CreateNavTab(rootRt, "HomeTab", "Home", font);
-            (Button skinsButton, GlowPanel skinsPanel, TextMeshProUGUI skinsLabel) = CreateNavTab(rootRt, "SkinsTab", "Skins", font);
-            (Button settingsButton, GlowPanel settingsPanel, TextMeshProUGUI settingsLabel) = CreateNavTab(rootRt, "SettingsTab", "Settings", font);
+            (Button homeButton, GlowPanel homePanel, TextMeshProUGUI homeLabel) = CreateNavTab(rootRt, "HomeTab", "Home", font, palette);
+            (Button skinsButton, GlowPanel skinsPanel, TextMeshProUGUI skinsLabel) = CreateNavTab(rootRt, "SkinsTab", "Skins", font, palette);
+            (Button settingsButton, GlowPanel settingsPanel, TextMeshProUGUI settingsLabel) = CreateNavTab(rootRt, "SettingsTab", "Settings", font, palette);
 
             var navBar = rootGo.AddComponent<BottomNavBar>();
             var so = new SerializedObject(navBar);
@@ -321,10 +341,15 @@ namespace CapySwarm.Editor.Build
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(navBar);
 
-            return navBar;
+            return (navBar, homeButton, skinsButton, settingsButton);
         }
 
-        private static (Button button, GlowPanel panel, TextMeshProUGUI label) CreateNavTab(Transform parent, string name, string label, TMP_FontAsset font)
+        private static (Button button, GlowPanel panel, TextMeshProUGUI label) CreateNavTab(
+            Transform parent,
+            string name,
+            string label,
+            TMP_FontAsset font,
+            ThemePalette palette)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(GlowPanel), typeof(Button));
             go.transform.SetParent(parent, false);
@@ -336,10 +361,12 @@ namespace CapySwarm.Editor.Build
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.None;
+            SetEmptyExplicitNavigation(button);
 
             // ownerStyled: true — BottomNavBar.SetActiveTab rewrites this exact panel's style at
             // runtime, so AnimatedButton must drive scale/haptics only and never fight it.
             WireAnimatedButton(button, panel, ownerStyled: true);
+            AddFocusTarget(button, palette.NeonCyan);
 
             var text = CreateText(panel.ContentRect, "Label", label, 0f, 0f, 22f, font, TextAlignmentOptions.Center);
             StretchFull(text.rectTransform);
@@ -379,6 +406,61 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_ownerStyled").boolValue = ownerStyled;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(animated);
+        }
+
+        private static void SetEmptyExplicitNavigation(Selectable selectable)
+        {
+            Navigation navigation = selectable.navigation;
+            navigation.mode = Navigation.Mode.Explicit;
+            navigation.selectOnUp = null;
+            navigation.selectOnDown = null;
+            navigation.selectOnLeft = null;
+            navigation.selectOnRight = null;
+            selectable.navigation = navigation;
+        }
+
+        private static void AddFocusTarget(Selectable selectable, Color color)
+        {
+            GameObject indicator = BuildFocusIndicator(selectable.transform, color);
+            ScrollFocusTarget focusTarget = selectable.gameObject.AddComponent<ScrollFocusTarget>();
+            var serialized = new SerializedObject(focusTarget);
+            serialized.FindProperty("_focusIndicator").objectReferenceValue = indicator;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(focusTarget);
+        }
+
+        private static GameObject BuildFocusIndicator(Transform parent, Color color)
+        {
+            var indicator = new GameObject("FocusIndicator", typeof(RectTransform));
+            indicator.transform.SetParent(parent, false);
+            StretchFull((RectTransform)indicator.transform);
+            BuildFocusEdge(indicator.transform, "Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(-2f, 2f), new Vector2(2f, 5f), color);
+            BuildFocusEdge(indicator.transform, "Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(-2f, -5f), new Vector2(2f, -2f), color);
+            BuildFocusEdge(indicator.transform, "Left", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(-5f, -2f), new Vector2(-2f, 2f), color);
+            BuildFocusEdge(indicator.transform, "Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(2f, -2f), new Vector2(5f, 2f), color);
+            indicator.SetActive(false);
+            return indicator;
+        }
+
+        private static void BuildFocusEdge(
+            Transform parent,
+            string name,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax,
+            Color color)
+        {
+            var edge = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            edge.transform.SetParent(parent, false);
+            RectTransform rectTransform = (RectTransform)edge.transform;
+            rectTransform.anchorMin = anchorMin;
+            rectTransform.anchorMax = anchorMax;
+            rectTransform.offsetMin = offsetMin;
+            rectTransform.offsetMax = offsetMax;
+            Image image = edge.GetComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
         }
 
         private static void StretchFull(RectTransform rt)

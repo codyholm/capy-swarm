@@ -583,36 +583,130 @@ namespace CapySwarm.Editor.Build
             return pauseMenu;
         }
 
+        /// <summary>Authors the complete Results presentation as one safe-area-fitted capped scroll
+        /// surface. The inactive full-screen panel remains the visibility boundary wired to
+        /// <see cref="ResultsOverlay"/>, while the active Results root can continue listening for the
+        /// round-end event without taking EventSystem selection during gameplay.</summary>
         private static void BuildResultsOverlay(Transform hudParent, GameController controller, TMP_FontAsset font)
         {
-            const float textWidth = 420f;
+            ThemePalette palette = ThemePalette.Load();
+            if (palette == null)
+                throw new FileNotFoundException("GameSceneBuilder: ThemePalette.Load() returned null while building Results.");
+            if (font == null || palette.KenneyFuture == null || palette.NunitoBold == null || palette.NunitoRegular == null)
+                throw new FileNotFoundException(
+                    "GameSceneBuilder: Results requires the scene font plus KenneyFuture, NunitoBold, and NunitoRegular.");
 
             var rootGo = new GameObject("Results", typeof(RectTransform));
             rootGo.transform.SetParent(hudParent, false);
             StretchFull((RectTransform)rootGo.transform);
 
             RectTransform panel = CreatePanel(rootGo.transform, "Panel", PanelDim);
-            RectTransform box = CreateCenteredBox(panel, "Box", 460f, 1500f);
+            RectTransform safeRegion = BuildResultsSafeRegion(panel);
+            GlowPanel resultsCard = BuildResultsCard(safeRegion);
+            CappedScrollPanel cappedPanel = resultsCard.gameObject.AddComponent<CappedScrollPanel>();
+            RectTransform cardContent = resultsCard.ContentRect;
+            ConfigureResultsCardLayout(cardContent);
+            (ScrollRect scrollRect, RectTransform resultsContent, LayoutElement viewportLayout) =
+                BuildResultsScrollBody(cardContent, palette.MinTouchTargetPx);
 
-            CreateText(box, "Title", "Game Over", textWidth, 60f, 40, font, TextAlignmentOptions.Center);
-            var score = CreateText(box, "ScoreText", "Score: 0", textWidth, 60f, 32, font, TextAlignmentOptions.Center);
-            var rank = CreateWrappingText(box, "RankText", textWidth, 44f, 22, font);
-            var badge = CreateWrappingText(box, "BadgeCalloutText", textWidth, 40f, 22, font);
-            var coins = CreateText(box, "CoinsText", "+0 coins", textWidth, 32f, 20, font, TextAlignmentOptions.Center);
-            var maxHerd = CreateText(box, "MaxHerdText", "Max Herd: 0", textWidth, 28f, 18, font, TextAlignmentOptions.Center);
-            var botsDefeated = CreateText(box, "BotsDefeatedText", "Bots Defeated: 0", textWidth, 28f, 18, font, TextAlignmentOptions.Center);
-            var topScores = CreateWrappingText(box, "TopScoresText", textWidth, 40f, 16, font);
-            var unlocks = CreateWrappingText(box, "UnlocksText", textWidth, 40f, 16, font);
-            var nextGoal = CreateWrappingText(box, "NextGoalText", textWidth, 40f, 16, font);
+            TextMeshProUGUI title = CreateResultsText(
+                resultsContent, "Title", "Game Over", 52f, palette.SizeScale.XL,
+                palette.KenneyFuture, TextAlignmentOptions.Center);
+            title.color = palette.NeonCyan;
+            TextMeshProUGUI score = CreateResultsText(
+                resultsContent, "ScoreText", "Score: 0", 72f, palette.SizeScale.XXL,
+                palette.KenneyFuture, TextAlignmentOptions.Center);
+            TextMeshProUGUI badge = CreateResultsText(
+                resultsContent, "BadgeCalloutText", string.Empty, 44f, palette.SizeScale.MD,
+                palette.NunitoBold, TextAlignmentOptions.Center, wordWrapping: true);
 
-            Transform missionsContainer = BuildStripContainer(box, "MissionsContainer", textWidth, 140f);
-            Transform achievementsContainer = BuildStripContainer(box, "AchievementsContainer", textWidth, 140f);
+            GlowPanel runStats = BuildResultsSectionCard(resultsContent, "RunStatsCard", 128f);
+            TextMeshProUGUI coins = CreateResultsText(
+                runStats.ContentRect, "CoinsText", "+0 coins", 44f, palette.SizeScale.LG,
+                palette.NunitoBold, TextAlignmentOptions.Center);
+            coins.color = palette.CoinGold;
+            TextMeshProUGUI maxHerd = CreateResultsText(
+                runStats.ContentRect, "MaxHerdText", "Max Herd: 0", 32f, palette.SizeScale.SM,
+                palette.NunitoRegular, TextAlignmentOptions.Center);
+            TextMeshProUGUI botsDefeated = CreateResultsText(
+                runStats.ContentRect, "BotsDefeatedText", "Bots Defeated: 0", 32f,
+                palette.SizeScale.SM, palette.NunitoRegular, TextAlignmentOptions.Center);
 
-            Button playAgain = CreateButton(box, "PlayAgainButton", "Play Again", 300f, 64f, font);
-            Button changeArena = CreateButton(box, "ChangeArenaButton", "Change Arena", 300f, 64f, font);
-            Button home = CreateButton(box, "HomeButton", "Home", 300f, 64f, font);
-            Button shop = CreateButton(box, "ShopButton", "Shop", 300f, 64f, font);
-            var navStatus = CreateText(box, "NavStatusText", string.Empty, textWidth, 44f, 18, font, TextAlignmentOptions.Center);
+            GlowPanel rankSlot = BuildResultsSectionCard(resultsContent, "RankSlot", 64f);
+            TextMeshProUGUI rank = CreateResultsText(
+                rankSlot.ContentRect, "RankText", string.Empty, 44f, palette.SizeScale.MD,
+                palette.NunitoBold, TextAlignmentOptions.Center, wordWrapping: true);
+
+            GlowPanel progression = BuildResultsSectionCard(resultsContent, "ProgressionCard", 116f);
+            TextMeshProUGUI topScores = CreateResultsText(
+                progression.ContentRect, "TopScoresText", string.Empty, 44f,
+                palette.SizeScale.SM, palette.NunitoRegular, TextAlignmentOptions.Center,
+                wordWrapping: true);
+            TextMeshProUGUI unlocks = CreateResultsText(
+                progression.ContentRect, "UnlocksText", string.Empty, 44f,
+                palette.SizeScale.SM, palette.NunitoRegular, TextAlignmentOptions.Center,
+                wordWrapping: true);
+
+            Transform missionsContainer = BuildResultsLinesSection(
+                resultsContent,
+                "MissionsSection",
+                "MISSIONS",
+                "MissionsContainer",
+                palette);
+            Transform achievementsContainer = BuildResultsLinesSection(
+                resultsContent,
+                "AchievementsSection",
+                "ACHIEVEMENTS",
+                "AchievementsContainer",
+                palette);
+            TextMeshProUGUI nextGoal = CreateResultsText(
+                resultsContent, "NextGoalText", string.Empty, 44f, palette.SizeScale.SM,
+                palette.NunitoBold, TextAlignmentOptions.Center, wordWrapping: true);
+            nextGoal.color = palette.NeonCyan;
+
+            Transform actions = BuildResultsActions(resultsContent);
+            Button playAgain = BuildResultsButton(
+                actions,
+                "PlayAgainButton",
+                "PLAY AGAIN",
+                StyleFactory.BtnNormal(),
+                palette.ButtonFontColor,
+                palette,
+                ownerStyled: false);
+            GlowStyle secondaryRest = StyleFactory.Panel().WithAccent(
+                palette.NeonCyan,
+                palette.NeonCyanMuted);
+            GlowStyle secondaryFocused = secondaryRest.WithAccent(
+                palette.NeonCyan,
+                palette.NeonCyan);
+            Button changeArena = BuildResultsButton(
+                actions, "ChangeArenaButton", "CHANGE ARENA", secondaryRest,
+                palette.NeonCyan, palette, ownerStyled: true);
+            Button home = BuildResultsButton(
+                actions, "HomeButton", "HOME", secondaryRest,
+                palette.NeonCyan, palette, ownerStyled: true);
+            Button shop = BuildResultsButton(
+                actions, "ShopButton", "SHOP", secondaryRest,
+                palette.NeonCyan, palette, ownerStyled: true);
+            TextMeshProUGUI navStatus = CreateResultsText(
+                resultsContent, "NavStatusText", string.Empty, 44f, palette.SizeScale.XS,
+                palette.NunitoRegular, TextAlignmentOptions.Center);
+
+            var navigationOrder = new Selectable[] { playAgain, changeArena, home, shop };
+            WireResultsNavigation(navigationOrder);
+            AddResultsFocusTarget(playAgain, cappedPanel, palette, null, null);
+            AddResultsFocusTarget(changeArena, cappedPanel, palette, secondaryRest, secondaryFocused);
+            AddResultsFocusTarget(home, cappedPanel, palette, secondaryRest, secondaryFocused);
+            AddResultsFocusTarget(shop, cappedPanel, palette, secondaryRest, secondaryFocused);
+            WireResultsCappedPanel(
+                cappedPanel,
+                safeRegion,
+                resultsCard,
+                cardContent,
+                scrollRect,
+                resultsContent,
+                viewportLayout,
+                playAgain);
 
             var results = rootGo.AddComponent<ResultsOverlay>();
             var so = new SerializedObject(results);
@@ -634,36 +728,380 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_homeButton").objectReferenceValue = home;
             so.FindProperty("_shopButton").objectReferenceValue = shop;
             so.FindProperty("_navStatusText").objectReferenceValue = navStatus;
-            so.FindProperty("_dynamicLabelFont").objectReferenceValue = font;
+            so.FindProperty("_dynamicLabelFont").objectReferenceValue = palette.NunitoRegular;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(results);
+
+            panel.gameObject.SetActive(false);
         }
 
-        /// <summary>A word-wrapping, initially-empty text label (used for lines that vary in length
-        /// at runtime: badge callout, top-3, unlocks, next-goal dangle).</summary>
-        private static TextMeshProUGUI CreateWrappingText(Transform parent, string name, float width, float height, int fontSize, TMP_FontAsset font)
+        private static RectTransform BuildResultsSafeRegion(Transform parent)
         {
-            var label = CreateText(parent, name, string.Empty, width, height, fontSize, font, TextAlignmentOptions.Center);
-            label.enableWordWrapping = true;
+            var gameObject = new GameObject(
+                "SafeRegion",
+                typeof(RectTransform),
+                typeof(SafeAreaFitter));
+            gameObject.transform.SetParent(parent, false);
+            RectTransform rectTransform = (RectTransform)gameObject.transform;
+            StretchFull(rectTransform);
+            return rectTransform;
+        }
+
+        private static GlowPanel BuildResultsCard(Transform parent)
+        {
+            var gameObject = new GameObject(
+                "ResultsCard",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(GlowPanel));
+            gameObject.transform.SetParent(parent, false);
+            RectTransform rectTransform = (RectTransform)gameObject.transform;
+            rectTransform.anchorMin = rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            rectTransform.sizeDelta = new Vector2(MenuSurfaceLayout.ResultsMaxWidth, 0f);
+            rectTransform.anchoredPosition = Vector2.zero;
+
+            GlowPanel panel = gameObject.GetComponent<GlowPanel>();
+            panel.ApplyStyle(StyleFactory.Modal());
+            return panel;
+        }
+
+        private static void ConfigureResultsCardLayout(RectTransform content)
+        {
+            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(28, 28, 28, 28);
+            layout.spacing = 0f;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+        }
+
+        private static (ScrollRect scrollRect, RectTransform scrollContent, LayoutElement viewportLayout)
+            BuildResultsScrollBody(Transform parent, float minimumViewportHeight)
+        {
+            var viewportObject = new GameObject(
+                "ScrollViewport",
+                typeof(RectTransform),
+                typeof(LayoutElement),
+                typeof(RectMask2D),
+                typeof(ScrollRect));
+            viewportObject.transform.SetParent(parent, false);
+            RectTransform viewport = (RectTransform)viewportObject.transform;
+            LayoutElement viewportLayout = viewportObject.GetComponent<LayoutElement>();
+            viewportLayout.minHeight = minimumViewportHeight;
+            viewportLayout.preferredHeight = minimumViewportHeight;
+            viewportLayout.flexibleHeight = 0f;
+
+            var contentObject = new GameObject(
+                "ResultsContent",
+                typeof(RectTransform),
+                typeof(VerticalLayoutGroup),
+                typeof(ContentSizeFitter));
+            contentObject.transform.SetParent(viewport, false);
+            RectTransform content = (RectTransform)contentObject.transform;
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.sizeDelta = Vector2.zero;
+            content.anchoredPosition = Vector2.zero;
+
+            VerticalLayoutGroup contentLayout = contentObject.GetComponent<VerticalLayoutGroup>();
+            contentLayout.padding = new RectOffset(
+                0,
+                0,
+                (int)MenuSurfaceLayout.FocusRevealMargin,
+                (int)MenuSurfaceLayout.FocusRevealMargin);
+            contentLayout.spacing = MenuSurfaceLayout.SmallGap;
+            contentLayout.childAlignment = TextAnchor.UpperCenter;
+            contentLayout.childControlWidth = true;
+            contentLayout.childControlHeight = true;
+            contentLayout.childForceExpandWidth = true;
+            contentLayout.childForceExpandHeight = false;
+
+            ContentSizeFitter fitter = contentObject.GetComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            ScrollRect scrollRect = viewportObject.GetComponent<ScrollRect>();
+            scrollRect.content = content;
+            scrollRect.viewport = viewport;
+            scrollRect.horizontal = false;
+            scrollRect.vertical = true;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            scrollRect.inertia = true;
+            scrollRect.scrollSensitivity = MenuSurfaceLayout.ControlHeight;
+            return (scrollRect, content, viewportLayout);
+        }
+
+        private static TextMeshProUGUI CreateResultsText(
+            Transform parent,
+            string name,
+            string text,
+            float height,
+            float fontSize,
+            TMP_FontAsset font,
+            TextAlignmentOptions alignment,
+            bool wordWrapping = false)
+        {
+            var gameObject = new GameObject(name, typeof(RectTransform), typeof(LayoutElement));
+            gameObject.transform.SetParent(parent, false);
+            LayoutElement layoutElement = gameObject.GetComponent<LayoutElement>();
+            layoutElement.minHeight = height;
+            layoutElement.preferredHeight = height;
+
+            TextMeshProUGUI label = gameObject.AddComponent<TextMeshProUGUI>();
+            label.font = font;
+            label.fontSize = fontSize;
+            label.text = text;
+            label.alignment = alignment;
+            label.color = TextColor;
+            label.enableWordWrapping = wordWrapping;
+            label.raycastTarget = false;
             return label;
         }
 
-        private static Transform BuildStripContainer(Transform parent, string name, float width, float height)
+        private static GlowPanel BuildResultsSectionCard(
+            Transform parent,
+            string name,
+            float contentHeight)
         {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var rt = (RectTransform)go.transform;
-            rt.sizeDelta = new Vector2(width, height);
-
-            var layout = go.AddComponent<VerticalLayoutGroup>();
-            layout.childAlignment = TextAnchor.UpperCenter;
+            var gameObject = new GameObject(
+                name,
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(GlowPanel),
+                typeof(LayoutElement));
+            gameObject.transform.SetParent(parent, false);
+            GlowStyle style = StyleFactory.Panel();
+            Vector2 bleed = GlowPanel.ComputeBleedPadding(style);
+            float outerHeight = contentHeight + bleed.y * 2f;
+            LayoutElement layoutElement = gameObject.GetComponent<LayoutElement>();
+            layoutElement.minHeight = outerHeight;
+            layoutElement.preferredHeight = outerHeight;
+            GlowPanel panel = gameObject.GetComponent<GlowPanel>();
+            panel.ApplyStyle(style);
+            VerticalLayoutGroup layout = panel.ContentRect.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(16, 16, 10, 10);
             layout.spacing = 4f;
-            layout.childControlWidth = false;
-            layout.childControlHeight = false;
-            layout.childForceExpandWidth = false;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
+            return panel;
+        }
 
-            return rt;
+        private static Transform BuildResultsLinesSection(
+            Transform parent,
+            string sectionName,
+            string title,
+            string containerName,
+            ThemePalette palette)
+        {
+            var sectionObject = new GameObject(sectionName, typeof(RectTransform));
+            sectionObject.transform.SetParent(parent, false);
+            VerticalLayoutGroup sectionLayout = sectionObject.AddComponent<VerticalLayoutGroup>();
+            sectionLayout.spacing = MenuSurfaceLayout.SmallGap;
+            sectionLayout.childAlignment = TextAnchor.UpperCenter;
+            sectionLayout.childControlWidth = true;
+            sectionLayout.childControlHeight = true;
+            sectionLayout.childForceExpandWidth = true;
+            sectionLayout.childForceExpandHeight = false;
+
+            TextMeshProUGUI header = CreateResultsText(
+                sectionObject.transform,
+                "Header",
+                title,
+                32f,
+                palette.SizeScale.SM,
+                palette.KenneyFuture,
+                TextAlignmentOptions.MidlineLeft);
+            header.color = palette.NeonCyan;
+
+            var containerObject = new GameObject(containerName, typeof(RectTransform));
+            containerObject.transform.SetParent(sectionObject.transform, false);
+            VerticalLayoutGroup containerLayout = containerObject.AddComponent<VerticalLayoutGroup>();
+            containerLayout.spacing = MenuSurfaceLayout.SmallGap;
+            containerLayout.childAlignment = TextAnchor.UpperCenter;
+            containerLayout.childControlWidth = true;
+            containerLayout.childControlHeight = true;
+            containerLayout.childForceExpandWidth = true;
+            containerLayout.childForceExpandHeight = false;
+            return containerObject.transform;
+        }
+
+        private static Transform BuildResultsActions(Transform parent)
+        {
+            var gameObject = new GameObject("Actions", typeof(RectTransform));
+            gameObject.transform.SetParent(parent, false);
+            VerticalLayoutGroup layout = gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = MenuSurfaceLayout.SmallGap;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            return gameObject.transform;
+        }
+
+        private static Button BuildResultsButton(
+            Transform parent,
+            string name,
+            string label,
+            GlowStyle style,
+            Color textColor,
+            ThemePalette palette,
+            bool ownerStyled)
+        {
+            var gameObject = new GameObject(
+                name,
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(GlowPanel),
+                typeof(Button),
+                typeof(LayoutElement),
+                typeof(AnimatedButton));
+            gameObject.transform.SetParent(parent, false);
+            GlowPanel panel = gameObject.GetComponent<GlowPanel>();
+            panel.ApplyStyle(style);
+            Vector2 bleed = GlowPanel.ComputeBleedPadding(style);
+            float outerHeight = MenuSurfaceLayout.ControlHeight + bleed.y * 2f;
+            LayoutElement layoutElement = gameObject.GetComponent<LayoutElement>();
+            layoutElement.minHeight = outerHeight;
+            layoutElement.preferredHeight = outerHeight;
+            Button button = gameObject.GetComponent<Button>();
+            button.targetGraphic = gameObject.GetComponent<Image>();
+            button.transition = Selectable.Transition.None;
+
+            AnimatedButton animatedButton = gameObject.GetComponent<AnimatedButton>();
+            var animatedObject = new SerializedObject(animatedButton);
+            animatedObject.FindProperty("_glowPanel").objectReferenceValue = panel;
+            animatedObject.FindProperty("_ownerStyled").boolValue = ownerStyled;
+            animatedObject.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(animatedButton);
+
+            TextMeshProUGUI text = CreateResultsText(
+                panel.ContentRect,
+                "Label",
+                label,
+                MenuSurfaceLayout.ControlHeight,
+                palette.SizeScale.MD,
+                palette.KenneyFuture,
+                TextAlignmentOptions.Center);
+            StretchFull(text.rectTransform);
+            text.color = textColor;
+            return button;
+        }
+
+        private static void WireResultsNavigation(IReadOnlyList<Selectable> order)
+        {
+            for (int i = 0; i < order.Count; i++)
+            {
+                Navigation navigation = order[i].navigation;
+                navigation.mode = Navigation.Mode.Explicit;
+                navigation.selectOnUp = i > 0 ? order[i - 1] : null;
+                navigation.selectOnDown = i + 1 < order.Count ? order[i + 1] : null;
+                navigation.selectOnLeft = null;
+                navigation.selectOnRight = null;
+                order[i].navigation = navigation;
+            }
+        }
+
+        private static void AddResultsFocusTarget(
+            Selectable selectable,
+            CappedScrollPanel owner,
+            ThemePalette palette,
+            GlowStyle? restStyle,
+            GlowStyle? focusedStyle)
+        {
+            GameObject indicator = BuildResultsFocusIndicator(selectable.transform, palette.NeonCyan);
+            ScrollFocusTarget focusTarget = selectable.gameObject.AddComponent<ScrollFocusTarget>();
+            var focusObject = new SerializedObject(focusTarget);
+            focusObject.FindProperty("_owner").objectReferenceValue = owner;
+            focusObject.FindProperty("_focusIndicator").objectReferenceValue = indicator;
+            if (restStyle.HasValue && focusedStyle.HasValue)
+            {
+                focusObject.FindProperty("_glowPanel").objectReferenceValue =
+                    selectable.GetComponent<GlowPanel>();
+                focusObject.FindProperty("_applyGlowStyles").boolValue = true;
+                SetResultsGlowStyle(focusObject.FindProperty("_restStyle"), restStyle.Value);
+                SetResultsGlowStyle(focusObject.FindProperty("_focusedStyle"), focusedStyle.Value);
+            }
+            focusObject.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(focusTarget);
+        }
+
+        private static void SetResultsGlowStyle(SerializedProperty property, GlowStyle style)
+        {
+            property.FindPropertyRelative("Fill").colorValue = style.Fill;
+            property.FindPropertyRelative("BorderColor").colorValue = style.BorderColor;
+            property.FindPropertyRelative("BorderWidth").floatValue = style.BorderWidth;
+            property.FindPropertyRelative("CornerRadius").floatValue = style.CornerRadius;
+            property.FindPropertyRelative("GlowColor").colorValue = style.GlowColor;
+            property.FindPropertyRelative("GlowSize").floatValue = style.GlowSize;
+            property.FindPropertyRelative("GlowOffset").vector2Value = style.GlowOffset;
+        }
+
+        private static GameObject BuildResultsFocusIndicator(Transform parent, Color color)
+        {
+            var indicator = new GameObject("FocusIndicator", typeof(RectTransform));
+            indicator.transform.SetParent(parent, false);
+            StretchFull((RectTransform)indicator.transform);
+            BuildResultsFocusEdge(indicator.transform, "Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(-2f, 2f), new Vector2(2f, 5f), color);
+            BuildResultsFocusEdge(indicator.transform, "Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(-2f, -5f), new Vector2(2f, -2f), color);
+            BuildResultsFocusEdge(indicator.transform, "Left", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(-5f, -2f), new Vector2(-2f, 2f), color);
+            BuildResultsFocusEdge(indicator.transform, "Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(2f, -2f), new Vector2(5f, 2f), color);
+            indicator.SetActive(false);
+            return indicator;
+        }
+
+        private static void BuildResultsFocusEdge(
+            Transform parent,
+            string name,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax,
+            Color color)
+        {
+            var edge = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            edge.transform.SetParent(parent, false);
+            RectTransform rectTransform = (RectTransform)edge.transform;
+            rectTransform.anchorMin = anchorMin;
+            rectTransform.anchorMax = anchorMax;
+            rectTransform.offsetMin = offsetMin;
+            rectTransform.offsetMax = offsetMax;
+            Image image = edge.GetComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+        }
+
+        private static void WireResultsCappedPanel(
+            CappedScrollPanel cappedPanel,
+            RectTransform safeRegion,
+            GlowPanel panel,
+            RectTransform panelContent,
+            ScrollRect scrollRect,
+            RectTransform scrollContent,
+            LayoutElement viewportLayout,
+            Selectable initialSelection)
+        {
+            var cappedObject = new SerializedObject(cappedPanel);
+            cappedObject.FindProperty("_safeRegion").objectReferenceValue = safeRegion;
+            cappedObject.FindProperty("_panel").objectReferenceValue = panel;
+            cappedObject.FindProperty("_panelContent").objectReferenceValue = panelContent;
+            cappedObject.FindProperty("_scrollRect").objectReferenceValue = scrollRect;
+            cappedObject.FindProperty("_scrollContent").objectReferenceValue = scrollContent;
+            cappedObject.FindProperty("_viewportLayout").objectReferenceValue = viewportLayout;
+            cappedObject.FindProperty("_initialSelection").objectReferenceValue = initialSelection;
+            cappedObject.FindProperty("_surfaceMaxWidth").floatValue = MenuSurfaceLayout.ResultsMaxWidth;
+            cappedObject.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(cappedPanel);
         }
 
         /// <summary>In-game onboarding tips shown on the first eligible unseen round.</summary>

@@ -6,6 +6,7 @@ namespace CapySwarm.Tests
     using TMPro;
     using UnityEditor;
     using UnityEngine;
+    using UnityEngine.EventSystems;
     using UnityEngine.UI;
     using static CapySwarm.Testing.Assertions;
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
@@ -104,6 +105,25 @@ namespace CapySwarm.Tests
 
             AssertString(confirmLabel.text).IsEqual("Confirm");
             AssertString(cancelLabel.text).IsEqual("Cancel");
+        }
+
+        [TestCase]
+        public void SelectDefaultAction_FocusesConfirmButton()
+        {
+            var eventSystemGo = new GameObject("EventSystem", typeof(EventSystem));
+            try
+            {
+                EventSystem eventSystem = eventSystemGo.GetComponent<EventSystem>();
+                var (modal, _, _, confirmButton, _, _, _) = Build();
+
+                modal.SelectDefaultAction(eventSystem);
+
+                AssertBool(eventSystem.currentSelectedGameObject == confirmButton.gameObject).IsTrue();
+            }
+            finally
+            {
+                Object.DestroyImmediate(eventSystemGo);
+            }
         }
 
         [TestCase]

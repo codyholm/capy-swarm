@@ -1,6 +1,7 @@
 using System;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using CapySwarm.Services;
 
@@ -39,6 +40,18 @@ namespace CapySwarm.UI
             if (_bodyLabel != null) _bodyLabel.text = body;
             if (_confirmButtonLabel != null) _confirmButtonLabel.text = confirmText;
             if (_cancelButtonLabel != null) _cancelButtonLabel.text = cancelText;
+        }
+
+        /// <summary>Moves keyboard/gamepad focus into the modal after its caller finishes setup.</summary>
+        public void SelectDefaultAction() => SelectDefaultAction(EventSystem.current);
+
+        internal void SelectDefaultAction(EventSystem eventSystem)
+        {
+            if (eventSystem != null && _confirmButton != null &&
+                _confirmButton.isActiveAndEnabled && _confirmButton.IsInteractable())
+            {
+                eventSystem.SetSelectedGameObject(_confirmButton.gameObject);
+            }
         }
 
         private void OnConfirmPressed()

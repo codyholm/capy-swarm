@@ -290,6 +290,10 @@ namespace CapySwarm.Game
                     camera.aspect = (float)width / height;
                     aspectOverridden = true;
                 }
+                // ScreenSpaceCamera canvases derive their rect from the target camera. The capture
+                // target/aspect were assigned synchronously above, so force responsive layout to
+                // consume those dimensions before this same-frame manual render.
+                Canvas.ForceUpdateCanvases();
                 camera.Render();
                 RenderTexture.active = renderTexture;
 

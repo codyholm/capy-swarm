@@ -12,6 +12,7 @@ using UnityEngine.UI;
 namespace CapySwarm.Validation
 {
     /// <summary>
+    /// resolution ... keep it as a permanent audit").
     /// Sweeps every scene under <c>Assets/CapySwarm/Content/Scenes/</c> and every prefab under <c>Assets/</c>, flagging
     /// any interactive <see cref="Selectable"/> (Button/Toggle/Slider/TMP_Dropdown — TMP_Dropdown
     /// derives from Selectable too, so one sweep covers all of them, plus anything added later) whose
@@ -28,17 +29,9 @@ namespace CapySwarm.Validation
     /// spot checks into one permanent, repo-wide audit rather than inventing a new measurement
     /// technique.
     ///
-    /// GATING STATUS (2026-07-10): the first run (report-mode) found 10 violations. 8 were a real
-    /// dev-tool oversight (GameSceneBuilder.BuildCycleRow's DemoLabPanel Prev/Next arrows, hardcoded to
-    /// 40x40 despite the row's own label-width formula already assuming 44 — fixed to 44x44). The
-    /// remaining 2 are TMP_Dropdown's own stock "Template" list-item internals
-    /// (SettingsModalPrefabBuilder.BuildJoystickModeDropdown calls TMPro's built-in
-    /// TMP_DefaultControls.CreateDropdown, not hand-authored sizing) — excluded via
-    /// <see cref="KnownExceptions"/> rather than silently resized, same "engine/library-owned, not our
-    /// authored content" reasoning <c>AssetAudit</c>'s own missing-reference check already applies to
-    /// built-in UnityEngine/TMPro types. With both resolved, this now folds into
-    /// <see cref="AssetAudit.Audit"/> as a real 6th check (see its own doc) — a violation fails the
-    /// default gate, not a separate report-only stage.
+    /// The audit has no Settings-specific allowlist. The Settings builder explicitly sizes the stock
+    /// TMP dropdown item and scrollbar to the same minimum as every project-authored control, so a
+    /// future regression in those nested controls fails the normal gate.
     ///
     /// Same "pure Validate(), separate Run() exit-code wrapper" split as
     /// <see cref="UiSceneValidator"/>/<see cref="AssetAudit"/> so this stays unit-testable without
@@ -217,30 +210,11 @@ namespace CapySwarm.Validation
                 if (rect.width < minSize || rect.height < minSize)
                 {
                     string hierarchyPath = GetHierarchyPath(selectable.transform, stopAt);
-                    if (KnownExceptions.Contains($"{assetPath}::{hierarchyPath}::{selectable.GetType().Name}"))
-                        continue;
-
                     result.Violations.Add(new Violation(assetPath, hierarchyPath,
                         selectable.GetType().Name, rect.width, rect.height, minSize));
                 }
             }
         }
-
-        // Narrowly-scoped exceptions, keyed by the full (assetPath, hierarchyPath, componentType) tuple
-        // — same convention as AssetAudit.KnownRuntimeWiredFields, so a violation on a DIFFERENT asset
-        // that happens to share a component/hierarchy name is never silently swallowed. Both entries
-        // are TMP_Dropdown's own stock "Template" list-item internals
-        // (SettingsModalPrefabBuilder.BuildJoystickModeDropdown calls TMPro's built-in
-        // TMP_DefaultControls.CreateDropdown, not hand-authored sizing) -- same class of "engine/
-        // library-owned, not our authored content" exclusion AssetAudit's own missing-reference check
-        // already applies to built-in UnityEngine/TMPro component types. Resizing TMP's default
-        // dropdown list-row height / scrollbar width is a design decision (list density vs. touch
-        // target), not a mechanical bump, so it is escalated rather than silently changed here.
-        private static readonly HashSet<string> KnownExceptions = new HashSet<string>
-        {
-            "Assets/CapySwarm/Content/Prefabs/UI/SettingsModal.prefab::SettingsModal/Panel/Content/JoystickModeDropdown/Template/Viewport/Content/Item::Toggle",
-            "Assets/CapySwarm/Content/Prefabs/UI/SettingsModal.prefab::SettingsModal/Panel/Content/JoystickModeDropdown/Template/Scrollbar::Scrollbar",
-        };
 
         // Identical to AssetAudit.GetHierarchyPath/UiSceneValidator.GetPath, plus an optional stop
         // boundary (used for prefab instances, where the true root is this audit's own scratch host
