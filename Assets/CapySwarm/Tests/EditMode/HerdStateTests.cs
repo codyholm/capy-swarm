@@ -6,7 +6,9 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
+    /// The pure herd brain (<see cref="HerdState"/>): arc-length follower placement, the
     /// buffered three-pass separation tick, growth/shrink bookkeeping, and the 500-cap path history.
+    /// All coordinates are GAMEPLAY PIXELS (the space the collision math consumes). Expected values
     /// are derived from GameConstants + the DefaultPlayer FormationProfile, NOT read back from the
     /// code under test:
     ///

@@ -52,7 +52,9 @@ namespace CapySwarm.Game.Abilities
             if (policy == null)
                 return Failed("Reroll policy is not available.");
 
-            // unseeded new Random() fallback (this call site is a live gap for any caller that
+            // Consolidate onto the shared DemoRng-aware source instead of an independent unseeded
+            // new Random() fallback (this call site is a live gap for any caller that doesn't
+            // already resolve DemoRng.Shared upstream).
             rng ??= GameRng.Shared;
             var candidates = GetEligibleCandidates(state);
             if (candidates.Count == 0)

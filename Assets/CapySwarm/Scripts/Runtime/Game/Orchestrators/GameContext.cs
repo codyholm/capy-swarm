@@ -18,11 +18,12 @@ namespace CapySwarm.Game.Orchestrators
 
     /// <summary>
     /// The mutable per-round shared state the plain-C# orchestrators read/write, injected by
-    /// <see cref="GameController"/> (decision D9: the MonoBehaviour is a thin shell; the frame logic
+    /// <see cref="GameController"/> (the MonoBehaviour is a thin shell; the frame logic
     /// lives in orchestrators). Holding it in one plain object — rather than reaching back into the
     /// MonoBehaviour — is what makes <see cref="CollisionsOrchestrator"/> unit-testable headless
     /// (the frame-order test constructs a GameContext directly).
     ///
+    /// COORDINATE CONVENTION: everything here is GAMEPLAY PIXELS (the space
     /// SpawnHelper/CollisionHelper/BattleHelper + HerdView's px API consume). <see cref="BoundsUnits"/>
     /// is the ONE view-units value (the arena's centered WorldBounds), used only to convert an
     /// obstacle collider's world position back to px for knockback via <see cref="UnitsToPx"/>.
@@ -54,6 +55,7 @@ namespace CapySwarm.Game.Orchestrators
         /// AbilitiesOrchestrator's RecordAbilityCast) — unconditional, every round, not just demo runs,
         /// mirroring how CapyTestLog/DemoReport are always called and gate themselves internally on
         /// their own Enable() flag. GameController wires this to --demo_capture_on_ability
+        /// — the handler itself is the no-op when that flag
         /// isn't set, so leaving this always-wired costs one cheap delegate check per cast.</summary>
         public Action<AbilityId, int, int> OnAbilityCast;
         public bool DemoHideUi;
@@ -76,6 +78,7 @@ namespace CapySwarm.Game.Orchestrators
 
         /// <summary>
         /// Bots hidden after defeat, with their scheduled respawn time (ElapsedTime + delay), IN
+        /// INSERTION ORDER (the order they were defeated). This was a
         /// <c>Dictionary&lt;HerdView, float&gt;</c>, whose iteration order followed
         /// <c>UnityEngine.Object.GetHashCode()</c> (instance-ID) buckets — non-deterministic across
         /// runs (the exact class the codebase eliminated elsewhere via HerdState's stable HerdId). A
@@ -231,6 +234,7 @@ namespace CapySwarm.Game.Orchestrators
             : new Rect(0f, 0f, 0f, 0f);
 
         // ==================== coordinate seam (CoordinateMap; WORLD space) ====================
+        // Consolidated into CoordinateMap (see its doc comment for the identity-invariant
         // that makes this WORLD-space conversion agree with ArenaLoader's root-LOCAL-space one).
 
         /// <summary>View units (centered, +Y up) → gameplay pixels (corner-origin, +Y down).</summary>

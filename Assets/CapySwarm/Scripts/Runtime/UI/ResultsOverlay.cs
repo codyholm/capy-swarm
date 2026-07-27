@@ -32,6 +32,7 @@ namespace CapySwarm.UI
         [SerializeField] private Button _homeButton;
         [SerializeField] private Button _shopButton;
 
+        // Dynamically-created mission/achievement labels (PopulateLines) need an
         // explicit font matching the rest of the panel (GameSceneBuilder's LiberationSans SDF)
         // rather than relying on whatever TMP_Settings.defaultFontAsset happens to resolve to.
         [SerializeField] private TMP_FontAsset _dynamicLabelFont;
@@ -107,12 +108,6 @@ namespace CapySwarm.UI
 
         private void OnRoundEnded(RoundState state, RoundResultSummary summary)
         {
-            // The "show panel + display score" decision is pure (ResultsFlow.OnRoundEnded) so it is
-            // EditMode-testable without a live TMP_Text/panel — see ResultsFlowTests.
-            // summary.FinalScore first (the persisted, authoritative value when a GlobalState
-            // applied the round), then state.FinalScore (already set by RoundFlowOrchestrator.EndRound
-            // before GlobalState.ApplyRoundResults runs), then a from-scratch computation as the
-            // last resort (headless harness with neither set).
             int finalScore = summary?.FinalScore
                 ?? state?.FinalScore
                 ?? GameConstants.CalculateScore(state?.MaxHerdSize ?? 0, state?.BotsDefeated ?? 0);
@@ -120,7 +115,8 @@ namespace CapySwarm.UI
             if (!action.ShowPanel)
                 return;
 
-            // GlobalState directly (the other pre-existing reduced-motion gap combat-juice closes).
+            // Route through the AnimationSettings facade instead of reading GlobalState directly,
+            // closing a reduced-motion gap.
             // Behaviorally identical when GlobalState exists (same field); AnimationSettings' own
             // defensive default (animate) matches this line's previous null-check default too.
             bool reducedMotion = !AnimationSettings.ShouldAnimate;
@@ -153,7 +149,8 @@ namespace CapySwarm.UI
             int bestScore = GlobalState.Instance.State.BestScore;
             var rank = RankHelper.GetRankFromScore(bestScore);
             _rankText.gameObject.SetActive(true);
-            // Deliberately doesn't prepend rank.Emoji — see ResultsFlow.GetBadgeCallout's doc for
+            // Name + progress-to-next (ResultsFlow.FormatRankBadge) + the tier's own color.
+            // Deliberately doesn't prepend a legacy rank emoji — see ResultsFlow.GetBadgeCallout's doc for
             // why (no emoji glyphs in the project's TMP font, confirmed via a real PlayMode gate run).
             _rankText.text = ResultsFlow.FormatRankBadge(rank, bestScore);
             _rankText.color = rank.GetColor();
@@ -176,6 +173,7 @@ namespace CapySwarm.UI
 
             if (GlobalState.Instance != null && summary != null)
             {
+                // GetArenaGoalOnly, NOT GetNextGoal - the rank
                 // badge (UpdateRankDisplay/ResultsFlow.FormatRankBadge) already shows rank
                 // progress-to-next, so the dangle must never repeat that same number. It shows the
                 // arena goal if one exists, else nothing (never falls back to the rank goal).
@@ -243,6 +241,7 @@ namespace CapySwarm.UI
                 label.alignment = TextAlignmentOptions.Center;
                 label.enableWordWrapping = true;
                 label.raycastTarget = false;
+                // Explicit font (else TMP falls back to TMP_Settings.defaultFontAsset).
                 if (font != null) label.font = font;
             }
         }
@@ -257,17 +256,16 @@ namespace CapySwarm.UI
                 _controller?.RestartRound();
         }
 
-        /// Arena is real navigation — routed through <see cref="SceneTransition"/>'s fade (Decision
-        /// Log: "fades wired EVERYWHERE"), not a raw <c>SceneManager.LoadScene</c>, the identical
-        /// pattern <see cref="OnHomePressed"/> already established and
-        /// <c>MainMenuController.OnTapToStart</c> got in the same wave.</summary>
+        /// <summary>Change Arena is real navigation — routed through <see cref="SceneTransition"/>'s
+        /// fade, not a raw <c>SceneManager.LoadScene</c>, the identical pattern
+        /// <see cref="OnHomePressed"/> and <c>MainMenuController.OnTapToStart</c> use.</summary>
         private void OnChangeArenaPressed()
         {
             if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
             SceneTransition.EnsureInstance().TransitionTo(SceneNames.ArenaSelect);
         }
 
-        /// through <see cref="SceneTransition"/>'s fade (Decision Log: "fades wired EVERYWHERE"),
+        /// <summary>Home is real navigation — routed through <see cref="SceneTransition"/>'s fade,
         /// not a raw <c>SceneManager.LoadScene</c>.</summary>
         private void OnHomePressed()
         {
@@ -275,8 +273,10 @@ namespace CapySwarm.UI
             SceneTransition.EnsureInstance().TransitionTo(SceneNames.MainMenu);
         }
 
-        /// scene-flow smoke suite caught. Same real-navigation pattern as
-        /// <see cref="OnHomePressed"/>/<see cref="OnChangeArenaPressed"/>.</summary>
+        /// <summary>Real navigation to SkinsShop.unity, same pattern as
+        /// <see cref="OnHomePressed"/>/<see cref="OnChangeArenaPressed"/>. This button was left on the
+        /// pre-SkinsShop <c>RequestSceneChange</c> stub long after that scene shipped — a gap the
+        /// scene-flow smoke suite caught.</summary>
         private void OnShopPressed()
         {
             if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);

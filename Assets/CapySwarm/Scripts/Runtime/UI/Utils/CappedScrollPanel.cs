@@ -20,6 +20,7 @@ namespace CapySwarm.UI
         [SerializeField] private RectTransform _scrollContent;
         [SerializeField] private LayoutElement _viewportLayout;
         [SerializeField] private Selectable _initialSelection;
+        [SerializeField] private Graphic _overflowHint;
         [SerializeField] private float _surfaceMaxWidth = MenuSurfaceLayout.SettingsMaxWidth;
 
         private bool _isRefreshing;
@@ -285,6 +286,11 @@ namespace CapySwarm.UI
 
                 if (_scrollRect.vertical != metrics.Overflows)
                     _scrollRect.vertical = metrics.Overflows;
+                // Toggling the component instead of its GameObject leaves the hint row's height
+                // reserved in either state, so revealing it cannot invalidate the fixedChromeHeight
+                // this same pass already measured to decide Overflows.
+                if (_overflowHint != null && _overflowHint.enabled != metrics.Overflows)
+                    _overflowHint.enabled = metrics.Overflows;
                 LayoutRebuilder.ForceRebuildLayoutImmediate(_panelContent);
                 if (preserveScrollPosition)
                 {

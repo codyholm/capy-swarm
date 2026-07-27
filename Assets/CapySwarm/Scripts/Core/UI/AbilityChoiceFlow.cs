@@ -5,7 +5,7 @@ namespace CapySwarm.UI
         public const int AutoPickIndex = 0;
 
         /// <summary>Whether the unscaled auto-pick deadline has elapsed. Unscaled because the overlay is
-        /// Orientation "Pause semantics" paragraph).</summary>
+        /// shown WHILE <c>Time.timeScale = 0</c>, which the pause scaffold sets.</summary>
         public static bool ShouldAutoPick(float elapsedUnscaledSeconds, float autoPickSeconds)
             => elapsedUnscaledSeconds >= autoPickSeconds;
 

@@ -30,7 +30,7 @@ namespace CapySwarm.Game
         /// <param name="mode">Current game mode (Battle uses GameMode.Endless)</param>
         /// <param name="pressureLevel">Endless pressure level (used to scale Battle aggressiveness)</param>
         /// <param name="rng">Optional explicit RNG (tests inject a deterministic Random); when null,
-        /// falls back to the unified <see cref="GameRng"/> facade (decision D2).</param>
+        /// falls back to the unified <see cref="GameRng"/> facade.</param>
         /// <returns>Normalized movement direction</returns>
         public static Vector2 ChooseDirection(
             Vector2 botPos,
@@ -199,7 +199,7 @@ namespace CapySwarm.Game
         /// <summary>
         /// Returns <paramref name="rng"/>.NextDouble() when an explicit RNG is supplied (tests
         /// inject a deterministic Random subclass); otherwise routes through the unified
-        /// <see cref="GameRng"/> facade (decision D2) so production bot AI never touches
+        /// <see cref="GameRng"/> facade so production bot AI never touches
         /// UnityEngine.Random or an ad-hoc fallback Random directly.
         /// </summary>
         private static double NextDouble(Random rng) => rng != null ? rng.NextDouble() : GameRng.NextFloat();

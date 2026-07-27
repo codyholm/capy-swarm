@@ -8,8 +8,10 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
+    /// The pooled Pickup prefab family (Food/Coin/Shield/Energy, baked by
     /// <c>CapySwarm.Editor.Build.PickupAssetBuilder</c>) and <see cref="PickupPool"/>'s
     /// acquire/release/prewarm bookkeeping. No collision/collection logic is exercised here (that's
+    /// <c>CollisionsOrchestrator</c>'s scope) — these tests only cover the pool's own lifecycle and
     /// the visual prefab structure, matching the level of coverage <c>MallArenaAuthoringTests</c> gives the
     /// Mall prefab family.
     ///
@@ -110,13 +112,13 @@ namespace CapySwarm.Tests
         public void AllFourPrefabs_ShareQ3sBakedPropShadowSprite()
         {
             var sharedShadow = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png");
-            Assert.IsNotNull(sharedShadow, "requirement's shared shadow bake must exist.");
+            Assert.IsNotNull(sharedShadow, "the shared shadow bake must exist.");
 
             foreach (PickupType type in new[] { PickupType.Food, PickupType.Coin, PickupType.Shield, PickupType.Energy })
             {
                 var pickup = LoadPrefab(type);
                 Assert.AreEqual(sharedShadow, pickup.Shadow.sprite,
-                    $"{type}'s shadow must reuse the shared bake (earlier requirement decision), not a new one.");
+                    $"{type}'s shadow must reuse the shared bake, not a new one.");
             }
         }
 

@@ -12,6 +12,7 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
+    /// Proves the mid-run goal-completion coin bonus reconciles through
     /// <see cref="GlobalState.ApplyRoundResults"/> exactly once, with no double-count -- the bonus
     /// lands directly in <c>RoundState.CoinsCollected</c> (RunGoalsOrchestratorTests pins that part),
     /// and this file pins that the SAME field is what ApplyRoundResults banks, exactly once, and that

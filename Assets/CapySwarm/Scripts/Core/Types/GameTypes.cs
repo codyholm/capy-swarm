@@ -76,8 +76,6 @@ namespace CapySwarm.Types
         CookingStation,
         Crate,
         Barrel,
-        // TikiBar/Lounger(+Alt)/Umbrella/FlamingoFloat+DuckFloat/BeachBall*/PoolLadder/DivingBoard/
-        // Cooler obstacle props.
         TikiBar,
         Lounger,
         Umbrella,

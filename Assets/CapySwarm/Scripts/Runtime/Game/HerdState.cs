@@ -35,8 +35,9 @@ namespace CapySwarm.Game
         private int[] _followerColBuffer = System.Array.Empty<int>();
         private readonly Dictionary<int, int> _followerIndexByGridKey = new Dictionary<int, int>();
 
-        // across calls the same way the three-pass buffers above are (demo/autotest diagnostics only,
-        // called once per bot per snapshot -- not a hot path, but no reason to allocate every call).
+        // Scratch buffer for ComputeOverlapMetrics, reused across calls the same way the three-pass
+        // buffers above are (demo/autotest diagnostics only, called once per bot per snapshot -- not a
+        // hot path, but no reason to allocate every call).
         private readonly List<Vector2> _overlapMetricsScratch = new List<Vector2>();
 
         // Size layers (shared by herd simulation and presentation): Layer 2 category scales + Layer 3 multiplier.
@@ -94,6 +95,7 @@ namespace CapySwarm.Game
         public float FollowerVisualScale
             => GameConstants.GetCharacterVisualScale(_isPlayer, _enemyType, _followerCategoryScale) * _sizeMultiplier;
 
+        // Effective radii in GAMEPLAY PIXELS (fed to the pickup/battle collision math via HerdView).
         public float EffectiveCollisionRadius => GameConstants.SegmentRadius * _collisionScale;
 
         public float GetEffectiveLeaderRadius()

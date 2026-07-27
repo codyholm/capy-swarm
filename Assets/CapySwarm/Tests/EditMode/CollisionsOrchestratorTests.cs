@@ -9,7 +9,8 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
-    /// (mapping 02 §7): when eating food GROWS the herd, the player segment-position cache is
+    /// The load-bearing frame-order invariant: when eating food GROWS the herd, the player
+    /// segment-position cache is
     /// refreshed the SAME tick, so a coin sitting exactly at the newly-added follower's formation
     /// slot is collected in that same frame's coin pass.
     ///
@@ -71,7 +72,7 @@ namespace CapySwarm.Tests
             Assert.IsFalse(IsActive(pool, food), "the food at the leader should have been collected");
             Assert.IsFalse(IsActive(pool, coin),
                 "the coin at the NEW follower's slot must be collected the same tick — the segment cache " +
-                "was refreshed after food growth (mapping 02 §7)");
+                "was refreshed after food growth");
             Assert.AreEqual(1, ctx.State.CoinPickupsCollected,
                 "the real coin collision must advance pickup-only mission progress.");
             Assert.AreEqual(1, ctx.State.CoinsCollected,

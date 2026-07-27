@@ -43,7 +43,7 @@ namespace CapySwarm.Game
             }
 
             // Speed increase: first increase at t=90 (60 + 30s offset from bot spawn), then every
-            // 60s thereafter. Catch-up while loop (D5) — each iteration recomputes its own next
+            // 60s thereafter. Catch-up while loop — each iteration recomputes its own next
             // threshold since the first gap (90s) differs from the steady-state interval (60s).
             float speedStartTime = GameConstants.EndlessBotSpawnInterval + GameConstants.EndlessSpeedIncreaseOffset; // 60 + 30 = 90
             while (state.CurrentSpeedMultiplier < GameConstants.EndlessMaxSpeedMultiplier)

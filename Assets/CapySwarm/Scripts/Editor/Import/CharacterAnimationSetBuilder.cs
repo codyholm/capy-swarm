@@ -72,7 +72,7 @@ namespace CapySwarm.Editor.Import
             BuildSkins();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("CharacterAnimationSetBuilder: rebuilt Capybara + Hedgehog + 8 earlier species + catalog + 5 player skins.");
+            Debug.Log("CharacterAnimationSetBuilder: rebuilt Capybara + Hedgehog + 8 enemy species + catalog + 5 player skins.");
         }
 
         /// <summary>Headless -executeMethod entry point. Exits the editor with 0 (ok) / 1 (fail).</summary>
@@ -98,7 +98,7 @@ namespace CapySwarm.Editor.Import
                 AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
 
-                Debug.Log("CharacterAnimationSetBuilder: BuildAll complete (Capybara + Hedgehog + 8 earlier species + catalog + 5 player skins).");
+                Debug.Log("CharacterAnimationSetBuilder: BuildAll complete (Capybara + Hedgehog + 8 enemy species + catalog + 5 player skins).");
                 Console.WriteLine("character_anim_builder: OK");
                 exit = 0;
             }
@@ -147,6 +147,7 @@ namespace CapySwarm.Editor.Import
         }
 
         // --- EnemyAnimationCatalog: EnemyType -> CharacterAnimationSet dispatch consumed by HerdView.
+        // Registers every species this builder authors (Hedgehog + the 8 enemy species) so the
         // registry-completeness EditMode test (CharacterImportValidatorTests) has a single source of
         // truth to check against EnemyTypes.Configs.Keys.
         private static void BuildEnemyAnimationCatalog()

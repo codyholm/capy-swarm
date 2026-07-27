@@ -11,12 +11,14 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
+    /// End-to-end coverage for the five demo-flag ability-automation flags
     /// (--demo_force_ability/--demo_force_ability_tier/--demo_ability_plan/
     /// --demo_open_ability_choice_at/--demo_reroll_before_pick), driven the SAME way
     /// <see cref="DemoRuntimeCoreTests"/> drives them: load the real Game scene once (additive,
     /// EditMode — no PlayMode coroutine needed), call <c>StartRound</c> directly, and invoke the
     /// private <c>FixedUpdate</c> via reflection for however many ticks a test needs. Verifies the
     /// OBSERVABLE effect (tier granted, threshold advanced, telemetry emitted) — the same "silent
+    /// no-op" trap that every ability wiring has to avoid.
     /// </summary>
     [TestFixture]
     public sealed class DemoAbilityAutomationTests
@@ -259,14 +261,13 @@ namespace CapySwarm.Tests
             StringAssert.Contains("source=demo_flag", rerollLine);
         }
 
-        // ==================== review fixes (adversarial review) ====================
-
         [Test]
         public void OpenAbilityChoiceAt_WithEveryAbilityMaxed_AdvancesThresholdButEmitsNoPhantomChoiceTelemetry()
         {
-            // Review fix SHOULD-FIX 1: a --demo_ability_plan that maxes all 6 abilities before an
+            // A --demo_ability_plan that maxes all 6 abilities before an
             // --demo_open_ability_choice_at fires makes RollChoices return empty. RunDemoAbilityChoice
             // must early-return WITHOUT emitting ability_choice_opened/ability_choices_rolled (a phantom
+            // choice never shown) — the same protection OpenChoice was fixed to give the parser's
             // counter-match. Both the plan (@0) and the open-at (@0) resolve on the first FixedUpdate,
             // plan-loop before open-at, so by the time open-at rolls, every ability is at max tier.
             DemoMode.ArgsProvider = new CapyDemoArgsProvider(
@@ -279,7 +280,7 @@ namespace CapySwarm.Tests
             InvokeFixedUpdate(controller);
 
             Assert.AreEqual(0, CountLines(" event=ability_choice_opened "),
-                "an empty demo-flag roll (every ability maxed) must emit NO ability_choice_opened (SHOULD-FIX 1).");
+                "an empty demo-flag roll (every ability maxed) must emit NO ability_choice_opened.");
             Assert.AreEqual(0, CountLines(" event=ability_choices_rolled "),
                 "an empty demo-flag roll must emit NO ability_choices_rolled.");
             Assert.AreEqual(0, DemoReport.GetCounter("ability_picks"),
@@ -289,7 +290,7 @@ namespace CapySwarm.Tests
         [Test]
         public void DemoAbilityAutomation_IsDeferredWhileAChoiceIsOpen_ThenFiresOnceItCloses()
         {
-            // Review fix SHOULD-FIX 4: GameController step 12b (_demoAbilities.Tick) is guarded on
+            // GameController step 12b (_demoAbilities.Tick) is guarded on
             // !IsChoosingAbility (step 11b can open the threshold overlay on the SAME FixedUpdate), so a
             // scheduled demo pick must NOT double-fire on top of an open choice — and, crucially, must be
             // DEFERRED not dropped (nothing latches while a choice is open, so it fires on the first later
@@ -304,7 +305,7 @@ namespace CapySwarm.Tests
             SetChoosingAbility(controller, true);
             InvokeFixedUpdate(controller);
             Assert.AreEqual(chosenBefore, controller.Context.State.AbilitiesChosen,
-                "while a choice is open the scheduled demo pick must be DEFERRED, not fire a second pick (SHOULD-FIX 4).");
+                "while a choice is open the scheduled demo pick must be DEFERRED, not fire a second pick.");
 
             SetChoosingAbility(controller, false);
             InvokeFixedUpdate(controller);

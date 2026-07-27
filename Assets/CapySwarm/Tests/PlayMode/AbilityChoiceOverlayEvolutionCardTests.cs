@@ -13,16 +13,17 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
 
     /// <summary>
+    /// Scene-level proof that a real, builder-wired ability card renders the evolution
     /// treatment. <c>AbilityChoiceOverlayCardTests</c> (EditMode) already pins
     /// <c>ApplyCardContent</c>'s branch logic against hand-constructed views; this test additionally
     /// proves <c>GameSceneBuilder.BuildAbilityCard</c>'s Frame/Header wiring survives a real scene
     /// load, following the <c>AbilityChoiceOverlayFlowTests</c> load/threshold-cross pattern.
     ///
     /// NOTE: this test requires the <c>CapySwarm/Rebuild Game Scene</c> regen (GameSceneBuilder) to
-    /// have run against this PR's Frame/Header additions -- it fails against the pre-regen
+    /// have run against the Frame/Header additions -- it fails against a pre-regen
     /// <c>Game.unity</c>, whose ability cards have no Frame/Header at all.
     ///
-    /// [Timeout] guards against a specific failure mode found and root-caused in fix-cycle round 3:
+    /// [Timeout] guards against a specific failure mode:
     /// this test intentionally ends with the overlay still open, which leaked Time.timeScale=0 (see
     /// TearDown) into whatever PlayMode test loaded a scene next, hanging IT rather than this test.
     /// TearDown's reset is the actual fix; [Timeout] stays as a belt-and-suspenders bound in case a
@@ -55,7 +56,7 @@ namespace CapySwarm.Tests
         [UnityTearDown]
         public IEnumerator TearDown()
         {
-            // ROOT CAUSE of the fix-cycle round-3 hang (localized by the qa lane, corroborated here):
+            // ROOT CAUSE of a cross-test hang:
             // this test deliberately ends with the ability overlay still OPEN (it asserts card content
             // without ever picking), so SetPaused(true) is still in effect and Time.timeScale is still
             // 0 when TearDown runs. Time.timeScale is a global ENGINE setting, not scene-scoped --

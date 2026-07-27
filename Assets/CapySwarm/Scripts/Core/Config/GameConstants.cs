@@ -149,14 +149,16 @@ public static class GameConstants
     /// <summary>Knockback distance applied to the player on bot battle contact.</summary>
     public const float BotBattleKnockback = 50f;
 
+    // ==================== COMBAT JUICE ====================
 
     /// <summary>Peak scale multiplier for the player's PulseLeader "hop" specifically on a full herd
-    /// polish." Placeholder tuning value.</summary>
+    /// defeat (bigger than the routine per-exchange win pulse). Placeholder tuning value.</summary>
     public const float DefeatCelebrationPulseScale = 1.45f;
 
     // ==================== HERD PHYSICS ====================
-    // nothing — real row spacing is HerdState.GetRowSpacingPx via FormationProfile, already tested.
-    // Removed alongside the dead self-validating block in ScalingArchitectureTests.)
+    // (An orphaned `FormationRowSpacingIndex` constant used to live here but was wired to nothing —
+    // real row spacing is HerdState.GetRowSpacingPx via FormationProfile, already tested. Removed
+    // alongside the dead self-validating block in ScalingArchitectureTests.)
 
     // Lateral spacing multiplier (fraction of rendered footprint between column centers).
     // The rendered footprint is derived from measured SpriteFrames footprint; fallback is

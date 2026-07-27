@@ -73,6 +73,8 @@ namespace CapySwarm.Tests
             Assert.AreEqual(1, snapshots[0]["energy_spawn_rate_level"]);
             Assert.AreEqual(1.25f, (float)snapshots[0]["speed_multiplier"], 1e-6f);
 
+            // bot_metrics is populated (one row per bot) instead of staying absent, per
+            // HerdView.ComputeOverlapMetrics.
             // segments/overlap_pairs are asserted structurally rather than pinned to a specific number:
             // SpawnBotAt rolls a random starting follower count (GameConstants.BotStartingSizeMin/Max),
             // so the exact geometry (and therefore overlap_pairs/min_separation_ratio/max_penetration_px)

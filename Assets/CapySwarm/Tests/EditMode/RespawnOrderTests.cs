@@ -9,10 +9,12 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
+    /// Pending-bot-respawn processing order is deterministic (insertion order).
     ///
     /// <see cref="GameContext.PendingBotRespawns"/> was a <c>Dictionary&lt;HerdView, float&gt;</c>, whose
     /// iteration order followed <c>UnityEngine.Object.GetHashCode()</c> (instance-ID) buckets —
     /// non-deterministic across runs (the exact class the codebase eliminated elsewhere via
+    /// HerdState's stable HerdId). It was restructured into an insertion-ordered
     /// <c>List&lt;(HerdView, float)&gt;</c>, so <see cref="BotAIOrchestrator.ProcessPendingBotRespawns"/>
     /// respawns bots in the order they were defeated. This test pins that order: three bots scheduled
     /// (same dueTime, simultaneous readiness) in a chosen insertion order respawn in THAT order.

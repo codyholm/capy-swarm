@@ -4,6 +4,7 @@ namespace CapySwarm.Tests
     using System.Collections.Generic;
     using System.IO;
     using System.Linq;
+    using System.Reflection;
     using NUnit.Framework;
     using UnityEngine;
     using CapySwarm.Config;
@@ -746,6 +747,81 @@ namespace CapySwarm.Tests
             {
                 if (secondGO != null) UnityEngine.Object.DestroyImmediate(secondGO);
             }
+        }
+
+        // ==================== DevFlags seam ====================
+
+        [Test]
+        public void Awake_PublishesItselfAsTheProgressionHelperDevFlagsSeam()
+        {
+            var gs = CreateGlobalState();
+
+            Assert.AreSame(gs, ProgressionHelper.DevFlags);
+        }
+
+        // Guards the fixture-order hazard this class doc warns about: without the OnDestroy
+        // restore, the static would keep pointing at a destroyed GlobalState after this test
+        // (or any other fixture) tears its instance down, so the seam would keep serving that
+        // torn-down instance's last ShowSpriteShowcase value instead of falling back to off —
+        // which would break SpriteShowcaseArenaAuthoringTests' _ByDefaultDevFlags tests depending
+        // on run order.
+        //
+        // The headless batchmode EditMode runner does not reliably invoke OnDestroy for a
+        // script-built GameObject on DestroyImmediate — the same hazard this fixture's SetUp/
+        // TearDown comments document, and the one GameControllerPlayerSpeedEffectLifecycleTests
+        // works around by invoking the private lifecycle method directly. This test does the
+        // same: drive the production OnDestroy restore explicitly, so the assertions exercise
+        // the real restore (not the test-only ResetForTests seam). Production code is unchanged;
+        // the restore is correct and is the Play Mode / scene-teardown mechanism invoked here by
+        // reflection because the engine callback is not.
+        [Test]
+        public void OnDestroy_RestoresTheDefaultDevFlagsSeam()
+        {
+            var gs = CreateGlobalState();
+            Assert.AreSame(gs, ProgressionHelper.DevFlags);
+
+            // Dev-enable the flag so the restore has a real value to zero out — the defect is a
+            // torn-down instance left serving a modified (ON) flag rather than the default off.
+            gs.ShowSpriteShowcase = true;
+            Assert.IsTrue(ProgressionHelper.DevFlags.ShowSpriteShowcase);
+
+            InvokeOnDestroy(gs);
+
+            Assert.IsNull(GlobalState.Instance);
+            Assert.IsInstanceOf<DefaultDevFlags>(ProgressionHelper.DevFlags);
+            Assert.IsFalse(ProgressionHelper.DevFlags.ShowSpriteShowcase);
+        }
+
+        // Drives a MonoBehaviour's private OnDestroy directly, working around the headless EditMode
+        // runner not invoking the engine callback for a script-built GameObject on DestroyImmediate
+        // (mirrors GameControllerPlayerSpeedEffectLifecycleTests.InvokePrivateLifecycle). Today
+        // GlobalState.OnDestroy only mutates the static Instance + ProgressionHelper.DevFlags seam,
+        // so invoking it while the object is still alive is behaviorally identical to the real
+        // callback; this comment flags that for any future maintainer who adds native-state work.
+        private static void InvokeOnDestroy(GlobalState target)
+        {
+            MethodInfo method = typeof(GlobalState).GetMethod(
+                "OnDestroy",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(method, "GlobalState must define OnDestroy for the seam restore.");
+            method.Invoke(target, null);
+        }
+
+        // This is A4's automated half: it proves the showcase card's Play button actually goes
+        // live off the published seam, not just that the seam holds a reference.
+        [Test]
+        public void ShowSpriteShowcase_DrivesTheShowcaseUnlockPredicate_ThroughThePublishedSeam()
+        {
+            var gs = CreateGlobalState();
+            var state = new GamePersistentState();
+
+            Assert.IsFalse(ProgressionHelper.IsEndlessArenaUnlocked(state, ArenaId.SpriteShowcase));
+            Assert.IsFalse(ProgressionHelper.IsArcadeArenaUnlocked(state, ArenaId.SpriteShowcase));
+
+            gs.ShowSpriteShowcase = true;
+
+            Assert.IsTrue(ProgressionHelper.IsEndlessArenaUnlocked(state, ArenaId.SpriteShowcase));
+            Assert.IsTrue(ProgressionHelper.IsArcadeArenaUnlocked(state, ArenaId.SpriteShowcase));
         }
 
         private static RoundState BuildRound(ArenaId arenaId, GameMode mode, int finalScore)

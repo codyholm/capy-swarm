@@ -9,6 +9,7 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
+    /// <see cref="CollisionsOrchestrator"/> end-to-end through the ORCHESTRATOR
     /// (not just <see cref="BattleHelper"/> in isolation). Mirrors the <see cref="BattleHelperTests"/>
     /// branches — player-bigger / equal / bot-bigger battle application, defeat → coins + respawn
     /// scheduling, shield grant + <c>TryAbsorbIncomingHit</c>, and obstacle bump → knockback — driving
@@ -349,6 +350,7 @@ namespace CapySwarm.Tests
             }
         }
 
+        // ============================== DefeatBurst hook ==============================
 
         [Test]
         public void Battle_Defeat_FiresBotDefeatedWithTheDefeatedBotsLeaderPosition()

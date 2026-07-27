@@ -37,7 +37,7 @@ namespace CapySwarm.UI
         public static GlowStyle SettingsToggleOff() => Palette.SettingsToggleOff;
 
         /// <summary>Button style for a given interaction state (normal/hover/pressed/disabled) —
-        /// the gold arcade CTA family, mapping 04 §3.</summary>
+        /// the gold arcade CTA family.</summary>
         public static GlowStyle ButtonStyle(ButtonVisualState state)
         {
             switch (state)
@@ -107,7 +107,7 @@ namespace CapySwarm.UI
     }
 
     /// <summary>Button interaction states for <see cref="StyleFactory.ButtonStyle"/> — mirrors the
-    /// btn_normal/btn_hover/btn_pressed/btn_disabled family (mapping 04 §3); intentionally excludes
+    /// btn_normal/btn_hover/btn_pressed/btn_disabled family; intentionally excludes
     /// btn_secondary (cyan) since that's a distinct button KIND, not an interaction state of the gold
     /// CTA, and is exposed directly as <see cref="StyleFactory.BtnSecondary"/>.</summary>
     public enum ButtonVisualState

@@ -39,6 +39,7 @@ namespace CapySwarm.Tests
             var settingsModalTemplate = _settingsModalTemplateGo.AddComponent<SettingsModal>();
             SetField(_pause, "_settingsModalPrefab", _settingsModalTemplateGo);
 
+            // The Settings template's OWN nested TutorialOverlay prefab
             // reference, so the three-deep Pause->Settings->Tutorial chain tests below can exercise
             // it. Bare stand-in (no internal wiring needed): these tests only reach TutorialOverlay
             // via RequestClose()/HasActiveNestedOverlay, never a button click on the clone itself.
@@ -105,6 +106,7 @@ namespace CapySwarm.Tests
                 "Close must restore timeScale = 1 even though it was frozen when Close ran.");
         }
 
+        // ==================== settings ====================
 
         [Test]
         public void SettingsButtonPressed_NoCanvasAncestor_FallsBackToPauseMenusOwnTransform_AndKeepsThePauseMenuVisible()
@@ -113,6 +115,7 @@ namespace CapySwarm.Tests
             // hierarchy only in that respect) — OnSettingsButtonPressed's GetComponentInParent<Canvas>()
             // lookup finds nothing, so it falls back to instantiating under PauseMenu's own transform.
             // See SettingsButtonPressed_WithACanvasAncestor_... below for the real-scene raycast fix
+            // this fallback exists alongside.
             _pause.Open();
 
             InvokePrivate(_pause, "OnSettingsButtonPressed");
@@ -127,6 +130,7 @@ namespace CapySwarm.Tests
         [Test]
         public void SettingsButtonPressed_WithACanvasAncestor_InstantiatesAsTheLastSiblingOfTheCanvasRoot_NotNestedUnderPauseMenu()
         {
+            // GameSceneBuilder.BuildHud constructs PauseMenu BEFORE TopBar/
             // Results/the ability overlay/DemoLab panel, so a modal nested under PauseMenu's OWN
             // transform (the old behavior) still sat in an EARLIER canvas subtree than those later HUD
             // siblings — Unity draws and raycasts later siblings on top, so TopBar's pause button
@@ -207,6 +211,7 @@ namespace CapySwarm.Tests
         [Test]
         public void Close_WhileSettingsModalOpen_DismissesTheModalOnly_LeavesTheGameFrozen()
         {
+            // Mirror direction of the test above: PauseMenu.Close()
             // is public and directly callable (Resume button, or the shell's own Escape routing) — the
             // bug this pins is calling it while a nested Settings modal is still open. Before the fix,
             // this unconditionally hid the pause panel and resumed gameplay (Time.timeScale = 1) while
@@ -221,7 +226,7 @@ namespace CapySwarm.Tests
             Assert.IsTrue(_pause.IsOpen, "Close() while a nested modal is open must dismiss the modal, not the pause menu underneath it.");
             Assert.IsTrue(_panel.activeSelf, "The pause panel must stay visible — Close() must not have resumed gameplay.");
             Assert.AreEqual(0f, Time.timeScale, "The game must stay paused — dismissing the modal is not the same as Resume.");
-            Assert.IsTrue(modal == null, "The modal itself must be dismissed/destroyed by this call, per current design-ordering (Escape/Close dismisses the topmost overlay first).");
+            Assert.IsTrue(modal == null, "The modal itself must be dismissed/destroyed by this call — Escape/Close dismisses the topmost overlay first.");
         }
 
         [Test]
@@ -240,7 +245,8 @@ namespace CapySwarm.Tests
             Assert.AreEqual(1f, Time.timeScale, "Time.timeScale must be restored to 1 once actually resumed.");
         }
 
-        // Adversarial review BLOCKER: the #33 escape-bug class recurring one level deeper once
+        // ==================== three-deep: Pause -> Settings -> Tutorial ====================
+        // The same escape-bug class recurring one level deeper once
         // TutorialOverlay could stack on top of Settings. Close()/Escape must peel the TOPMOST
         // overlay first — Tutorial, THEN Settings, THEN Pause — one layer per call, mirroring the
         // two-deep chain above exactly.

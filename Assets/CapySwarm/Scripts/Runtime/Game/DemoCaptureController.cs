@@ -11,10 +11,10 @@ namespace CapySwarm.Game
     /// GameController owns an instance, attaches context once via <see cref="AttachContext"/>,
     /// then calls <see cref="TickCapture(Camera, float)"/> each physics frame.
     ///
-    /// camera-targeted RenderTexture render + readback, see its doc comment for why this is
-    /// deliberately NOT async). The capture-budget bookkeeping (Initialize/TickCapture/CaptureNow/
-    /// CaptureIndex/PeriodicCaptureCount/PeriodicCaptureLimit) was already load-bearing for
-    /// to be a no-op behind it.
+    /// <see cref="CaptureFrame"/> is a fully synchronous camera-targeted RenderTexture render +
+    /// readback; see its doc comment for why this is deliberately NOT async. The capture-budget
+    /// bookkeeping (Initialize/TickCapture/CaptureNow/CaptureIndex/PeriodicCaptureCount/
+    /// PeriodicCaptureLimit) is load-bearing for <c>DemoCaptureControllerTests</c>.
     /// </summary>
     public sealed class DemoCaptureController
     {
@@ -38,7 +38,7 @@ namespace CapySwarm.Game
         /// <summary>
         /// Initialize the capture controller with output settings.
         /// </summary>
-        /// <param name="captureDir">Directory path (can be assets://, persistent://, or absolute)</param>
+        /// <param name="captureDir">Absolute path or path relative to the Unity Assets directory</param>
         /// <param name="everyFrames">Capture every N frames (minimum 1)</param>
         /// <param name="count">Total number of frames to capture</param>
         public void Initialize(string captureDir, int everyFrames, int count)
@@ -176,7 +176,8 @@ namespace CapySwarm.Game
                     return;
                 }
 
-                // graphics device, and calling Camera.Render() with no device is a native SIGSEGV on
+                // -nographics batchmode never initializes a graphics device, and calling
+                // Camera.Render() with no device is a native SIGSEGV on
                 // this Unity version -- not a catchable .NET exception. The actual skip lives in the
                 // primitive below; this pre-check only owns the once-per-run diagnostic + warn (both
                 // read instance state a static primitive cannot).
@@ -223,7 +224,7 @@ namespace CapySwarm.Game
         /// The stateless synchronous capture primitive: render <paramref name="camera"/> to a
         /// RenderTexture, read it back, and write a PNG to <paramref name="capturePath"/>. Returns
         /// <c>true</c> iff a PNG was written; returns <c>false</c> (no throw) when a real frame cannot
-        /// be produced — a null camera, no graphics device (<c>-nographics</c> batchmode, D-DT-16), no
+        /// be produced — a null camera, no graphics device (<c>-nographics</c> batchmode), no
         /// pixels, or a write failure. This is the ONE camera→PNG render path in the repo: the demo
         /// capture flow reaches it through <see cref="CaptureFrame"/> (with all its <c>_busy</c>/budget/
         /// metadata bookkeeping), and the UI capture harness (<c>UiCaptureHarness</c>) calls it directly.
@@ -245,7 +246,7 @@ namespace CapySwarm.Game
                 return false;
 
             // Skip BEFORE touching the camera: Camera.Render() with no device is a native SIGSEGV, not
-            // a catchable exception, so the render's own try/catch below never gets to run (D-DT-16).
+            // a catchable exception, so the render's own try/catch below never gets to run.
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 return false;
 
@@ -336,7 +337,7 @@ namespace CapySwarm.Game
 
         /// <summary>
         /// Resolves a capture directory path to an absolute filesystem path.
-        /// Handles assets://, persistent://, and relative paths.
+        /// Relative paths are resolved beneath the Unity Assets directory.
         /// </summary>
         internal static string ResolveCaptureDirectory(string requestedDir)
         {
@@ -344,11 +345,6 @@ namespace CapySwarm.Game
                 return null;
 
             string dir = requestedDir.Trim();
-
-            if (dir.StartsWith("assets://", StringComparison.Ordinal))
-                return Path.Combine(Application.dataPath, dir.Substring("assets://".Length));
-            if (dir.StartsWith("persistent://", StringComparison.Ordinal))
-                return Path.Combine(Application.persistentDataPath, dir.Substring("persistent://".Length));
 
             if (Path.IsPathRooted(dir))
                 return dir;

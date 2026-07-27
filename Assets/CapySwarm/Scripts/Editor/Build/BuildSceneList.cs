@@ -4,6 +4,7 @@ using UnityEditor;
 namespace CapySwarm.Editor.Build
 {
     /// <summary>
+    /// Single source of truth for the FULL build scene list, in shipped-flow order.
     ///
     /// Each scene builder (<see cref="BootstrapSceneBuilder"/>/<see cref="MainMenuSceneBuilder"/>/
     /// <see cref="ArenaSelectSceneBuilder"/>/<see cref="SkinsShopSceneBuilder"/>/
@@ -11,6 +12,7 @@ namespace CapySwarm.Editor.Build
     /// (append-if-missing, so re-running any single builder alone stays safe) — but that per-builder
     /// convention only guarantees PRESENCE, not ORDER: the list historically reflected whatever order
     /// the builders happened to run in, not the shipped Bootstrap -&gt; MainMenu -&gt; ArenaSelect -&gt;
+    /// SkinsShop -&gt; Game flow. <see cref="ApplyCanonicalOrder"/> is the one place that
     /// resets the list to the exact shipped order — <see cref="BuildScripts"/> calls it before every
     /// real build, and it's re-runnable any time the list drifts (e.g. after rebuilding one scene in
     /// isolation re-appends it at the END instead of its canonical position).

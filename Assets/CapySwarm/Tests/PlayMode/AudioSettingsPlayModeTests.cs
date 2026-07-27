@@ -11,11 +11,12 @@ using CapySwarm.Services;
 namespace CapySwarm.Tests
 {
     /// <summary>
+    /// This test proves CONVERGENCE
     /// under a REAL Bootstrap.unity scene load, NOT ordering — reversing the two singletons' root
     /// order would still leave this test green, because GlobalState's own PUSH
-    /// (<c>EnsureInitialized</c>/<c>SetMusicEnabled</c>/<c>SetSoundEnabled</c>, landed in #13) covers
+    /// (<c>EnsureInitialized</c>/<c>SetMusicEnabled</c>/<c>SetSoundEnabled</c>) covers
     /// the opposite order just as the PULL (<c>AudioManager.EnsureInitialized</c>'s
-    /// <c>PullSettingsFromGlobalState</c>, this task) covers the cold-boot order. The actual root-order
+    /// <c>PullSettingsFromGlobalState</c>) covers the cold-boot order. The actual root-order
     /// guard is <c>BootstrapSceneTests.BootstrapScene_GlobalStateIsBeforeAudioManager_InRootOrder</c>
     /// (EditMode, reads the scene file directly).
     ///
@@ -49,6 +50,7 @@ namespace CapySwarm.Tests
         {
             // Same scene-cascade trap GlobalStatePlayModeTests documents: BootstrapLoader.Start()
             // cascades into SceneManager.LoadScene("MainMenu", Single) once Bootstrap.unity's real
+            // Awake/Start pipeline runs (MainMenu, not Game, is the boot target) —
             // disabling it right after load (below) is best-effort, but clean up both scenes
             // defensively regardless of whether that cascade fired before we got to it, so nothing
             // leaks into whatever PlayMode test runs next in this session.

@@ -9,11 +9,13 @@ namespace CapySwarm.Tests
     using TestCase = NUnit.Framework.TestCaseAttribute;
     using TearDown = NUnit.Framework.TearDownAttribute;
 
+    // SceneTransition — construction/idempotency only. EditMode has no ticking
     // Update/coroutine loop, so the actual fade animation (StartCoroutine-driven) is not exercised
-    // real screen navigation (no screens exist yet — see the class's own "idle infrastructure" note).
+    // here; that needs a PlayMode test.
     //
+    // This DOES cover the exact trap that bit this component: an ad-hoc `AddComponent<SceneTransition>()` in
     // an EditMode test is neither Play Mode nor a scene load, so an UNGUARDED DontDestroyOnLoad call
-    // in Awake() throws InvalidOperationException and silently eats the rest of Awake() (the
+    // in Awake() throws InvalidOperationException and silently eats the rest of Awake() — before the
     // Application.isPlaying guard was added, EnsureInstance() here would have left _canvas/_fadeOverlay
     // null with no visible test failure.
     [TestSuite]
@@ -48,13 +50,6 @@ namespace CapySwarm.Tests
             AssertBool(fadeOverlay.gameObject.activeSelf).IsFalse();
             AssertBool(screenFlash.gameObject.activeSelf).IsFalse();
 
-            // CanvasLayer overlay eating input during a scene change); ScreenFlash is decorative
-            // alone does NOT block anything without a GraphicRaycaster on the canvas — uGUI only
-            // raycasts a canvas that carries one. This flag-only assertion was the exact "vacuous"
-            // check the review called out (asserted the VALUE, never the BEHAVIOR); the real
-            // click-is-actually-blocked proof is SceneTransitionPlayModeTests' EventSystem.RaycastAll
-            // tests, which need a live EventSystem/PointerEventData that only real Play Mode gives a
-            // meaningful result for. This EditMode test still guards the cheap structural half below.
             AssertBool(fadeOverlay.GetComponent<Image>().raycastTarget).IsTrue();
             AssertBool(screenFlash.GetComponent<Image>().raycastTarget).IsFalse();
 

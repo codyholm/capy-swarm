@@ -166,7 +166,7 @@ namespace CapySwarm.Tests
 
         /// <summary>
         /// Builds a single-direction, single-frame CharacterAnimationSet backed by a runtime
-        /// Texture2D/Sprite (140px-tall canvas, mirroring the plan's synthetic-tall-set fixture) —
+        /// Texture2D/Sprite (140px-tall canvas) —
         /// no bear/enemy art needs to be loadable in EditMode to prove the derivation is
         /// species-proportional. Created objects are torn down in TearDown.
         /// </summary>

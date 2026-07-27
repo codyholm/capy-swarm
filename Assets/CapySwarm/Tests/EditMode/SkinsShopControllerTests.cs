@@ -19,6 +19,7 @@ namespace CapySwarm.Tests
     using TearDown = NUnit.Framework.TearDownAttribute;
 
     /// <summary>
+    /// <see cref="SkinsShopController"/>: card generation off the real
     /// <see cref="GlobalState"/> skin roster (equipped/owned/purchasable/locked all represented,
     /// StyleFactory.GetSkinVisualState wired correctly), the coins label, the Equip-direct and
     /// Buy-via-ConfirmModal purchase flows, and Settings-tab/Skins-tab bottom-nav handling. Mirrors

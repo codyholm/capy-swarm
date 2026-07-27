@@ -28,6 +28,7 @@ namespace CapySwarm.Validation
             @"Resources\s*\.\s*Load\s*(?:<[^>]+>)?\s*\(\s*""([^""]*)""",
             RegexOptions.Compiled);
 
+        // Also matches the bare-identifier form, Resources.Load<T>(SomeConstName) —
         // ThemePalette.Load() writes it this way (Resources.Load<ThemePalette>(ResourcePath)), which
         // the quoted-literal-only regex above silently never matched, undercounting `scanned` and
         // missing a real check on our own highest-traffic Resources.Load call site.
@@ -399,15 +400,16 @@ namespace CapySwarm.Validation
             return violations;
         }
 
-        // Fields deliberately null in ONE SPECIFIC authored scene/prefab, wired programmatically
-        // at runtime instead -- documented at each source site, not an audit gap. Scoped by the
-        // full (assetPath, hierarchy path, component.field) tuple, not just component+field name
-        // (lens fix cycle, HIGH finding): HerdView._enemyAnimationCatalog is null-by-design on the
+        // Fields deliberately null in ONE SPECIFIC authored scene/prefab -- either wired
+        // programmatically at runtime, or never wired because the optional thing they point at is
+        // absent from that instance. Documented at each source site, not an audit gap. Scoped by the
+        // full (assetPath, hierarchy path, component.field) tuple, not just component+field name:
+        // HerdView._enemyAnimationCatalog is null-by-design on the
         // PLAYER instance in Game.unity, but load-bearing on Bot.prefab -- a global exclusion keyed
         // on component+field alone would have silently swallowed a genuinely dangling reference on
-        // Bot.prefab too. Verified empirically that both hits still reproduce on a freshly merged,
-        // clean-rebuilt tree (they are real, not stale-compilation artifacts): re-emptying this set
-        // and re-running the audit reported both exactly as before merging.
+        // Bot.prefab too. Verified empirically that both of those hits still reproduce on a freshly
+        // merged, clean-rebuilt tree (they are real, not stale-compilation artifacts): re-emptying this
+        // set and re-running the audit reported both exactly as before merging.
         private static readonly HashSet<string> KnownRuntimeWiredFields = new HashSet<string>
         {
             // HerdView._enemyAnimationCatalog is wired on the Bot prefab only; the player HerdView
@@ -417,6 +419,18 @@ namespace CapySwarm.Validation
             // (GameController.cs: _camera.SetTarget(_playerHerd.HeroTransform)), never authored in
             // the scene (FollowCamera.cs:69's SetTarget is the only assignment site).
             "Assets/CapySwarm/Content/Scenes/Game.unity::Camera::FollowCamera._target",
+            // CappedScrollPanel._overflowHint points at an OPTIONAL affordance, not wiring a panel
+            // owes: RefreshLayout is its only reader and null-guards it, and HasLayoutReferences names
+            // the six refs a panel does owe while deliberately omitting this one. The Results card is
+            // authored without an overflow affordance (GameSceneBuilder's results wiring takes no hint
+            // argument, where SettingsModalPrefabBuilder's does), so nothing was ever assigned here.
+            // Scoped to this one instance rather than excluded for the whole component+field pair: the
+            // Settings modal DOES wire a hint, and a global rule would make a genuinely dangling hint
+            // there permanently invisible, since this audit cannot tell "never assigned" from
+            // "assigned, then deleted". SettingsModalPrefabTests
+            // .Prefab_CappedPanelWiringUsesSafeRegionScrollBodyAndMusicInitialSelection asserts that
+            // instance's hint stays wired, so the two together leave no unguarded direction.
+            "Assets/CapySwarm/Content/Scenes/Game.unity::Canvas/HUD/Results/Panel/SafeRegion/ResultsCard::CappedScrollPanel._overflowHint",
         };
 
         // These modes deliberately leave _glowPanel null. Exceptions must be checked per instance:
@@ -449,7 +463,7 @@ namespace CapySwarm.Validation
                     if (component == null)
                         continue; // a missing SCRIPT, not a missing reference -- UiSceneValidator's own check owns this
 
-                    // Scoped to project-authored scripts only (D-DT-17): built-in UnityEngine/TMPro
+                    // Scoped to project-authored scripts only: built-in UnityEngine/TMPro
                     // component types (Camera, Canvas, Image, TextMeshProUGUI, ...) serialize many
                     // legitimately-unassigned internal fields (default material, font asset
                     // overrides, linked-component backreferences) with a nonzero

@@ -20,6 +20,7 @@ namespace CapySwarm.UI
         private bool _isTransitioning;
 
         /// <summary>True from the moment <see cref="TransitionTo"/> starts until its fade-in
+        /// completes — <c>PauseMenu</c>'s Escape handling gates on this so a
         /// stray Escape press mid-quit-fade can't re-open the pause menu (Close→Open) while the
         /// scene is already on its way out.</summary>
         public bool IsTransitioning => _isTransitioning;
@@ -32,6 +33,7 @@ namespace CapySwarm.UI
             var existing = FindObjectOfType<SceneTransition>();
             if (existing != null)
             {
+                // This branch used to Bootstrap() the found instance without ever
                 // assigning it to Instance — every SUBSEQUENT EnsureInstance() call would then miss the
                 // `Instance != null` fast path above, re-run FindObjectOfType, and re-run Bootstrap()
                 // (harmless since Bootstrap is idempotent, but pointless work, and any code path that
@@ -47,7 +49,7 @@ namespace CapySwarm.UI
         }
 
         // Application.isPlaying guard on DontDestroyOnLoad + a Destroy/DestroyImmediate split for
-        // the duplicate-instance branch: same fix GlobalState.EnsureInitialized needed (see its doc,
+        // the duplicate-instance branch: same fix GlobalState.EnsureInitialized needed (see its doc).
         // An ad-hoc `new GameObject().AddComponent<SceneTransition>()` in an EditMode test is NOT a
         // scene load and NOT Play Mode, so unguarded DontDestroyOnLoad throws
         // InvalidOperationException here too, silently eating the rest of Awake() and leaving
@@ -96,9 +98,11 @@ namespace CapySwarm.UI
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = 100;
 
+            // A Canvas alone does not intercept pointer input — uGUI only
             // raycasts against a canvas that carries a GraphicRaycaster. Without one, FadeOverlay's
             // raycastTarget=true (below) was completely inert: EventSystem.RaycastAll never even
             // considered this canvas, so clicks landing mid-fade passed straight through to whatever
+            // scene canvas was underneath. An earlier fix only ever asserted the flag's
             // VALUE, never the actual blocking BEHAVIOR, which is how this went unnoticed.
             if (gameObject.GetComponent<GraphicRaycaster>() == null)
                 gameObject.AddComponent<GraphicRaycaster>();

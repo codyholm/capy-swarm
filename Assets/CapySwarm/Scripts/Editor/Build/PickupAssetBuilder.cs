@@ -17,9 +17,9 @@ namespace CapySwarm.Editor.Build
         private const string FoodArtDir = PickupArtDir + "/Food";
         private const string CoinIconPath = PickupArtDir + "/coin.png";
         private const string ShieldIconPath = PickupArtDir + "/shield.png";
-        private const string EnergyIconPath = PickupArtDir + "/energy.png";
-        private const string GlowPath = PickupArtDir + "/glow.png";
-        private const string ShadowPath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
+        internal const string EnergyIconPath = PickupArtDir + "/energy.png";
+        internal const string GlowPath = PickupArtDir + "/glow.png";
+        private const string ShadowPath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png"; // shared bake
 
         private const string PickupPrefabDir = "Assets/CapySwarm/Content/Prefabs/Pickups";
 
@@ -157,6 +157,7 @@ namespace CapySwarm.Editor.Build
                 iconSr.color = spec.IconModulate;
                 iconSr.sortingOrder = IconSortingOrder;
 
+                // Shadow child — uniform composition, the shared baked ellipse.
                 var shadowGo = new GameObject(Pickup.ShadowChildName);
                 shadowGo.transform.SetParent(root.transform, false);
                 shadowGo.transform.localScale = new Vector3(ShadowScale.x, ShadowScale.y, 1f);
@@ -208,6 +209,36 @@ namespace CapySwarm.Editor.Build
 
         private static void BakeEnergyIcon()
         {
+            var tex = BuildEnergyIconTexture();
+            try
+            {
+                EnsureFolder(PickupArtDir);
+                File.WriteAllBytes(Path.GetFullPath(EnergyIconPath), tex.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+            AssetDatabase.ImportAsset(EnergyIconPath, ImportAssetOptions.ForceUpdate);
+        }
+
+        private static void BakeGlowTexture()
+        {
+            var tex = BuildGlowTexture();
+            try
+            {
+                EnsureFolder(PickupArtDir);
+                File.WriteAllBytes(Path.GetFullPath(GlowPath), tex.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+            AssetDatabase.ImportAsset(GlowPath, ImportAssetOptions.ForceUpdate);
+        }
+
+        internal static Texture2D BuildEnergyIconTexture()
+        {
             const int size = 64;
 
             // Bolt silhouette in IconRasterizer's cell-local, y-up, normalized [-1, 1] convention.
@@ -250,18 +281,11 @@ namespace CapySwarm.Editor.Build
             IconRasterizer.StrokeLine(tex, 0, 0, size, 0.1f, 0.85f, -0.12f, -0.75f, 0.07f, new Color32(255, 255, 255, 170), outline: false);
 
             tex.Apply();
-
-            EnsureFolder(PickupArtDir);
-            File.WriteAllBytes(Path.GetFullPath(EnergyIconPath), tex.EncodeToPNG());
-            UnityEngine.Object.DestroyImmediate(tex);
-            AssetDatabase.ImportAsset(EnergyIconPath, ImportAssetOptions.ForceUpdate);
+            return tex;
         }
 
-        private static void BakeGlowTexture()
+        internal static Texture2D BuildGlowTexture()
         {
-            if (AssetDatabase.LoadAssetAtPath<Sprite>(GlowPath) != null)
-                return;
-
             const int size = 64;
             const float radius = 30f;
             const float centerX = 32f;
@@ -282,11 +306,7 @@ namespace CapySwarm.Editor.Build
             }
             tex.SetPixels(pixels);
             tex.Apply();
-
-            EnsureFolder(PickupArtDir);
-            File.WriteAllBytes(Path.GetFullPath(GlowPath), tex.EncodeToPNG());
-            UnityEngine.Object.DestroyImmediate(tex);
-            AssetDatabase.ImportAsset(GlowPath, ImportAssetOptions.ForceUpdate);
+            return tex;
         }
 
         // ======================================================================================

@@ -167,8 +167,6 @@ namespace CapySwarm.Game
             CapyTestLog.ConfigureRuntimeDefault(Debug.Log);
             DemoReport.ConfigureRuntimeDefaults(Debug.Log, Debug.LogError);
 
-            ProgressionHelper.DevFlags = (IDevFlags)GlobalState.Instance ?? new DefaultDevFlags();
-
             if (_onboardingOverlay != null)
                 _onboardingOverlay.Dismissed += CompleteRoundStartGate;
             _roundFlow.RoundEnded += HandleRoundEnded;
@@ -239,7 +237,7 @@ namespace CapySwarm.Game
             _ctx.State.ElapsedTime += dt;               // 2  elapsed time
             _ctx.BotManager?.TickSpawnProtections(dt);  // 2b enemy activation protection
             _hud.Tick(_ctx);                            // 3  HUD projection
-            _runGoals.Tick(_ctx);
+            _runGoals.Tick(_ctx);                       // 3b run goals
             _botAI.UpdateBotAI(_ctx);                   // 4  bot AI
             _botAI.ProcessPendingBotRespawns(_ctx);     // 5  pending respawns
             _roundFlow.CheckGameConditions(_ctx);       // 6  win/loss
@@ -281,7 +279,7 @@ namespace CapySwarm.Game
         // ==================== round bootstrap ====================
 
         /// <summary>Initialize and start a new round: load+merge the arena, build state, wire herds,
-        /// pool, bots, difficulty, abilities, camera. See RoundFlowOrchestrator for the D3 merge path.</summary>
+        /// pool, bots, difficulty, abilities, camera. See RoundFlowOrchestrator for the merge path.</summary>
         public void StartRound(ArenaId arenaId, GameMode mode)
         {
             CancelRoundStartGate();
@@ -349,6 +347,7 @@ namespace CapySwarm.Game
             _abilities.BuildFor(_ctx, _collisions);
             _collisions.EndRound = _roundFlow.EndRound;
 
+            // --- run goals: selected once per round, same bootstrap timing as
             // abilities above -- see RunGoalsOrchestrator's own mode guard (Endless only).
             _runGoals.SelectFor(_ctx);
 
@@ -669,6 +668,7 @@ namespace CapySwarm.Game
         /// <summary>Event-triggered capture: fires <see cref="DemoCaptureController.CaptureNow"/> the
         /// moment the ability named by <c>--demo_capture_on_ability</c> actually casts. Deliberately does
         /// NOT consume the periodic --demo_capture_every/--demo_capture_count budget (CaptureNow's own
+        /// contract, pinned by DemoCaptureControllerTests) — an ability-triggered shot and the
         /// periodic sweep are independent.</summary>
         private void HandleDemoAbilityCastCapture(AbilityId id, int tier, int count)
         {

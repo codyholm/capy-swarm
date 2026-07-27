@@ -300,6 +300,7 @@ namespace CapySwarm.Game
                 ("source", source));
         }
 
+        /// <summary>Emitted when a tier change crosses an evolution boundary
         /// (2-&gt;3 or 4-&gt;5) -- see AbilityChoiceSystem.DidCrossStageBoundary. Fresh grants never
         /// reach this event.</summary>
         public static void AbilityEvolved(int frame, float tSeconds, string abilityId, int fromStage, int toStage, int tier, string source)
@@ -314,6 +315,7 @@ namespace CapySwarm.Game
                 ("source", source));
         }
 
+        /// <summary>Emitted once per selected goal at round start
         /// (RunGoalsOrchestrator.SelectFor) -- no frame/t_seconds, since selection happens before
         /// FixedUpdate starts ticking the round.</summary>
         public static void GoalSelected(string goalId, string axis, int threshold)
@@ -324,6 +326,7 @@ namespace CapySwarm.Game
                 ("threshold", threshold));
         }
 
+        /// <summary>Emitted exactly once per goal, the frame its
         /// stat first crosses its threshold -- see RunGoalsOrchestrator.Tick's completion latch.</summary>
         public static void GoalCompleted(int frame, float tSeconds, string goalId, int threshold, int bonus)
         {

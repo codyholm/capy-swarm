@@ -11,6 +11,7 @@ using CapySwarm.Services;
 namespace CapySwarm.Tests
 {
     /// <summary>
+    /// Every EditMode <c>GlobalStateTests</c> case builds its GlobalState via
     /// <c>new GameObject().AddComponent&lt;GlobalState&gt;()</c> and immediately touches
     /// <see cref="GlobalState.State"/> to force lazy init (see that class's doc comment — Awake()
     /// dispatch for an ad-hoc AddComponent'd object is not reliably synchronous in the headless
@@ -45,6 +46,7 @@ namespace CapySwarm.Tests
         {
             // BootstrapLoader.Start() (Assets/CapySwarm/Scripts/Runtime/Game/BootstrapLoader.cs) cascades into
             // SceneManager.LoadScene("MainMenu", Single) once Bootstrap.unity's real Awake/Start
+            // pipeline runs (MainMenu, not Game, is the boot target) — disabling it
             // right after load (below) is best-effort, but clean up both scenes defensively
             // regardless of whether that cascade fired before we got to it, so no scene state leaks
             // into whatever PlayMode test runs next in this session.

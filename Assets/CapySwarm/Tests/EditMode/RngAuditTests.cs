@@ -11,13 +11,14 @@ namespace CapySwarm.Tests
     [TestFixture]
     public sealed class RngAuditTests
     {
+        // All three sites below used to construct their own ad-hoc
         // `new Random()` fallback when the caller passed no explicit rng — AbilityEffectContext.cs:60,
-        // shared-plumbing wave routed all three through GameRng.Shared instead (the one
-        // DemoRng-aware source GameRng itself already used), so none of them construct System.Random
-        // directly anymore — clearing these exemptions in one stroke, as the plan's Decision Log
-        // anticipated. Left as an empty allow-list (rather than deleted) so a future regression that
-        // reintroduces an ad-hoc `new Random()` at any of these sites fails this audit immediately
-        // instead of silently needing a new exemption.
+        // AbilityRerollService.cs:54, and AbilityChoiceSystem.cs:55's static fallback field. They were
+        // routed through GameRng.Shared instead (the one DemoRng-aware source GameRng itself already
+        // used), so none of them construct System.Random directly anymore, which cleared these
+        // exemptions in one stroke. Left as an empty allow-list (rather than deleted) so a future
+        // regression that reintroduces an ad-hoc `new Random()` at any of these sites fails this audit
+        // immediately instead of silently needing a new exemption.
         private static readonly HashSet<string> AllowedSystemRandomFallbackSites = new HashSet<string>();
 
         [Test]

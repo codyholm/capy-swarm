@@ -10,8 +10,9 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
-    /// Closes a verified test gap (adversarial test review finding #7, 2026-07-09): HudOrchestrator —
+    /// Closes a verified test gap: HudOrchestrator —
     /// the projector that turns RoundState + herd + abilities into the <see cref="HudState"/> snapshot
+    /// the HUD controller binds to every frame — had ZERO direct tests. Its <see cref="HudOrchestrator.Tick"/>
     /// is a pure, side-effect-free projection with no MonoBehaviour lifecycle dependency, so it is fully
     /// headless/EditMode testable by constructing a <see cref="GameContext"/> directly — the same
     /// "construct a GameContext directly" pattern CollisionsOrchestratorTests uses (see GameContext's

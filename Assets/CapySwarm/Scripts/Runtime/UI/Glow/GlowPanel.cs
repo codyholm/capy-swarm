@@ -3,41 +3,6 @@ using UnityEngine.UI;
 
 namespace CapySwarm.UI
 {
-    /// <summary>
-    /// Drives the <c>UI/CapyGlowRect</c> shader on a uGUI <see cref="Image"/> from a
-    /// <see cref="GlowStyle"/> — the component half of the Decision Log's "Glow = one custom UI
-    /// shader ... driven per-instance by a GlowPanel : MonoBehaviour" plan. This is THE fidelity
-    /// shadow_color/shadow_size/shadow_offset, which uGUI has no built-in equivalent for).
-    ///
-    /// GEOMETRY CONTRACT (read before placing a GlowPanel in a prefab):
-    ///   • This GameObject's own RectTransform is the FULL padded quad — content box PLUS glow
-    ///     bleed room on every side. It is NOT the visual button/card size.
-    ///   • Call <see cref="ApplyStyle"/> to compute the required bleed padding from the style's
-    ///     GlowSize/GlowOffset and lay out <see cref="ContentRect"/> (an auto-created inset child)
-    ///     to the padding-adjusted rect. Parent actual content (TMP labels, icon Images) under
-    ///     <see cref="ContentRect"/>, not under this GameObject directly, or they will sit under the
-    ///     glow bleed margin instead of the visual content box.
-    ///   • Use <see cref="ComputeBleedPadding"/> up front (e.g. in a layout/prefab-sizing script) if
-    ///     you need to size the outer RectTransform to an exact visual content size before calling
-    ///     ApplyStyle: outerSize = desiredContentSize + 2 * ComputeBleedPadding(style).
-    ///
-    /// BATCHING: never sets any per-instance value on the Material (see GlowMaterialCache's doc) —
-    /// rect size/content padding are baked into one packed per-vertex UV channel here (see
-    /// <see cref="ModifyMesh"/>) instead, so identical GlowStyle values share one Material/one draw
-    /// call regardless of the panel's actual pixel size.
-    ///
-    /// diagnosis): a Canvas only forwards TEXCOORD0 to shaders by default; any custom UV channel a
-    /// BaseMeshEffect bakes (uv1/TEXCOORD1 here) needs that canvas's
-    /// <see cref="Canvas.additionalShaderChannels"/> to explicitly include
-    /// <see cref="AdditionalCanvasShaderChannels.TexCoord1"/> or CanvasRenderer silently drops it —
-    /// <see cref="OnEnable"/> below sets that flag on the root canvas idempotently. (The earlier,
-    /// incorrect theory — that a THIRD channel, uv2/TEXCOORD2, specifically "doesn't survive" — was a
-    /// misdiagnosis: TMP happens to OR in the TexCoord1 flag on any canvas it lives on, so a capture
-    /// scene with a TMP label sharing the canvas masked the real bug by accident. A GlowPanel with no
-    /// TMP sibling on its canvas would still have failed. Packing into one TEXCOORD1 channel instead
-    /// of two remains correct and is kept — it's simply cheaper — but the channel still needs this
-    /// explicit opt-in regardless of how many custom channels are used.)
-    /// </summary>
     [ExecuteAlways]
     [RequireComponent(typeof(Image))]
     [AddComponentMenu("Capy Swarm/UI/Glow Panel")]
@@ -46,6 +11,7 @@ namespace CapySwarm.UI
         [SerializeField] private Image _image;
         [SerializeField] private RectTransform _contentRect;
 
+        // [SerializeField] is required: without it, a style applied via ApplyStyle
         // in the Editor (not Play Mode) does not survive a domain reload/prefab re-open — OnValidate's
         // re-apply-if-_hasStyle path would silently no-op after reload since both fields reset to
         // their C# defaults, leaving a previously-styled panel blank until ApplyStyle is called again.
@@ -54,6 +20,7 @@ namespace CapySwarm.UI
         private Vector2 _contentPad;
 
         // Per-panel, uncached material for ApplyStyleAnimated — see that method's doc and
+        // GlowMaterialCache's class doc "NOT for animated styles" note.
         private Material _animatedMaterialInstance;
 
         /// <summary>Inset child RectTransform for actual content (labels/icons) — anchored inside the
@@ -118,7 +85,8 @@ namespace CapySwarm.UI
         /// vertex UV channel the shader reads.
         ///
         /// DO NOT call this every frame with a changing (Lerp'd/HSV'd/etc.) style — that mints a brand
-        /// <c>AnimationUtils.AnimateRainbowBorder</c> loop would leak ~3,600 materials/minute at 60fps).
+        /// new cached Material per unique value and NEVER evicts it (an infinite
+        /// animated border-glow loop would leak ~3,600 materials/minute at 60fps).
         /// Use <see cref="ApplyStyleAnimated"/> for any style that changes over time.
         /// </summary>
         public void ApplyStyle(GlowStyle style)
@@ -135,7 +103,9 @@ namespace CapySwarm.UI
 
         /// <summary>
         /// Applies a style that changes every frame (a tween/pulse/hue-cycle in progress) WITHOUT
-        /// the fix for the cache-growth leak <see cref="AnimationUtils"/>'s glow-pulse/border-glow/
+        /// touching <see cref="GlowMaterialCache"/>'s shared, never-evicted cache (the fix for the
+        /// cache-growth leak that a per-frame glow animation would otherwise cause the moment any
+        /// screen actually calls it).
         /// Lazily creates ONE uncached per-panel <see cref="Material"/> instance
         /// (<see cref="GlowMaterialCache.CreateStandaloneMaterial"/>) on first use and mutates its
         /// properties in place on every subsequent call — <see cref="OnDestroy"/> destroys it, so its
@@ -237,6 +207,7 @@ namespace CapySwarm.UI
             // TEXCOORD1 to the shader (see class doc "ADDITIONAL SHADER CHANNELS" / EnsureAdditional
             // ShaderChannel, called from OnEnable) — without that, CanvasRenderer drops this channel
             // entirely and every panel collapses to a near-zero-size point regardless of correct
+            // CPU-side mesh data (a real, previously-shipped bug).
             Rect rect = ((RectTransform)transform).rect;
             Vector4 packed = new Vector4(rect.width, rect.height, _contentPad.x, _contentPad.y);
 

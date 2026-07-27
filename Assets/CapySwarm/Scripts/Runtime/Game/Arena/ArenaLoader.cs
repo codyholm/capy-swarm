@@ -8,6 +8,7 @@ namespace CapySwarm.Game
 {
     /// <summary>
     /// Geometry read from an instantiated arena prefab, expressed in GAMEPLAY PIXELS (the config
+    /// space SpawnHelper/CollisionHelper use: corner-origin 0..Width, +Y down). The
     /// <see cref="Instance"/> GameObject itself lives in Unity world units (+Y up, centered) for the
     /// view; only this data is pixel-space.
     /// </summary>
@@ -27,10 +28,12 @@ namespace CapySwarm.Game
 
     /// <summary>
     /// Instantiates an arena prefab and reads its bounds and obstacles into a
+    /// <see cref="LoadedArena"/>. This is the ONE place where the view-units layer
     /// crosses into the gameplay-pixels layer (see <see cref="ViewScale"/>): every position/radius is
     /// converted units → pixels (× 96) and centered-+Y-up → corner-origin-+Y-down here.
     ///
     /// The loader owns prefab geometry ONLY. Merging in the data-only tuning/roster from
+    /// <c>Arenas.BaseArenas[id]</c> is the round-bootstrap's job via
     /// <see cref="ArenaConfigAssembler.Merge"/> — NOT this class.
     /// </summary>
     public static class ArenaLoader
@@ -109,6 +112,7 @@ namespace CapySwarm.Game
         }
 
         // --- unit(+Y up, centered) → gameplay-pixel(corner-origin, +Y down) conversion --------------
+        // Delegates to CoordinateMap (identical formula GameContext/HerdView use over WORLD
         // space) — this call site is root-LOCAL space; see CoordinateMap's doc comment for the
         // identity invariant that makes the two agree.
 

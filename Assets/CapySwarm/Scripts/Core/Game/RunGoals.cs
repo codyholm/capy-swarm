@@ -32,6 +32,7 @@ namespace CapySwarm.Game
         /// <summary>Live current value for this goal's stat axis. Mirrors the per-<see cref="MissionType"/>
         /// switch in <see cref="Missions.GetCompletedMissions"/> exactly -- kept as a deliberate, small
         /// duplication (that method isn't exposed as a reusable per-mission predicate) rather than
+        /// touching Missions.cs.</summary>
         public int CurrentValue(RoundState state) => Type switch
         {
             MissionType.Score => GameConstants.CalculateScore(state.MaxHerdSize, state.BotsDefeated),

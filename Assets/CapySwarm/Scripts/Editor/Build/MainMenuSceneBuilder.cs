@@ -93,6 +93,7 @@ namespace CapySwarm.Editor.Build
 
             BuildEventSystem();
 
+            // Loaded here (well after NewScene above), close to its point of use — the ordering
             // rule (GameSceneBuilder.BuildScene's own doc): an AssetDatabase ref taken BEFORE NewScene
             // goes stale. This asset isn't scene-authored (it's a prefab, built independently by
             // SettingsModalPrefabBuilder), so the load itself is safe at any point; kept here anyway

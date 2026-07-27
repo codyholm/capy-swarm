@@ -18,9 +18,11 @@ namespace CapySwarm.Tests
     using TearDown = NUnit.Framework.TearDownAttribute;
 
     /// <summary>
-    /// TEMPORARY real navigation bridge to Game, not a stub — see that method's doc), the Skins stub
-    /// (SkinsShop doesn't exist yet), Settings opening the real <see cref="SettingsModal"/> overlay
-    /// the reduced-motion pulse gate. SetUp/TearDown mirrors AnimationSettingsFoundationTests'
+    /// <see cref="MainMenuController"/>: Settings opening the real <see cref="SettingsModal"/>
+    /// overlay, Home's genuine no-op, the version label, the initial active tab, and
+    /// the reduced-motion pulse gate. Tap-to-start and the Skins tab both navigate for real, which
+    /// throws outside Play Mode, so neither is covered here — see the notes below and
+    /// <c>MainMenuPlayModeTests</c>. SetUp/TearDown mirrors AnimationSettingsFoundationTests'
     /// convention (redirect SavePathProvider to a temp dir before anything touches
     /// GlobalState.Instance.State).
     /// </summary>
@@ -149,6 +151,7 @@ namespace CapySwarm.Tests
             method.Invoke(target, null);
         }
 
+        // NOTE: "tap-to-start actually navigates, not a stub" is deliberately
         // NOT tested here. A real attempt hit a genuine EditMode/PlayMode incompatibility: Unity's
         // EditMode test harness drives a MonoBehaviour's coroutine SYNCHRONOUSLY to completion within
         // the triggering call (unlike genuine Play Mode, which suspends across real frames), which
@@ -172,11 +175,13 @@ namespace CapySwarm.Tests
             AssertInt(navBar.ActiveTabIndex).IsEqual(BottomNavBar.HomeTabIndex);
         }
 
+        // NOTE: the Skins tab no longer stubs — it reaches
         // SceneTransition.EnsureInstance().TransitionTo(...) -> SceneManager.LoadScene, which throws
         // outside real Play Mode (the exact trap this class's own note above documents for
         // OnTapToStart, and ArenaSelectControllerTests documents for its Home tab/Play button). See
         // MainMenuPlayModeTests.SkinsTab_NavigatesToSkinsShop_ForReal for the real, unambiguous proof.
 
+        // Settings no longer stubs — it opens the real SettingsModal prefab as an
         // overlay and reverts the nav tab back to Home (Settings is a modal, never a "current page",
         // same convention the stub used to document).
         [TestCase]

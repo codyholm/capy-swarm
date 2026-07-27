@@ -22,9 +22,9 @@ namespace CapySwarm.UI
             [ArenaId.VolcanoValley] = new PosterGradient { Top = new Color(0.96f, 0.26f, 0.12f, 1f), Bottom = new Color(0.12f, 0.06f, 0.05f, 1f) },
         };
 
-        // Unmapped ids (e.g. SpriteShowcase, which never appears in the player carousel) fall back to
-        // this rather than throwing — same "never throw on an unmapped id" convention as
-        // ThemePalette.GetArenaAccent.
+        // Unmapped ids fall back to this rather than throwing — same "never throw on an unmapped id"
+        // convention as ThemePalette.GetArenaAccent. SpriteShowcase is the dev-flag-gated card and has
+        // no themed gradient, so it is the one id that actually takes this path today.
         private static readonly PosterGradient DefaultGradient =
             new PosterGradient { Top = new Color(0.20f, 0.25f, 0.30f, 1f), Bottom = new Color(0.05f, 0.06f, 0.07f, 1f) };
 

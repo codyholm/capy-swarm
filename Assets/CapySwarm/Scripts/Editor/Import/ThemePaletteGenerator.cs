@@ -10,7 +10,7 @@ namespace CapySwarm.Editor.Import
     public static class ThemePaletteGenerator
     {
         private const string OutputDir = "Assets/CapySwarm/Content/Resources/Theme";
-        private const string AssetPath = OutputDir + "/ThemePalette.asset";
+        internal const string AssetPath = OutputDir + "/ThemePalette.asset";
 
         private const string KenneyFuturePath = "Assets/CapySwarm/Content/Fonts/Generated/KenneyFuture SDF.asset";
         private const string NunitoRegularPath = "Assets/CapySwarm/Content/Fonts/Generated/Nunito-Regular SDF.asset";
@@ -92,29 +92,41 @@ namespace CapySwarm.Editor.Import
             {
                 palette = ScriptableObject.CreateInstance<ThemePalette>();
             }
-            else
-            {
-                // Reset every field to the CURRENT C# defaults before rewiring the asset references
-                // below. Unity only applies a field's initializer to a BRAND NEW asset — changing a
-                // GlowStyle/Color/float default in ThemePalette.cs never retroactively updates an
-                // already-serialized ThemePalette.asset on disk, so re-running this generator against
-                // an existing asset would otherwise silently keep stale preset values forever (a real
-                // had only ever rewired font/shader references, never the presets themselves).
-                var fresh = ScriptableObject.CreateInstance<ThemePalette>();
-                EditorUtility.CopySerialized(fresh, palette);
-                UnityEngine.Object.DestroyImmediate(fresh);
-            }
-
-            palette.KenneyFuture = LoadRequired<TMP_FontAsset>(KenneyFuturePath);
-            palette.NunitoRegular = LoadRequired<TMP_FontAsset>(NunitoRegularPath);
-            palette.NunitoBold = LoadRequired<TMP_FontAsset>(NunitoBoldPath);
-            palette.EmojiSpriteAsset = LoadRequired<TMP_SpriteAsset>(EmojiSpriteAssetPath);
-            palette.GlowShader = LoadRequired<Shader>(GlowShaderPath);
+            ApplyExpectedState(palette);
 
             if (isNew)
                 AssetDatabase.CreateAsset(palette, AssetPath);
             else
                 EditorUtility.SetDirty(palette);
+        }
+
+        internal static void ApplyExpectedState(ThemePalette target)
+        {
+            if (target == null)
+                throw new ArgumentNullException(nameof(target));
+
+            // Reset every field to the CURRENT C# defaults before rewiring the asset references
+            // below. Unity only applies a field's initializer to a BRAND NEW asset — changing a
+            // GlowStyle/Color/float default in ThemePalette.cs never retroactively updates an
+            // already-serialized ThemePalette.asset on disk, so re-running this generator against
+            // an existing asset would otherwise silently keep stale preset values forever (a real
+            // regression this once hit: StyleFactoryAndGlowTests started failing against the
+            // on-disk asset after a GlowStyle re-transcription, because the generator
+            // had only ever rewired font/shader references, never the presets themselves).
+            var fresh = ScriptableObject.CreateInstance<ThemePalette>();
+            try
+            {
+                EditorUtility.CopySerialized(fresh, target);
+                target.KenneyFuture = LoadRequired<TMP_FontAsset>(KenneyFuturePath);
+                target.NunitoRegular = LoadRequired<TMP_FontAsset>(NunitoRegularPath);
+                target.NunitoBold = LoadRequired<TMP_FontAsset>(NunitoBoldPath);
+                target.EmojiSpriteAsset = LoadRequired<TMP_SpriteAsset>(EmojiSpriteAssetPath);
+                target.GlowShader = LoadRequired<Shader>(GlowShaderPath);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(fresh);
+            }
         }
 
         private static T LoadRequired<T>(string path) where T : UnityEngine.Object

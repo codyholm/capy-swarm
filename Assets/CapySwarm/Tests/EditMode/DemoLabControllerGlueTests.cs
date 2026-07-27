@@ -9,6 +9,7 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
 
     /// <summary>
+    /// End-to-end coverage for <see cref="GameController"/>'s DemoLab glue methods
     /// (Offer/Reroll/Grant/Upgrade/MaxTier/ResetCooldowns/Spawn*) — the methods
     /// <see cref="CapySwarm.UI.DemoLabPanelController"/>'s buttons forward into. Uses the same
     /// EditMode StartRound-direct pattern as <see cref="DemoRuntimeCoreTests"/>/
@@ -202,7 +203,7 @@ namespace CapySwarm.Tests
             Assert.IsTrue(_controller.Abilities.IsChoosingAbility, "a reroll must not close the choice.");
         }
 
-        // ==================== adversarial-review SHOULD-FIX 3: pause menu vs DemoLab Offer ====================
+        // ==================== pause menu vs DemoLab Offer ====================
 
         [Test]
         public void RequestDemoAbilityOffer_WhilePauseMenuOpen_HidesPauseMenuAndKeepsRoundPaused()

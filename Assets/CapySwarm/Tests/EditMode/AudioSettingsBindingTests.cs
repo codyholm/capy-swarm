@@ -111,6 +111,7 @@ namespace CapySwarm.Tests
         [Test]
         public void Awake_PullsEnabledSettings_FromGlobalState()
         {
+            // An earlier version of this test was vacuous — it asserted the
             // true DEFAULT, so it would still pass with the pull deleted entirely. Made non-vacuous
             // by first proving the pull reads GlobalState's FALSE (via a throwaway AudioManager,
             // independent of the one under test below) before flipping GlobalState to true and
@@ -153,6 +154,7 @@ namespace CapySwarm.Tests
             _audioManagerGO = new GameObject("AudioManager");
             var audioManager = _audioManagerGO.AddComponent<AudioManager>();
 
+            // Force init HERE, as its own explicit statement — not as a side
             // effect of the precondition asserts below. Deleting those asserts must not silently
             // let AudioManager stay uninitialized (Instance still null) until GlobalState exists,
             // which would let AudioManager's OWN pull satisfy the final assertions below instead of

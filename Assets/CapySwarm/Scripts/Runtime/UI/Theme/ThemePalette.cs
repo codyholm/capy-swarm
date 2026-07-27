@@ -27,7 +27,7 @@ namespace CapySwarm.UI
             return _cached;
         }
 
-        // ==================== Gameplay colors (mapping 04 §3 "Gameplay") ====================
+        // ==================== Gameplay colors ====================
         [Header("Gameplay Colors")]
         public Color PlayerBrown = ColorHex.Parse("8B4513");
         public Color EnemyRed = ColorHex.Parse("CC4444");
@@ -115,11 +115,12 @@ namespace CapySwarm.UI
         public TMP_FontAsset NunitoRegular;
         public TMP_FontAsset NunitoBold;
 
-        // ==================== Emoji (Decision Log: icon Images/sprite assets, never a TMP emoji ====
+        // ==================== Emoji (icon Images/sprite assets, never a TMP emoji ==================
         // ==================== fallback font — see EmojiTextUtil for the string-substitution side) ====
         [Header("Emoji Icon Sprite Asset")]
         public TMP_SpriteAsset EmojiSpriteAsset;
 
+        // ==================== Glow shader ====================
         // A real UnityEngine.Object reference (not a bare Shader.Find string lookup) so the build
         // pipeline includes CapyGlowRect in device builds — see GlowMaterialCache.ResolveShader's doc
         // for the full failure mode this fixes (Shader.Find silently returns null on a device build
@@ -199,11 +200,6 @@ namespace CapySwarm.UI
             GlowOffset = new Vector2(0f, -10f),
         };
 
-        // or author a background StyleBoxFlat/style resource for the toggle's own container — only the
-        // two pill buttons (ModeActive/ModeInactive below) and the slide indicator get styled; the
-        // container itself is genuinely transparent in the live game. Kept as a transparent no-op
-        // rather than inventing values (ModeToggle is also hidden/dev-only per mapping 04 §2 — Arcade
-        // mode is forced-hidden, so this preset has no current player-visible consumer either way).
         public GlowStyle ModeToggleBg = new GlowStyle
         {
             Fill = Color.clear,
@@ -276,7 +272,7 @@ namespace CapySwarm.UI
             BorderColor = new Color(1f, 1f, 0.5f, 1f),
             BorderWidth = 4f,
             CornerRadius = 8f,
-            // Hover glow matches the gold bg, not black — hover = brighten the glow (mapping 04 §3 note).
+            // Hover glow matches the gold bg, not black — hover = brighten the glow.
             GlowColor = new Color(1.0f, 0.84f, 0f, 0.6f),
             GlowSize = 10f,
             GlowOffset = Vector2.zero,
@@ -338,9 +334,10 @@ namespace CapySwarm.UI
         };
 
         // Live source: SkinsShopController.cs CreateSkinCardStyleBox — the shared base (Fill/
-        // BorderWidth/CornerRadius) plus the `isEquipped` branch. Confirms the review's stated
-        // 4-state breakdown byte-for-byte (equipped cyan / unlocked-not-equipped white@0.08 /
+        // BorderWidth/CornerRadius) plus the `isEquipped` branch. The live game breaks skin cards into
+        // 4 states byte-for-byte (equipped cyan / unlocked-not-equipped white@0.08 /
         // canAfford gold / locked white@0.06) — see StyleFactory.GetSkinVisualState for the 4-way
+        // dispatch.
         public GlowStyle SkinEquipped = new GlowStyle
         {
             Fill = new Color(0.07f, 0.08f, 0.09f, 0.92f),
@@ -353,6 +350,7 @@ namespace CapySwarm.UI
         };
 
         // Live source: SkinsShopController.cs CreateSkinCardStyleBox, `else if (skin.Unlocked)` branch
+        // — owned but not currently equipped, dispatched by StyleFactory.SkinVisualState.Unlocked.
         public GlowStyle SkinUnlocked = new GlowStyle
         {
             Fill = new Color(0.07f, 0.08f, 0.09f, 0.92f),

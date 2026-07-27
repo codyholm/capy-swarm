@@ -9,7 +9,7 @@ namespace CapySwarm.Tests
     /// Pure decision-logic tests for <see cref="ResultsFlow"/>, the engine-free seam behind
     /// <see cref="ResultsOverlay"/>. Mirrors every other pure-brain UI decision seam's test precedent
     /// in this codebase: no Canvas/Button/GameController is needed to verify the Play Again → restart + hide and the
-    /// round-ended → show + score decisions (mapping 04 §3 "Results/Play Again"). The actual
+    /// round-ended → show + score decisions. The actual
     /// button→<c>GameController.RestartRound()</c> glue is exercised by the PlayMode smoke; the
     /// decision it delegates to is locked here.
     /// </summary>

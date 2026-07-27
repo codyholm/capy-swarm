@@ -35,8 +35,8 @@ namespace CapySwarm.Editor.Build
     ///                     HudSafeContent (SafeAreaFitter — TopBar time/herd/lives/score/coins/pause
     ///                     + GoalChips), Results overlay
     ///   EventSystem     — EventSystem + InputSystemUIInputModule (required for uGUI input
-    ///                     since the project's activeInputHandler is Input-System-only, mapping 04
-    ///                     §4 touch/click routing — the legacy StandaloneInputModule would not work)
+    ///                     since the project's activeInputHandler is Input-System-only —
+    ///                     the legacy StandaloneInputModule would not work)
     ///
     /// Headless entry:
     ///   Unity -batchmode -quit -executeMethod CapySwarm.Editor.Build.GameSceneBuilder.BuildAll
@@ -292,11 +292,12 @@ namespace CapySwarm.Editor.Build
             EditorUtility.SetDirty(hud);
         }
 
+        /// <summary>Up to 3 compact HUD chips surfacing
         /// <c>GameController.ActiveGoals</c> (Endless-only -- empty in Arcade, so
         /// <see cref="GoalChipsController"/> hides every chip there for free). A separate row below
-        /// <see cref="BuildTopBar"/> rather than an addition to it (per the scout report's own
-        /// suggestion) -- title+progress chips are a different shape than TopBar's compact stat
-        /// labels, and this way TopBar's own layout/wiring is untouched. No background of its own: the
+        /// <see cref="BuildTopBar"/> rather than an addition to it -- title+progress chips are a
+        /// different shape than TopBar's compact stat labels, and this way TopBar's own
+        /// layout/wiring is untouched. No background of its own: the
         /// row is a bare HorizontalLayoutGroup, so when every chip is inactive (0 active goals) nothing
         /// renders at all rather than leaving an empty translucent strip.</summary>
         private static void BuildGoalChips(Transform hudParent, GameController controller, TMP_FontAsset font)
@@ -1191,6 +1192,7 @@ namespace CapySwarm.Editor.Build
                 label.alignment = TextAlignmentOptions.Center;
             }
 
+            // Evolution-card treatment -- a tint-able background frame (sibling index 0, so it
             // draws BEHIND the label) and a small "EVOLUTION" header (drawn on top, pinned to the top
             // edge). Both start hidden; AbilityChoiceOverlayController.ApplyCardContent activates them
             // only for a tier-3/tier-5 stage-crossing card. Colors/tints are the runtime controller's

@@ -37,6 +37,7 @@ namespace CapySwarm.Game
 
         // Deliberately NOT eager in Awake(): AddComponent<PickupPool>() calls Awake() synchronously
         // on an active GameObject, which would run BEFORE a same-frame Configure(...) call (the
+        // test / bootstrap wiring path below) ever gets to assign the prefab fields — the prewarm
         // would then silently see null prefabs and no-op forever. Initializing lazily on first real
         // use (Acquire/Release/ReleaseAll/ActiveCount all call EnsureInitialized()) sidesteps that
         // ordering footgun entirely; a scene-serialized pool (prefabs already assigned before Awake)
@@ -57,6 +58,7 @@ namespace CapySwarm.Game
         }
 
         /// <summary>
+        /// Programmatic wiring for tests / the scene bootstrap (no scene authoring required):
         /// assigns the four per-type prefabs before the pool lazily initializes/pre-warms on first
         /// Acquire (see the <see cref="EnsureInitialized"/> ordering note).
         /// </summary>
@@ -72,6 +74,7 @@ namespace CapySwarm.Game
         /// convention as <see cref="HerdView.SetBounds"/> / <see cref="ArenaLoader"/>.</summary>
         public void SetBounds(Rect boundsUnits) => _boundsUnits = boundsUnits;
 
+        /// <summary>Read-only access to a pickup type's baked icon Sprite (SnackToss's
         /// projectile visual reuses this SAME food icon rather than authoring new bespoke projectile
         /// art). Returns the prefab's DEFAULT icon (e.g. Food's tomato.png), not whichever food-variant
         /// a particular ACTIVE instance rolled — null if the type's prefab isn't wired.</summary>
@@ -292,6 +295,8 @@ namespace CapySwarm.Game
         }
 
         // ==================== COORDINATE SEAM (CoordinateMap; WORLD space) ====================
+        // Delegates to CoordinateMap, the canonical px<->units seam (this was a 4th/5th
+        // live copy of the same formula).
         private Vector3 PxToUnits(Vector2 px)
             => (Vector3)CoordinateMap.PxToUnits(px, _boundsUnits, ViewScale.PixelsPerUnit);
     }

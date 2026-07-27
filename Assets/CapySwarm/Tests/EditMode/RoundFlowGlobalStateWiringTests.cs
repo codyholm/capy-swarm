@@ -11,10 +11,11 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
+    /// The persistence/progression seam at <c>RoundFlowOrchestrator.EndRound</c>.
     /// Must be null-tolerant: the deterministic gameplay harness (DemoLab, PlayMode gameplay-suite)
     /// constructs a bare <see cref="RoundFlowOrchestrator"/> with no live
     /// <see cref="GlobalState"/> in the scene and must stay green with zero persistence side
-    /// unchanged").
+    /// effects.
     /// </summary>
     [TestFixture]
     public class RoundFlowGlobalStateWiringTests
@@ -83,6 +84,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual(25, SaveService.Load().Coins, "EndRound's GlobalState wiring must persist through the temp-dir seam");
         }
 
+        // The no-GlobalState case surfaces a warning instead of silently
         // skipping persistence (the null-tolerant ?. behavior itself is unchanged and intentional).
         [Test]
         public void EndRound_WithNoGlobalStateInScene_LogsWarning()
@@ -95,6 +97,7 @@ namespace CapySwarm.Tests
             orchestrator.EndRound(ctx);
         }
 
+        // ApplyRoundResults itself documents that it is NOT
         // idempotent - EndRound's own state.IsGameOver guard is what prevents a second call from
         // ever reaching it for the same round.
         [Test]

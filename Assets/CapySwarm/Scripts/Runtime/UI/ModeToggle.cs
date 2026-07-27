@@ -17,8 +17,10 @@ namespace CapySwarm.UI
 
         public GameMode CurrentMode { get; private set; } = GameMode.Endless;
 
-        /// <summary>Fires only when <see cref="SetMode"/> actually changes <see cref="CurrentMode"/>
+        /// <summary>Fires only when <see cref="SetMode"/> actually changes <see cref="CurrentMode"/> —
+        /// a redundant same-value SetMode call (e.g. ArenaSelectController's own
         /// OnEnable force-set) never re-fires, matching GlobalState's "only fire when the value
+        /// actually changed" convention. ArenaSelectController subscribes to this and calls
         /// RefreshCard() so a dev-menu mode switch immediately re-evaluates the visible card's
         /// unlock/Play state instead of leaving it stale under the previous mode's progression rules.</summary>
         public event Action<GameMode> ModeChanged;

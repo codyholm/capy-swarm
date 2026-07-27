@@ -168,6 +168,7 @@ namespace CapySwarm.Tests
             AssertThat(playerWithLion).IsEqual(playerWithNull);
         }
 
+        // --- Spacing + Detection Scale Tests ---
 
         [TestCase]
         public void FormationSpacing_UsesRenderedFootprintWhenProvided()
@@ -183,6 +184,7 @@ namespace CapySwarm.Tests
 
             float formationScale = HerdFormationMath.GetFormationScaleOrFallback(measuredRenderedFootprintPx, collisionScale);
             AssertThat(formationScale).IsEqual(2f);
+            // (The dead self-validating `spacingIndex` block that referenced the
             // orphaned GameConstants.FormationRowSpacingIndex was removed here — the constant is wired
             // to nothing; real row spacing is HerdState.GetRowSpacingPx via FormationProfile, tested in
             // HerdStateTests. The chosen/fallback/formationScale assertions above are the live ones.)
@@ -232,6 +234,7 @@ namespace CapySwarm.Tests
             AssertThat(lionCollision / hedgehogCollision).IsBetween(expectedRatio - 0.01f, expectedRatio + 0.01f);
         }
 
+        // --- Herd Separation Tests ---
 
         [TestCase]
         public void SeparationRadius_HeroLargerThanFollower()

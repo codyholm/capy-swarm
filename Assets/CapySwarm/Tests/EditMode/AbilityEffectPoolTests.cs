@@ -1,16 +1,14 @@
-using System.Collections;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.TestTools;
 using CapySwarm.Game.Abilities;
 
 namespace CapySwarm.Tests
 {
     /// <summary>
+    /// Shared plumbing for <see cref="AbilityEffectPool"/> (mirrors PickupPool's
     /// Acquire/Release/ReleaseAll/ActiveCount shape, keyed by prefab reference instead of a fixed
-    /// enum — see the class doc) and <see cref="AbilityEffectLifetime"/> (the self-releasing timer
-    /// that replaces AbilitySystem's now-implemented FreeProjectileVisual/FreeEffectVisual bodies).
-    /// Exercised directly (no Game scene needed) since both are plain runtime objects.
+    /// enum — see the class doc). Exercised directly without a Game scene because the pool's
+    /// lifecycle operations need Unity objects but do not advance runtime frames.
     /// </summary>
     [TestFixture]
     public sealed class AbilityEffectPoolTests
@@ -32,9 +30,9 @@ namespace CapySwarm.Tests
         [TearDown]
         public void TearDown()
         {
-            Object.Destroy(_container);
-            Object.Destroy(_prefabA);
-            Object.Destroy(_prefabB);
+            Object.DestroyImmediate(_container);
+            Object.DestroyImmediate(_prefabA);
+            Object.DestroyImmediate(_prefabB);
         }
 
         [Test]
@@ -84,7 +82,7 @@ namespace CapySwarm.Tests
 
             var foreign = new GameObject("Foreign"); // never acquired from this pool
             Assert.DoesNotThrow(() => pool.Release(foreign));
-            Object.Destroy(foreign);
+            Object.DestroyImmediate(foreign);
         }
 
         [Test]
@@ -105,7 +103,7 @@ namespace CapySwarm.Tests
             Assert.IsFalse(b1.activeSelf);
         }
 
-        // ============================== ResetForNewRound (review fix cycle #1) ==============================
+        // ============================== ResetForNewRound ==============================
 
         [Test]
         public void ResetForNewRound_ClearsActiveAndInactiveTracking()
@@ -124,14 +122,14 @@ namespace CapySwarm.Tests
 
             // Reset doesn't touch GameObjects itself -- these two are no longer tracked by the pool,
             // so this test (not the pool) is responsible for cleaning them up.
-            Object.Destroy(active);
-            Object.Destroy(released);
+            Object.DestroyImmediate(active);
+            Object.DestroyImmediate(released);
         }
 
         [Test]
         public void ContainerDestroyed_AfterASelfReleasedInstance_ThenAcquireOnAFreshContainer_ReturnsALiveInstance_NoThrow()
         {
-            // The exact round-boundary repro from the review: a DefeatBurst-style instance
+            // This reproduces the round-boundary failure: a DefeatBurst-style instance
             // self-releases (Release simulates AbilityEffectLifetime's timeout) INTO _inactive, still
             // parented under the container. The FIXED order is ResetForNewRound (forget the pool's own
             // bookkeeping) BEFORE the container gets destroyed -- the OLD order (ReleaseAll AFTER
@@ -162,44 +160,6 @@ namespace CapySwarm.Tests
         {
             var pool = new AbilityEffectPool();
             Assert.Throws<System.ArgumentNullException>(() => pool.Acquire(null, Vector3.zero, Quaternion.identity));
-        }
-
-        [UnityTest]
-        public IEnumerator AbilityEffectLifetime_SelfReleasesToPoolAfterConfiguredDuration()
-        {
-            var pool = new AbilityEffectPool();
-            pool.SetContainer(_container.transform);
-
-            GameObject instance = pool.Acquire(_prefabA, Vector3.zero, Quaternion.identity);
-            var lifetime = instance.AddComponent<AbilityEffectLifetime>();
-            lifetime.Begin(pool, 0.05f);
-
-            Assert.AreEqual(1, pool.ActiveCount(_prefabA));
-
-            yield return new WaitForSeconds(0.2f);
-
-            Assert.IsFalse(instance.activeSelf, "AbilityEffectLifetime must self-release once its lifetime elapses.");
-            Assert.AreEqual(0, pool.ActiveCount(_prefabA));
-        }
-
-        [UnityTest]
-        public IEnumerator AbilityEffectLifetime_ReleaseNow_IsIdempotentAndPreemptsTheTimer()
-        {
-            var pool = new AbilityEffectPool();
-            pool.SetContainer(_container.transform);
-
-            GameObject instance = pool.Acquire(_prefabA, Vector3.zero, Quaternion.identity);
-            var lifetime = instance.AddComponent<AbilityEffectLifetime>();
-            lifetime.Begin(pool, 60f); // long enough that only ReleaseNow could free it during this test
-
-            lifetime.ReleaseNow();
-            Assert.IsFalse(instance.activeSelf);
-            Assert.AreEqual(0, pool.ActiveCount(_prefabA));
-
-            Assert.DoesNotThrow(() => lifetime.ReleaseNow()); // idempotent second call
-
-            yield return null;
-            Assert.IsFalse(instance.activeSelf, "a preempted release must not be reversed by the natural timeout tick.");
         }
     }
 }

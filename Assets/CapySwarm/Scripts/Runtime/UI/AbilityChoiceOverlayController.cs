@@ -48,6 +48,7 @@ namespace CapySwarm.UI
     {
         private const float CardStaggerSeconds = 0.05f;
 
+        // Evolution-card frame tints, distinct per stage so a tier-3 (Evolution 1) and tier-5
         // (Evolution 2) pick read differently at a glance. GameSceneBuilder.BuildAbilityCard only
         // builds the frame hidden/untinted -- these "activated" values are the runtime UI's own data,
         // not the (Editor-only) builder's, since AbilityChoiceOverlayController.SetEvolutionTreatment
@@ -122,9 +123,10 @@ namespace CapySwarm.UI
             _elapsedUnscaled += Mathf.Max(0f, unscaledDeltaTime);
             ApplyCardReveal();
 
-            // 20s interactive one — EXCEPT for a DemoLab-opened overlay (openedInteractively, review fix
-            // SHOULD-FIX 5), which always gets the real deadline so a dev can actually read/click the
-            // cards. See AbilityChoiceFlow.GetAutoPickSeconds's doc comment.
+            // Demo/headless runs use a near-instant auto-pick deadline instead of the real
+            // 20s interactive one — EXCEPT for a DemoLab-opened overlay (openedInteractively), which
+            // always gets the real deadline so a dev can actually read/click the cards.
+            // See AbilityChoiceFlow.GetAutoPickSeconds's doc comment.
             float autoPickSeconds = AbilityChoiceFlow.GetAutoPickSeconds(
                 DemoMode.IsEnabled(), _currentOptions.ShowRerollButton, GameConstants.BattleAbilityAutoPickSeconds);
             if (AbilityChoiceFlow.ShouldAutoPick(_elapsedUnscaled, autoPickSeconds))
@@ -192,6 +194,7 @@ namespace CapySwarm.UI
             AbilityTierDefinition nextTierDef = GetTierDefinition(def, nextTier);
             string nextSummary = GetTierSummary(nextTierDef);
 
+            // A tier-3 or tier-5 pick that crosses a stage boundary on an ability the player
             // already owns (DidCrossStageBoundary excludes fresh grants) renders as an evolution card
             // instead of a normal one. Guarded on StageName being populated too, so missing catalog
             // data degrades to the normal rendering rather than a blank "EVOLVE: —" line.
@@ -206,7 +209,7 @@ namespace CapySwarm.UI
                 card.SetEvolutionTreatment(true, frameTint);
 
                 // ASCII-only copy (LiberationSans SDF's default atlas has caused "tofu" glyph bugs for
-                // non-ASCII punctuation before, per #47) -- a plain hyphen instead of an em dash.
+                // non-ASCII punctuation before) -- a plain hyphen instead of an em dash.
                 card.Label.text = $"{stageName}\n{desc}\nEVOLVE: {stageName} - {nextSummary}";
                 return;
             }

@@ -13,7 +13,7 @@ namespace CapySwarm.Editor.Import
     /// <summary>
     /// Builds the emoji icon atlas texture + <see cref="TMP_SpriteAsset"/> that
     /// <see cref="EmojiTextUtil"/>/<see cref="ThemePalette.EmojiSpriteAsset"/> consume — the "icon
-    /// Images (sprite assets)" half of the plan's Decision Log emoji rule (see
+    /// Images (sprite assets)" half of the emoji rule (see
     /// <see cref="EmojiIconAtlas"/>'s doc for the full rationale).
     ///
     /// ART SCOPE: draws a recognizable procedural pictogram per <see cref="EmojiIconAtlas.Entries"/>
@@ -29,7 +29,7 @@ namespace CapySwarm.Editor.Import
     public static class EmojiSpriteAssetGenerator
     {
         private const string AtlasDir = "Assets/CapySwarm/Content/Art/UI/Icons";
-        private const string AtlasPath = AtlasDir + "/EmojiIconAtlas.png";
+        internal const string AtlasPath = AtlasDir + "/EmojiIconAtlas.png";
         private const string SpriteAssetPath = "Assets/CapySwarm/Content/Fonts/Generated/EmojiSpriteAsset.asset";
 
         private const int CellSize = 128;
@@ -104,7 +104,7 @@ namespace CapySwarm.Editor.Import
             string[] spriteNames = EmojiIconAtlas.Entries.Select(e => e.SpriteName).Distinct().ToArray();
             int rows = Mathf.CeilToInt(spriteNames.Length / (float)Columns);
 
-            Texture2D atlas = BuildAtlasTexture(spriteNames, rows);
+            Texture2D atlas = BuildAtlasTexture();
             SaveAtlasPng(atlas);
             SliceAtlasSprites(spriteNames, rows);
             BuildSpriteAsset();
@@ -113,8 +113,10 @@ namespace CapySwarm.Editor.Import
             AssetDatabase.Refresh();
         }
 
-        private static Texture2D BuildAtlasTexture(string[] spriteNames, int rows)
+        internal static Texture2D BuildAtlasTexture()
         {
+            string[] spriteNames = EmojiIconAtlas.Entries.Select(e => e.SpriteName).Distinct().ToArray();
+            int rows = Mathf.CeilToInt(spriteNames.Length / (float)Columns);
             int width = Columns * CellSize;
             int height = rows * CellSize;
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
@@ -434,6 +436,7 @@ namespace CapySwarm.Editor.Import
                 Directory.CreateDirectory(AtlasDir);
 
             // DeleteAsset before rewriting, not just an overwrite+ForceUpdate reimport (confirmed via a
+            // real batchmode run 2026-07-10: growing the atlas from 17 to 24
             // icons changed its row count/pixel height, and an in-place reimport silently kept
             // reconciling the NEW 24-entry spritesheet metadata back down to the OLD 17-entry list —
             // TextureImporter.spritesheet read 24 right after assignment, but re-fetching the importer
@@ -488,6 +491,7 @@ namespace CapySwarm.Editor.Import
             if (sprites.Length == 0)
                 throw new InvalidOperationException("EmojiSpriteAssetGenerator: atlas texture has no sliced sprites — slicing step failed.");
 
+            // Load-or-create: DeleteAsset + CreateAsset assigns a brand new GUID,
             // silently dangling ThemePalette.EmojiSpriteAsset (and any future scene/prefab reference)
             // until someone re-wires it by hand. Reuse the existing asset's identity/GUID when present
             // and just overwrite its contents in place.

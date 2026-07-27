@@ -20,11 +20,12 @@ namespace CapySwarm.Game
         // ==================== dev flags (IDevFlags; runtime only, never persisted) ====================
         public bool ShowSpriteShowcase { get; set; }
 
-        // ==================== persistent state (real IO; the in-memory stub is gone) ====================
+        // ==================== persistent state (real IO; the earlier in-memory-only stub is gone) ====================
         //
         // EnsureInitialized() gate mirrors HerdView's lazy-init convention
-        // (Assets/CapySwarm/Scripts/Runtime/Game/HerdView.cs:149-153). Root cause: Awake() DOES fire for a freshly `AddComponent`'d
-        // MonoBehaviour in EditMode tests — a diagnostic Debug.LogError proved that. What actually
+        // (Assets/CapySwarm/Scripts/Runtime/Game/HerdView.cs:149-153). Root cause: Awake() DOES fire for a freshly
+        // `AddComponent`'d MonoBehaviour in EditMode tests — a diagnostic Debug.LogError proved
+        // that. What actually
         // happened: Awake() called DontDestroyOnLoad(gameObject) unconditionally, which throws
         // InvalidOperationException ("...cannot be part of an editor script") for a script-built
         // GameObject outside Play Mode. That exception aborted the REST of Awake() silently (no
@@ -100,7 +101,7 @@ namespace CapySwarm.Game
 
             if (Instance != null && Instance != this)
             {
-                // F4: Destroy() (deferred, Play Mode only) throws InvalidOperationException in Edit
+                // Destroy() (deferred, Play Mode only) throws InvalidOperationException in Edit
                 // Mode the same way DontDestroyOnLoad does below — use DestroyImmediate there.
                 if (Application.isPlaying)
                     Destroy(gameObject);
@@ -111,14 +112,20 @@ namespace CapySwarm.Game
 
             Instance = this;
 
+            // Publish self into the DevFlags seam right after taking ownership, before the
+            // Application.isPlaying guard below — an EditMode instance never goes through
+            // DontDestroyOnLoad but still needs to publish, since EditMode tests are exactly
+            // where a scene without a GameController (Arena Select) needs the seam wired.
+            ProgressionHelper.DevFlags = this;
+
             // Application.isPlaying guard: DontDestroyOnLoad throws InvalidOperationException
             // ("...cannot be part of an editor script") when invoked outside Play Mode UNLESS the
             // GameObject came from a legitimately-loaded scene (Unity tolerates it there — that's
             // why BootstrapSceneTests' EditorSceneManager.OpenScene-driven Awake never hit this).
             // EditMode tests that build a GlobalState via plain
             // `new GameObject().AddComponent<GlobalState>()` are NOT in Play Mode and are NOT a
-            // scene load, so this throws every time without the guard - confirmed via a real gate
-            // run (see plan Surprises for the full diagnostic trail) before this fix.
+            // scene load, so this throws every time without the guard — confirmed empirically
+            // before this fix.
             if (Application.isPlaying)
                 DontDestroyOnLoad(gameObject);
 
@@ -126,8 +133,8 @@ namespace CapySwarm.Game
 
             // AudioManager already exists; ReducedMotionMode/JoystickSize/JoystickMode are read
             // directly from State by their Unity consumers (SettingsModal wires all three; the
-            // Results count-up reads State.ReducedMotionMode directly) rather than needing a
-            // mirrored static class.
+            // Results count-up and AmbientParticlesUI read State.ReducedMotionMode directly)
+            // rather than needing a mirrored static class.
             if (AudioManager.Instance != null) AudioManager.Instance.SetMusicEnabled(_state.MusicEnabled);
             if (AudioManager.Instance != null) AudioManager.Instance.SetSoundsEnabled(_state.SoundEnabled);
         }
@@ -135,22 +142,33 @@ namespace CapySwarm.Game
         private void OnDestroy()
         {
             if (Instance == this)
+            {
                 Instance = null;
+
+                // Restore the safe default so the seam can never keep serving a torn-down
+                // instance's last flag value — without this, ProgressionHelper.DevFlags would
+                // still point at this (destroyed) object, so a dev-enabled ON flag would outlive
+                // the GlobalState that set it, leaking into whichever EditMode fixture runs next.
+                ProgressionHelper.DevFlags = new DefaultDevFlags();
+            }
         }
 
         /// <summary>
         /// Test-only seam (mirrors <see cref="SavePathProvider.ResetForTests"/>): unconditionally
-        /// clears the static singleton. EditMode tests that build ad-hoc GlobalState GameObjects
-        /// call this in SetUp/TearDown rather than relying solely on <see cref="OnDestroy"/>
-        /// firing in time — Unity's scene-close/destroy timing for objects created outside a real
-        /// Play Mode session is not guaranteed synchronous (observed via
-        /// <c>EditorSceneManager.CloseScene</c> in BootstrapSceneTests leaving a stale reference
-        /// that <c>Instance != null</c> reported as gone via Unity's fake-null operator overload
-        /// while a plain <c>Assert.IsNull</c> still saw the dangling reference).
+        /// clears both statics this class owns — the singleton and, since this class became the
+        /// DevFlags seam's sole publisher, <see cref="ProgressionHelper.DevFlags"/> too. EditMode
+        /// tests that build ad-hoc GlobalState GameObjects call this in SetUp/TearDown rather than
+        /// relying solely on <see cref="OnDestroy"/> firing in time — Unity's scene-close/destroy
+        /// timing for objects created outside a real Play Mode session is not guaranteed
+        /// synchronous (observed via <c>EditorSceneManager.CloseScene</c> in BootstrapSceneTests
+        /// leaving a stale reference that <c>Instance != null</c> reported as gone via Unity's
+        /// fake-null operator overload while a plain <c>Assert.IsNull</c> still saw the dangling
+        /// reference).
         /// </summary>
         internal static void ResetForTests()
         {
             Instance = null;
+            ProgressionHelper.DevFlags = new DefaultDevFlags();
         }
 
         // ==================== coins ====================
@@ -318,13 +336,6 @@ namespace CapySwarm.Game
         public void SetHapticsEnabled(bool enabled)
         {
             State.HapticsEnabled = enabled;
-            SaveService.Save(State);
-            SettingsChanged?.Invoke();
-        }
-
-        public void SetHighContrastMode(bool enabled)
-        {
-            State.HighContrastMode = enabled;
             SaveService.Save(State);
             SettingsChanged?.Invoke();
         }

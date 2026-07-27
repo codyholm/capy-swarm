@@ -28,6 +28,7 @@ namespace CapySwarm.UI
             Apply(_topColor, _bottomColor);
         }
 
+        /// <summary><see cref="Sprite.Create"/> allocates a SEPARATE
         /// <see cref="UnityEngine.Object"/> from the <see cref="Texture2D"/> it wraps — destroying only
         /// the texture (the original version of this method) leaves the Sprite itself leaked (an
         /// orphaned object referencing an already-destroyed texture). Destroy both.</summary>

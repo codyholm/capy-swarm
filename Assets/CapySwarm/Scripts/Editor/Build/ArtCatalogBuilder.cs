@@ -9,7 +9,8 @@ using UnityEngine;
 namespace CapySwarm.Editor.Build
 {
     /// <summary>
-    /// line item): one entry per <see cref="Skins.DefaultSkins"/> row, keyed by that row's
+    /// Authors <c>Assets/CapySwarm/Content/Prefabs/ArtCatalog.asset</c>: one entry per
+    /// <see cref="Skins.DefaultSkins"/> row, keyed by that row's
     /// <c>SpriteFramesPath</c> string (e.g. <c>"character.spriteframes.player.capy_banana"</c>),
     /// pointing at the matching <see cref="CharacterAnimationSet"/> asset authored by
     /// <c>CharacterAnimationSetBuilder</c>.

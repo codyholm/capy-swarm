@@ -42,11 +42,12 @@ namespace CapySwarm.Tests
                 var heroSet = catalog.GetCharacterAnimationSet(skin.SpriteFramesPath);
                 Assert.IsNotNull(heroSet, $"Catalog must resolve skin '{skin.Id}'.");
 
+                // Contract: GameController.ApplyEquippedPlayerSkin must pass heroSet for the
                 // hero and the EXPLICIT default set for the follower -- never the same set for both
                 // (that degenerates ComputeSkinNormalizationFactor to 1.0 and balloons the whole herd).
                 Assert.AreNotSame(defaultSet, heroSet,
                     $"Skin '{skin.Id}' must resolve to a DIFFERENT CharacterAnimationSet than the default " +
-                    "(a hero==follower resolution is exactly the earlier review regression).");
+                    "(a hero==follower resolution is exactly the regression this pins).");
             }
         }
 

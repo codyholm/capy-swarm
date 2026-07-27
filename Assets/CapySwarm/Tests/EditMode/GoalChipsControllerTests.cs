@@ -14,6 +14,7 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
 
     /// <summary>
+    /// EditMode coverage for <see cref="GoalChipsController"/>'s stateful
     /// per-chip-slot logic: activation/hiding, live text refresh, and the one-shot
     /// celebration-then-settle timing on completion (including the reduced-motion skip and the
     /// per-slot reset when a new round drops a different <see cref="RunGoal"/> instance into the same

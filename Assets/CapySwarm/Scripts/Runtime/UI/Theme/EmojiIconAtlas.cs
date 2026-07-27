@@ -2,6 +2,35 @@ using System.Collections.Generic;
 
 namespace CapySwarm.UI
 {
+    /// <summary>
+    /// Canonical emoji-char → TMP sprite-name table — the data half of the theme foundation's emoji
+    /// solution. Originally drawn straight from live data-model
+    /// fields including <c>Achievement.Emoji</c>
+    /// (<c>Assets/CapySwarm/Scripts/Runtime/Game/AchievementsHelper.cs</c>), and <c>CapySkin.Emoji</c>
+    /// (<c>Assets/CapySwarm/Scripts/Runtime/Config/Skins.cs</c>).
+    ///
+    /// SCREEN COPY: extended to catalogue screen-copy emoji that fall outside the "data model
+    /// only" scope above — <c>SkinsShopController</c>'s title-leading 👗, and every page header/inline
+    /// glyph in <c>TutorialOverlay</c>'s copy (❓🕹️🍎🎮💚, plus ⚔️/🛡️ which were already here from
+    /// the achievement set). Screen copy has to render the same glyphs the game always showed, so this
+    /// table is the single catalogue for every emoji this codebase shows anywhere, data-model or
+    /// screen copy alike.
+    ///
+    /// RULE: emoji glyphs in UI copy are replaced by icon Images (sprite assets), never TMP emoji
+    /// fallback fonts. A TMP Sprite Asset (<see cref="ThemePalette.EmojiSpriteAsset"/>) IS such an
+    /// icon image — it substitutes `<sprite name="...">` inline
+    /// image tags for the raw emoji character rather than asking LiberationSans SDF (or any fallback
+    /// font asset) to render the glyph, which is the actual root cause of the missing-glyph
+    /// tofu/warnings. See <see cref="EmojiTextUtil"/> for the
+    /// string-substitution side and <c>CapySwarm.Editor.Import.EmojiSpriteAssetGenerator</c> for the
+    /// atlas/asset build.
+    ///
+    /// ART SCOPE NOTE: the 24 icons the generator now bakes are meaningful procedural pictograms
+    /// (recognizable per-icon silhouettes drawn from primitives), not final illustrated art. Swapping
+    /// in hand-illustrated art later is still a texture-only change: re-run
+    /// <c>EmojiSpriteAssetGenerator</c> (or replace its output) against the same sprite names below
+    /// and nothing else in the UI layer needs to change.
+    /// </summary>
     public static class EmojiIconAtlas
     {
         public readonly struct Entry
@@ -20,19 +49,19 @@ namespace CapySwarm.UI
         /// Every emoji literal authored in the data model OR in screen copy this codebase shows, in
         /// the exact C# string form used at each call site (several are multi-codepoint sequences —
         /// base glyph + U+FE0F variation selector-16 — which is why lookups are exact-string, not
-        /// single-Unicode-scalar). 👑 is intentionally listed once even though both
-        /// <c>RankHelper</c> (Mythic) and <c>Skins</c> (Royal Crown) use it — same character, same
-        /// icon, one shared sprite.
+        /// single-Unicode-scalar). The historical medal, diamond, star, and crown keys remain stable
+        /// atlas entries for asset-key compatibility even though rank metadata no longer consumes
+        /// them. 👑 is intentionally listed once and is still used by the Royal Crown skin.
         /// </summary>
         public static readonly Entry[] Entries =
         {
-            // RankHelper.cs (RankInfo.Emoji)
+            // Stable legacy rank icon keys (not live rank metadata).
             new Entry("🥉", "emoji_bronze_medal"),
             new Entry("🥈", "emoji_silver_medal"),
             new Entry("🥇", "emoji_gold_medal"),
             new Entry("💎", "emoji_diamond"),
             new Entry("🌟", "emoji_star"),
-            new Entry("👑", "emoji_crown"), // shared with Skins.cs "crown"
+            new Entry("👑", "emoji_crown"), // also used by Skins.cs "crown"
             // Skins.cs (CapySkin.Emoji)
             new Entry("🦫", "emoji_capybara"),
             new Entry("🍌", "emoji_banana"),
@@ -64,7 +93,7 @@ namespace CapySwarm.UI
         {
             var map = new Dictionary<string, string>(Entries.Length);
             foreach (var entry in Entries)
-                map[entry.Emoji] = entry.SpriteName; // last-write-wins is fine — 👑 maps to itself twice.
+                map[entry.Emoji] = entry.SpriteName;
             return map;
         }
     }

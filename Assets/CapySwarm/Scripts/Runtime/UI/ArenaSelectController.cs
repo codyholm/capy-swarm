@@ -8,35 +8,6 @@ using CapySwarm.Types;
 
 namespace CapySwarm.UI
 {
-    /// <summary>
-    /// unlock gating (<see cref="ArenaSelectFlow.IsArenaUnlocked"/>), the Play → Game handoff, and
-    /// bottom-nav wiring (Home is real navigation back to MainMenu here — unlike MainMenu's own Home
-    /// tab, which is a no-op, ArenaSelect genuinely isn't Home).
-    ///
-    /// CAROUSEL SHAPE (this is not a divergence, despite an earlier doc apologizing for one):
-    /// current design OWN <c>ArenaSelectController</c>/<c>ArenaCard</c> already reconfigure a
-    /// SINGLE recycled card in place on every Prev/Next press (<c>ArenaCard.Configure</c> re-applies
-    /// full display state; there is no current design-side multi-card scroll view either) — this implementation's ONE
-    /// <see cref="ArenaCard"/> instance, re-applied via <c>ArenaCard.SetData</c>'s idempotent full-
-    /// refresh, MATCHES that shape exactly. Arrow presses and horizontal swipes both reuse the same
-    /// guarded navigation methods so wrapping, audio, and card refresh behavior stay identical.
-    ///
-    /// ModeToggle stays HIDDEN — Battle/Endless is force-set here regardless of whether that component
-    /// is even present in the scene (mapping 04 §2/§7). A mode switch (reachable
-    /// only via the future dev menu today) re-evaluates the visible card immediately via
-    /// <see cref="ModeToggle.ModeChanged"/> → <see cref="OnModeChanged"/> rather
-    /// than leaving stale unlock/Play state under the previous mode's progression rules.
-    ///
-    /// DEAD FLAG (a settled decision, not an oversight): current design surfaces a
-    /// bonus <c>SpriteShowcase</c> entry in its arena list when the dev-only
-    /// <c>GlobalState.ShowSpriteShowcase</c> flag is on; this implementation's carousel iterates
-    /// <see cref="ProgressionHelper.ArenaOrder"/> only (SpriteShowcase is absent from that array by
-    /// design — see its own doc), so the flag has no effect on THIS screen. Decision: SpriteShowcase
-    /// stays a DemoLab-only entry point — it must never enter the player-facing ArenaSelect carousel
-    /// (see <c>SpriteShowcaseArenaPrefabBuilder</c>'s class doc and
-    /// <c>SpriteShowcaseArenaAuthoringTests.SpriteShowcase_IsExcludedFromProgressionHelperArenaOrder</c>
-    /// for the guard). This flag remains unwired here deliberately, not as an oversight.
-    /// </summary>
     [DisallowMultipleComponent]
     public sealed class ArenaSelectController : MonoBehaviour
     {
@@ -55,6 +26,7 @@ namespace CapySwarm.UI
         [SerializeField] private RectTransform _modalRoot;
 
         private int _currentIndex;
+        private ArenaId[] _visibleArenas;
         private GameObject _activeSettingsModal;
         private bool _transitionLocked;
 
@@ -83,6 +55,13 @@ namespace CapySwarm.UI
         {
             _transitionLocked = false;
 
+            // Must run before anything that can reach RefreshCard() — the ModeToggle.SetMode call
+            // below fires ModeChanged, which calls RefreshCard(), and RefreshCard() indexes into
+            // _visibleArenas.
+            SetVisibleArenas(GlobalState.Instance != null
+                ? GlobalState.Instance.SelectedArenaId
+                : ProgressionHelper.ArenaOrder[0]);
+
             if (GlobalState.Instance != null)
             {
                 GlobalState.Instance.SelectedMode = GameMode.Endless;
@@ -93,7 +72,6 @@ namespace CapySwarm.UI
             if (_modeToggle != null)
                 _modeToggle.SetMode(GameMode.Endless);
 
-            _currentIndex = ResolveInitialIndex();
             RefreshCard();
             RefreshHeader();
 
@@ -116,11 +94,25 @@ namespace CapySwarm.UI
             }
         }
 
-        private int ResolveInitialIndex()
+        /// <summary>Rebuilds the visible arena list from the live dev flag and re-anchors
+        /// <see cref="_currentIndex"/> on <paramref name="anchor"/> within that new list (index 0 if
+        /// <paramref name="anchor"/> is no longer present — see <see cref="ArenaSelectFlow.IndexOfArena"/>).
+        /// Reads the flag through <see cref="ProgressionHelper.DevFlags"/> rather than
+        /// <see cref="GlobalState.Instance"/> directly: both resolve to the same object once a
+        /// <see cref="GlobalState"/> owns the singleton, but reading the exact source the unlock
+        /// predicate reads makes it structurally impossible for this screen to list a card the
+        /// predicate would still treat as locked because of a split read.</summary>
+        private void SetVisibleArenas(ArenaId anchor)
         {
-            if (GlobalState.Instance != null)
-                return ArenaSelectFlow.IndexOfArena(GlobalState.Instance.SelectedArenaId);
-            return 0;
+            _visibleArenas = ArenaSelectFlow.GetVisibleArenas(ProgressionHelper.DevFlags.ShowSpriteShowcase);
+            _currentIndex = ArenaSelectFlow.IndexOfArena(_visibleArenas, anchor);
+        }
+
+        private ArenaId CurrentArena()
+        {
+            if (_visibleArenas != null && _currentIndex >= 0 && _currentIndex < _visibleArenas.Length)
+                return _visibleArenas[_currentIndex];
+            return ProgressionHelper.ArenaOrder[0];
         }
 
         private void OnPrevClicked()
@@ -129,7 +121,7 @@ namespace CapySwarm.UI
                 return;
 
             if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
-            _currentIndex = ArenaSelectFlow.PreviousIndex(_currentIndex, ProgressionHelper.ArenaOrder.Length);
+            _currentIndex = ArenaSelectFlow.PreviousIndex(_currentIndex, _visibleArenas.Length);
             RefreshCard();
         }
 
@@ -139,7 +131,7 @@ namespace CapySwarm.UI
                 return;
 
             if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ButtonClick);
-            _currentIndex = ArenaSelectFlow.NextIndex(_currentIndex, ProgressionHelper.ArenaOrder.Length);
+            _currentIndex = ArenaSelectFlow.NextIndex(_currentIndex, _visibleArenas.Length);
             RefreshCard();
         }
 
@@ -158,7 +150,7 @@ namespace CapySwarm.UI
 
         private void RefreshCard()
         {
-            ArenaId arenaId = ProgressionHelper.ArenaOrder[_currentIndex];
+            ArenaId arenaId = _visibleArenas[_currentIndex];
             ArenaConfigBase config = Arenas.BaseArenas[arenaId];
 
             GamePersistentState state = GlobalState.Instance != null ? GlobalState.Instance.State : null;
@@ -171,7 +163,7 @@ namespace CapySwarm.UI
                 _arenaCard.SetData(config, unlocked, requirementText, bestScore, ThemePalette.Load());
 
             if (_indexText != null)
-                _indexText.text = $"{_currentIndex + 1} / {ProgressionHelper.ArenaOrder.Length}";
+                _indexText.text = $"{_currentIndex + 1} / {_visibleArenas.Length}";
         }
 
         private void RefreshHeader()
@@ -256,6 +248,12 @@ namespace CapySwarm.UI
         private void OnSettingsModalClosed()
         {
             _activeSettingsModal = null;
+
+            // The Developer control that gates the SpriteShowcase card lives inside Settings, and
+            // dismissal is the only moment this screen can learn the flag changed without a scene
+            // reload — re-derive the list and re-anchor on whatever arena was showing.
+            SetVisibleArenas(CurrentArena());
+            RefreshCard();
         }
     }
 }

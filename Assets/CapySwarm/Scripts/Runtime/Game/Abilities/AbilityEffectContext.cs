@@ -72,7 +72,8 @@ namespace CapySwarm.Game.Abilities
             Action<AbilityBotHandle, float, float> grantTimedBotStagger = null,
             Material abilityLineMaterial = null)
         {
-            // wave) used to mint a FRESH, unseeded System.Random per context instance here — breaking
+            // A caller that passes rng:null (e.g. AbilitiesOrchestrator.BuildFor) used to mint a
+            // FRESH, unseeded System.Random per context instance here — breaking
             // --seed determinism the moment an ability actually consumed context.Rng. Route through the
             // one shared DemoRng-aware source instead (GameRng.Shared: DemoRng.Shared when initialized,
             // else the same lazily-created fallback GameRng itself uses).
@@ -98,6 +99,7 @@ namespace CapySwarm.Game.Abilities
             RecordAbilityHit = recordAbilityHit ?? ((_, _, _) => { });
             RecordAbilityChargeAbsorbed = recordAbilityChargeAbsorbed ?? ((_, _) => { });
 
+            // Additive, optional trailing members (same "safe no-op default" contract as
             // every other callback above) — AbilitySystem's Create*/Add*Effect bodies rent pooled
             // visuals through these rather than reaching for AssetDatabase/Resources (neither is
             // available to a plain C# class with no scene presence). Defaulting acquireEffectVisual to
@@ -108,7 +110,9 @@ namespace CapySwarm.Game.Abilities
             RepositionEffectVisual = repositionEffectVisual ?? ((_, _) => { });
             GetFoodIconSprite = getFoodIconSprite ?? (() => null);
 
+            // Same "safe no-op default" contract as every other
             // callback above. PicnicPatch's Garden Patch/Grand Picnic and HerdRoar's Battle Cry/
+            // Stampede Roar are the first callers -- see AbilitySystem.cs.
             TrySpawnPickup = trySpawnPickup ?? ((_, _) => AbilityPickupSpawnAttemptResult.AtCapacity);
             GrantTimedPlayerSpeedBuff = grantTimedPlayerSpeedBuff ?? ((_, _, _) => { });
             GrantTimedBotStagger = grantTimedBotStagger ?? ((_, _, _) => { });
@@ -137,35 +141,43 @@ namespace CapySwarm.Game.Abilities
         public Action<AbilityId, int, bool> RecordAbilityHit { get; }
         public Action<AbilityId, int> RecordAbilityChargeAbsorbed { get; }
 
+        /// <summary>(template, positionPx, lifetimeSeconds) -&gt; a pool-rented, correctly
         /// positioned (px→view-units, the ONE conversion AbilitySystem itself can't perform without
         /// GameContext.BoundsUnits) and lifetime-configured instance, or null when visuals are off /
         /// unwired. The returned instance already carries a configured <c>AbilityEffectLifetime</c>
+        /// so AbilitySystem's existing <c>ReleaseVisual</c> correctly returns it to the pool
         /// instead of falling back to <c>Destroy</c>.</summary>
         public Func<GameObject, Vector2, float, GameObject> AcquireEffectVisual { get; }
 
+        /// <summary>Reposition an already-acquired visual (px in, converted the same way
         /// <see cref="AcquireEffectVisual"/> converts its initial position) — SnackToss's projectile
         /// needs this every tick; effects that never move (zones, one-shot rings) never call it.</summary>
         public Action<GameObject, Vector2> RepositionEffectVisual { get; }
 
-        /// Food pickup prefab already carries (Decision Log: no new bespoke VFX authoring) rather than
+        /// <summary>SnackToss's projectile visual reuses the SAME food icon Sprite the
+        /// Food pickup prefab already carries (no new bespoke VFX authoring) rather than
         /// a procedurally-baked stand-in; null when unwired/unavailable (procedural fallback).</summary>
         public Func<Sprite> GetFoodIconSprite { get; }
 
+        /// <summary>(position, type) -&gt; attempt a real pickup spawn at that GAMEPLAY-PIXEL
         /// position. The result lets Garden Patch retry geometry failures while stopping immediately
         /// after a successful spawn or when the arena's pickup cap is full.</summary>
         public Func<Vector2, PickupType, AbilityPickupSpawnAttemptResult> TrySpawnPickup { get; }
 
+        /// <summary>(source, multiplier, durationSeconds) -&gt; grant the PLAYER herd a temporary
         /// move-speed multiplier. Re-granting the same source refreshes that source, while independently
         /// timed sources can overlap and the receiver chooses the strongest active multiplier. A caller
         /// that wants a continuous while-present aura (PicnicPatch's Grand Picnic) re-grants every tick
         /// the player stays in range; a one-shot surge (HerdRoar's Stampede Roar) grants once per cast.</summary>
         public Action<AbilityId, float, float> GrantTimedPlayerSpeedBuff { get; }
 
+        /// <summary>(handle, multiplier, remainingSeconds) -&gt; apply a TIMED speed multiplier to
         /// one bot as part of an active stagger effect. Unlike <see cref="SetBotSpeedMultiplier"/> (a
         /// plain, one-off set with no notion of duration), the caller re-invokes this every tick for the stagger's remaining
+        /// lifetime -- AbilitySystem owns the timer itself precisely so this
         /// call can happen AFTER MudPuddle's per-tick <c>ResetVisibleBotSpeedMultipliers</c>, letting a
-        /// HerdRoar Battle Cry stagger survive being equipped alongside MudPuddle (plan Decision Log
-        /// RISK note). First/only caller today: HerdRoar's Battle Cry (stage &gt;= 1).</summary>
+        /// HerdRoar Battle Cry stagger survive being equipped alongside MudPuddle.
+        /// First/only caller today: HerdRoar's Battle Cry (stage &gt;= 1).</summary>
         public Action<AbilityBotHandle, float, float> GrantTimedBotStagger { get; }
 
         /// <summary>Current shared URP material for Thunder Lash line visuals, bound on every visual

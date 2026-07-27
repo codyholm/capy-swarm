@@ -28,6 +28,7 @@ namespace CapySwarm.Tests
             _spawned.Clear();
         }
 
+        // ==================== restart must not stack arenas ====================
 
         [Test]
         public void LoadArena_SecondCall_FreesPreviousArenaInstance()
@@ -50,6 +51,7 @@ namespace CapySwarm.Tests
                 "the new arena instance must be live after the second LoadArena");
         }
 
+        // ==================== restart must reset the player herd ====================
 
         [Test]
         public void ResetToStartingSize_AfterGrowth_ResetsToHeroOnly()
@@ -83,6 +85,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual(3, view.FollowerCount, "reset should restore the authored initial follower count");
         }
 
+        // ==================== game-over movement stop ====================
 
         [Test]
         public void EndRound_ZeroesPlayerHerdDirection()

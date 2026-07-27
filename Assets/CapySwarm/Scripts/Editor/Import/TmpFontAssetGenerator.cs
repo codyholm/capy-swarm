@@ -7,9 +7,11 @@ using UnityEngine;
 namespace CapySwarm.Editor.Import
 {
     /// <summary>
-    /// Generates project TMP font assets: KenneyFuture for buttons/labels/panels and
-    /// Nunito-Regular/Nunito-Bold for rich text from the raw <c>.ttf</c> files already sitting at
-    /// <c>Assets/CapySwarm/Content/Fonts/*.ttf</c>. Nunito-SemiBold is imported but intentionally has no generated TMP
+    /// Generates the three TMP SDF font assets the THEME FOUNDATION needs (KenneyFuture for
+    /// buttons/labels/panels, Nunito-Regular/Nunito-Bold for rich text) from the raw
+    /// <c>.ttf</c> files already sitting at
+    /// <c>Assets/CapySwarm/Content/Fonts/*.ttf</c>. Nunito-SemiBold is imported (a 4th font file that
+    /// exists on disk but is unused in the theme resource) but intentionally has no generated TMP
     /// asset or <see cref="ThemePalette"/> field — nothing in the project theme references it, so
     /// generating an unused SDF atlas would just be waste.
     ///
@@ -119,6 +121,7 @@ namespace CapySwarm.Editor.Import
 
             string assetPath = $"{GeneratedDir}/{spec.AssetName}.asset";
 
+            // A load-or-create pattern would be preferable here (DeleteAsset + CreateAsset
             // assigns a brand new GUID, dangling any existing reference until re-wired by hand). A
             // EditorUtility.CopySerialized-based in-place version was attempted and REVERTED: it left
             // the copied TMP_FontAsset's `m_AtlasTextures` unassigned (confirmed via a real failing

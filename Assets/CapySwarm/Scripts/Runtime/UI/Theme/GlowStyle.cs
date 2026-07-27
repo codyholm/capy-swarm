@@ -56,7 +56,7 @@ namespace CapySwarm.UI
 
         /// <summary>
         /// Returns a copy with <see cref="BorderColor"/> and <see cref="GlowColor"/> re-tinted —
-        /// the "runtime-tinted StyleBoxFlat" pattern mapping 04 §3 calls out (per-arena accent
+        /// the "runtime-tinted StyleBoxFlat" pattern (per-arena accent
         /// borders, bottom-nav active tab, etc.): most dynamic styling isn't a distinct static
         /// recipe, it's a base recipe with its accent color swapped at runtime.
         /// </summary>

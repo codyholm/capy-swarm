@@ -247,6 +247,7 @@ namespace CapySwarm.UI
 
         /// <summary>Public dismissal entry point for hosts that need to close this overlay from
         /// OUTSIDE its own Close-button handler — mirrors <see cref="SettingsModal.RequestClose"/>
+        /// (<see cref="SettingsModal"/>
         /// routes its own cascade-dismissal of a nested Tutorial through this, so the same
         /// <see cref="Closed"/> event and destroy path fire as any other dismissal).</summary>
         public void RequestClose() => Close();

@@ -6,15 +6,19 @@ namespace CapySwarm.Game
 {
     /// <summary>
     /// Pure merge of the two arena data sources into the single <see cref="ArenaConfig"/> that
+    /// <c>GameLogic.CreateRoundState(ArenaId, GameMode, ArenaConfig)</c> consumes (assembling that
+    /// config is the caller's responsibility, not GameLogic's).
     ///
     /// Sources:
     ///   • <see cref="LoadedArena"/> — prefab GEOMETRY (bounds → Width/Height; scanned obstacles),
     ///     already converted to gameplay pixels by <see cref="ArenaLoader"/>.
-    ///   • <see cref="ArenaConfigBase"/> (from <c>Arenas.BaseArenas[id]</c>) — DATA-ONLY tuning/roster
-    ///     fields, PovTemplates, BackgroundColor, ArenaTuning, unlock/prerequisite.
+    ///   • <see cref="ArenaConfigBase"/> (from <c>Arenas.BaseArenas[id]</c>) — DATA-ONLY tuning/roster:
+    ///     id, name, difficulty, recommended mode, EnemyTypes, food-spawn fields, PovTemplates,
+    ///     BackgroundColor, ArenaTuning, unlock/prerequisite.
     ///
-    /// (RoundFlowOrchestrator / GameController.StartRound); the merge does NOT belong in ArenaLoader
-    /// (which owns geometry) nor in GameLogic (which owns round state).
+    /// This helper is pure so it is fully EditMode-testable. The round bootstrap
+    /// (RoundFlowOrchestrator / GameController.StartRound) only WIRES it in; the merge does NOT
+    /// belong in ArenaLoader (which owns geometry) nor in GameLogic (which owns round state).
     /// </summary>
     public static class ArenaConfigAssembler
     {

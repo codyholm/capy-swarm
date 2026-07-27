@@ -131,6 +131,7 @@ namespace CapySwarm.Game
 
         public void ClearBots()
         {
+            // DemoLab's "Clear Enemies" button (GameController.RequestDemoClearEnemies)
             // reaches this from an EditMode test (StartRound driven directly, no Play Mode) — Destroy()
             // logs an error and no-ops outside Play Mode ("Destroy may not be called from edit mode!").
             // DestroyImmediate is legal in both Edit and Play mode and is the same idiom
@@ -241,8 +242,6 @@ namespace CapySwarm.Game
             if (pos.HasValue)
             {
                 bot.SetLeaderPosition(pos.Value);
-                // Reset bot size to a random range for variety.
-                // (BotManager.cs:227); the old Range dropped the top value 8.
                 int targetSize = GameRng.RangeInclusive(GameConstants.BotStartingSizeMin, GameConstants.BotStartingSizeMax + 1);
 
                 // Shrink if too big (e.g., defeated bot was larger than target).

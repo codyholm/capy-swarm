@@ -11,7 +11,8 @@ namespace CapySwarm.Tests
     using CapySwarm.UI;
 
     /// <summary>
-    /// selection, per-frame completion detection, the placeholder coin bonus, CAPYTEST telemetry, and
+    /// Frame-step wiring for <see cref="RunGoalsOrchestrator"/> -- round-start
+    /// selection, per-frame completion detection, the completion coin bonus, CAPYTEST telemetry, and
     /// the Endless-only mode guard (mirroring <c>AbilitiesOrchestrator</c>'s own top-of-method guard).
     /// The pure selection/latch rules themselves are covered in RunGoalsTests; the
     /// GlobalState.ApplyRoundResults reconciliation (no double-count) is covered separately in

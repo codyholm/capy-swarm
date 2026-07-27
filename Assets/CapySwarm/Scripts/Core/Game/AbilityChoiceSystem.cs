@@ -16,6 +16,7 @@ namespace CapySwarm.Game
     {
         public int Tier { get; init; }
         public string Summary { get; init; }
+        // The ability's evolved identity name at this tier (e.g. "Snack Volley").
         // Null/empty at tiers 1-2 -- those stay the base form and keep AbilityDefinition.Name.
         public string StageName { get; init; }
         public float CooldownSeconds { get; init; }
@@ -55,6 +56,7 @@ namespace CapySwarm.Game
     /// </summary>
     public static class AbilityChoiceSystem
     {
+        // Route through the ONE shared DemoRng-aware source (GameRng.Shared) instead of
         // keeping a second, independent unseeded fallback Random here — consolidates this site with
         // AbilityEffectContext's and AbilityRerollService's fallbacks onto the same instance.
         private static Random Rng => GameRng.Shared;
@@ -151,9 +153,10 @@ namespace CapySwarm.Game
             return def.Tiers[index];
         }
 
-        // Evolution 1, and tier 5 is Evolution 2 -- reusing the existing tier pipeline rather than
-        // adding a second progression currency. Tier 0 (unowned) maps to base; it never surfaces as a
-        // stage transition on its own, see DidCrossStageBoundary below.
+        // Tiers 1-2 stay the base form, 3-4 are Evolution 1, and tier 5 is Evolution 2 -- reusing
+        // the existing tier pipeline rather than adding a second progression currency. Tier 0
+        // (unowned) maps to base; it never surfaces as a stage transition on its own, see
+        // DidCrossStageBoundary below.
         public static int GetStageForTier(int tier)
         {
             if (tier >= 5) return 2;

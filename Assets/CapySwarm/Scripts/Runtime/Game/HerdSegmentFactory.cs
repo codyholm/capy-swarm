@@ -6,10 +6,12 @@ namespace CapySwarm.Game
     /// Builds a single herd segment (one capybara/enemy body) PROGRAMMATICALLY at runtime — a
     /// SpriteRenderer + a baked-ellipse shadow child — rather than instantiating a prefab asset.
     ///
-    /// the editor CLOSED (batchmode gates only), so a prefab would need an ArenaPrefabBuilder-style
-    /// -executeMethod authoring pass; a runtime factory keeps the herd fully headless-buildable, needs
-    /// no asset wiring, and pools trivially (segments are pure visuals — no colliders, per mapping 02
-    /// <c>Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png</c> (wired onto HerdView as a serialized Sprite in
+    /// A code factory, NOT a Segment.prefab: the build pipeline runs with the editor CLOSED
+    /// (batchmode gates only), so a prefab would need an ArenaPrefabBuilder-style -executeMethod
+    /// authoring pass; a runtime factory keeps the herd fully headless-buildable, needs no asset
+    /// wiring, and pools trivially (segments are pure visuals — no colliders: only the hero body is
+    /// physics). The shadow reuses the baked <c>Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png</c> (wired
+    /// onto HerdView as a serialized Sprite) — no new bake needed.
     /// </summary>
     internal static class HerdSegmentFactory
     {

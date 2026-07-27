@@ -13,8 +13,11 @@ using CapySwarm.UI;
 namespace CapySwarm.Tests
 {
     /// <summary>
+    /// The ability choice overlay's threshold trigger, pause semantics, pick/auto-pick/
     /// reroll flow, and choice-lifecycle telemetry (ability_choice_opened/ability_choices_rolled/
+    /// ability_rerolled/ability_picked). Follows the
     /// AbilitiesOrchestratorWiringTests pattern: load the real Game scene, drive real FixedUpdate
+    /// frames, assert observable effects (the "silent no-op" trap these tests keep guarding
     /// against — a missed wire-up here would show as "score crosses 60, nothing happens").
     /// </summary>
     [TestFixture]
@@ -70,6 +73,7 @@ namespace CapySwarm.Tests
 
         /// <summary>Forces the live battle score past the round's first threshold (60) without waiting
         /// for real gameplay — GetCurrentBattleScore reads MaxHerdSize/BotsDefeated live (no cached
+        /// RoundState.BattleScore field exists).</summary>
         private void ForceScoreAboveFirstThreshold()
         {
             _ctx.State.MaxHerdSize = 10; // 10 * ScoreHerdSizeMultiplier(10) = 100 >= NextAbilityScoreThreshold(60)
@@ -200,13 +204,15 @@ namespace CapySwarm.Tests
             yield break;
         }
 
+        // ==================== reroll (dev path — DemoLab is the only production caller) ====================
 
         [UnityTest]
         public IEnumerator Reroll_WithDevOptionsOpen_UpdatesChoicesKeepsChoosingAndEmitsTelemetry()
         {
-            // the only production caller that will ever pass DevWithReroll — see
+            // Reroll is only reachable while a choice is open with the dev options (DemoLab is
+            // the only production caller that passes DevWithReroll — see
             // AbilitiesOrchestrator.CurrentOptions's doc comment); open one directly here rather than
-            // waiting for DemoLab to exist.
+            // driving it through DemoLab.
             ForceScoreAboveFirstThreshold();
             bool opened = _controller.Abilities.TryOpenChoiceIfThresholdReached(_ctx, AbilityChoiceOverlayOptions.DevWithReroll);
             Assert.IsTrue(opened);
@@ -263,9 +269,10 @@ namespace CapySwarm.Tests
                 "cooldowns must resume ticking once the choice resolves and the round unpauses.");
         }
 
+        // ==================== edge cases ====================
 
         /// <summary>Applies every catalog ability up to its MaxTier so RollChoices has nothing eligible
-        /// left to offer — the "every ability maxed" edge case review finding #1 is about.</summary>
+        /// left to offer — the "every ability maxed" edge case.</summary>
         private void MaxOutEveryAbility()
         {
             foreach (var kv in AbilityCatalog.Definitions)
@@ -278,7 +285,7 @@ namespace CapySwarm.Tests
         [UnityTest]
         public IEnumerator ThresholdCrossing_WithEveryAbilityMaxed_AdvancesThresholdShowsNoOverlayAndEmitsNoTelemetry()
         {
-            // Review finding #1: RollChoices returns empty once every ability is at MaxTier — the
+            // RollChoices returns empty once every ability is at MaxTier — the
             // overlay is never shown, so NEITHER ability_choice_opened NOR ability_choices_rolled
             // should fire (they used to fire unconditionally before the roll-empty check, polluting the
             // telemetry stream with a "choice_opened" for a choice nobody ever saw).
@@ -301,7 +308,7 @@ namespace CapySwarm.Tests
         [UnityTest]
         public IEnumerator ThresholdCrossing_SameFrameAsGameOver_DoesNotOpenOverlay()
         {
-            // Review finding #2: CheckGameConditions (frame step 6) can set IsGameOver in the SAME
+            // CheckGameConditions (frame step 6) can set IsGameOver in the SAME
             // FixedUpdate the ability threshold is also crossed in (step 11b) — the top-of-frame guard
             // only catches the PREVIOUS frame's game-over, so without an explicit same-frame check the
             // overlay could open on top of the results screen. Reproduce the real race: set

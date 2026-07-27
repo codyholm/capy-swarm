@@ -7,6 +7,10 @@ using CapySwarm.Types;
 
 namespace CapySwarm.Game
 {
+    /// <summary>
+    /// Minimal command-line flag helper for deterministic demo/autoplay runs.
+    /// Use with: `<player> --demo [--demo_arena=mall|ohio|pool_party|backrooms|night_market|volcano_valley|sprite_showcase] [--demo_mode=arcade|endless] [--demo_hide_ui]`.
+    /// </summary>
     public static class DemoMode
     {
         private const string FlagDemo = "--demo";
@@ -152,6 +156,7 @@ namespace CapySwarm.Game
         }
 
         // =========================================================================
+        // Gameplay Autotest Suite CLI Flags
         // =========================================================================
 
         public static int? GetSeed()

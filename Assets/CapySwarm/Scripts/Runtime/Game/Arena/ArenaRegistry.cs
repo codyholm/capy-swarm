@@ -6,6 +6,8 @@ using CapySwarm.Types;
 namespace CapySwarm.Game
 {
     /// <summary>
+    /// Serialized <see cref="ArenaId"/> → arena-prefab map. This ScriptableObject IS
+    /// the prefab-reference channel that replaces the dropped
     /// <c>ArenaConfigBase.ScenePath</c> string — instead of loading a scene by path, the loader
     /// instantiates the prefab referenced here.
     ///

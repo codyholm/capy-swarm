@@ -168,6 +168,7 @@ namespace CapySwarm.Tests
             AssertInt(counters.TimedShieldsGranted).IsEqual(1);
         }
 
+        // ==================== PicnicPatch: Garden Patch pickup spawn / Grand Picnic aura ====================
         // Both evolutions land inside TickPicnicPatch; the patch is route-anchored 118px ahead of the
         // player and 42px to the side (GetRouteAnchoredPosition, fallback direction Vector2.right when
         // PlayerDirection is unset) -- every test below walks the player there afterward so the
@@ -245,6 +246,7 @@ namespace CapySwarm.Tests
             AssertInt(counters.PickupsSpawned).IsGreaterEqual(1);
         }
 
+        // ==================== HerdRoar: Battle Cry stagger / Stampede Roar speed surge ====================
         // Every roar-cast test below splits the approach into two Tick() calls (a big one that gets
         // within a fraction of a second of the cooldown boundary, then a small one that crosses it) --
         // a single Tick() spanning the whole cooldown would ALSO hand that same large dt to the

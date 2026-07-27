@@ -14,6 +14,7 @@ namespace CapySwarm.Tests
     using TearDown = NUnit.Framework.TearDownAttribute;
 
     /// <summary>
+    /// <see cref="ConfirmModal"/>: <c>Setup</c>'s title/body/button-label copy,
     /// and Confirm/Cancel both firing their respective event then destroying the modal. Mirrors
     /// <see cref="SettingsModalTests"/>'s AddComponent+SerializedObject-wiring / InvokePrivate(Awake)
     /// convention; no GlobalState dependency here (this component is purely UI plumbing), so no

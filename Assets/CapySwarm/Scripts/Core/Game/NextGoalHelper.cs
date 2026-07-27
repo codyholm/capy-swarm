@@ -4,9 +4,10 @@ using CapySwarm.Types;
 namespace CapySwarm.Game
 {
     /// <summary>
-    /// screen's "next-goal" dangle line — whichever is nearer of "N pts from &lt;next rank tier&gt;"
-    /// or "N pts from unlocking &lt;next arena&gt;". Genre research backing this: the near-miss
-    /// dangle at game-over is the cheapest D7/D30 retention lever.
+    /// The Results screen's "next-goal" dangle line — whichever is nearer of
+    /// "N pts from &lt;next rank tier&gt;" or "N pts from unlocking &lt;next arena&gt;". Genre
+    /// research backing this: the near-miss dangle at game-over is the cheapest D7/D30 retention
+    /// lever.
     /// </summary>
     public readonly struct NextGoalResult
     {
@@ -40,6 +41,7 @@ namespace CapySwarm.Game
         /// General-purpose "what's the next goal" computation — NOT what the Results screen's
         /// dangle line uses (see <see cref="GetArenaGoalOnly"/>'s doc for why: the rank badge
         /// already shows rank progress, so the dangle showing it again would be a same-number-twice
+        /// duplication).
         /// </summary>
         public static NextGoalResult GetNextGoal(GamePersistentState state, GameMode mode)
         {
@@ -62,13 +64,6 @@ namespace CapySwarm.Game
             return pickRank ? new NextGoalResult(true, rankText) : new NextGoalResult(true, arena.Text);
         }
 
-        /// <summary>
-        /// THIS, not <see cref="GetNextGoal"/> — the rank badge (<c>ResultsFlow.FormatRankBadge</c>)
-        /// already shows rank progress-to-next whenever the rank isn't terminal, so the dangle
-        /// showing the SAME rank number again would be a redundant same-number-twice duplication.
-        /// repeating the badge's number, it always shows the ARENA goal if one exists, or nothing
-        /// at all (never falls back to the rank goal).
-        /// </summary>
         public static NextGoalResult GetArenaGoalOnly(GamePersistentState state, GameMode mode)
         {
             var arena = ComputeArenaGoal(state, mode);
@@ -111,6 +106,7 @@ namespace CapySwarm.Game
             return new ArenaGoal(true, remaining, text);
         }
 
+        /// <summary>"1 pt", not "1 pts" — the rest of the range is plural.</summary>
         private static string FormatPoints(int points) => points == 1 ? "1 pt" : $"{points} pts";
     }
 }

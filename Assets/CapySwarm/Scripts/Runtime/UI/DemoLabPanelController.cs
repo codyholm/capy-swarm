@@ -123,9 +123,9 @@ namespace CapySwarm.UI
         public int GetSelectedTier() => _tier;
         public int GetSelectedEnemyCount() => _count;
 
-        // Review fix (adversarial-review NIT 8): Update() calls SetStatusText every visible frame; cache
-        // the last resolved string so we skip the TMP `.text` reassignment (and its layout re-dirty) when
-        // the snapshot is unchanged — mirrors how RollChoices/GetBotSnapshots reuse buffers elsewhere.
+        // Update() calls SetStatusText every visible frame; cache the last resolved string so we skip the
+        // TMP `.text` reassignment (and its layout re-dirty) when the snapshot is unchanged — mirrors how
+        // RollChoices/GetBotSnapshots reuse buffers elsewhere.
         private string _lastStatusText;
 
         public void SetStatusText(string text)

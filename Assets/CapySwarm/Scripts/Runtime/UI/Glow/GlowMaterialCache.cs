@@ -5,15 +5,16 @@ namespace CapySwarm.UI
 {
     /// <summary>
     /// Shares one <see cref="Material"/> instance per distinct <see cref="GlowStyle"/> value across
-    /// every STATIC <see cref="GlowPanel"/> in the project — the uGUI batching-budget mitigation the
-    /// plan's carried-in constraint requires ("shared materials for repeated styles ... never dozens of
-    /// uniquely-tinted animated glow panels on one canvas"). Per-instance geometry (rect size,
+    /// every STATIC <see cref="GlowPanel"/> in the project — the uGUI batching-budget mitigation:
+    /// shared materials for repeated styles, never dozens of uniquely-tinted animated glow panels on
+    /// one canvas. Per-instance geometry (rect size,
     /// content padding) is NOT part of the cache key — it travels via mesh UV channels
     /// (<see cref="GlowPanel.ModifyMesh"/>), not material uniforms, specifically so two panels with
     /// the same style but different pixel sizes still share one material/one batch.
     ///
+    /// NOT for animated styles (the cache-growth leak this fixes): a Lerp'd/HSV'd
     /// style changes value every frame, so caching it here would mint a brand-new Material EVERY
-    /// FRAME forever (an infinite <c>AnimationUtils.AnimateRainbowBorder</c> loop alone would leak
+    /// FRAME forever (an infinite animated border-cycle loop alone would leak
     /// ~3,600 materials/minute at 60fps) — none of them ever get evicted, since this cache has no
     /// eviction policy (by design, for the static case: ~17 palette presets total, a fixed and known
     /// set worth keeping forever). Animated call sites must use
@@ -47,6 +48,7 @@ namespace CapySwarm.UI
 
         /// <summary>
         /// Creates a standalone, uncached <see cref="Material"/> for a <see cref="GlowPanel"/>'s
+        /// PER-INSTANCE animated-style path — never registered in
         /// <see cref="Cache"/>, so the caller (<see cref="GlowPanel.ApplyStyleAnimated"/>) owns its
         /// lifetime and is responsible for destroying it (e.g. on the panel's OnDestroy).
         /// </summary>
@@ -89,7 +91,8 @@ namespace CapySwarm.UI
         }
 
         /// <summary>
-        /// blocker): <c>Shader.Find</c> only finds shaders Unity's build pipeline has already decided
+        /// Resolves the shader through <see cref="ThemePalette.GlowShader"/> first:
+        /// <c>Shader.Find</c> only finds shaders Unity's build pipeline has already decided
         /// to include (either an "Always Included Shaders" project-settings entry, or a shader actually
         /// referenced by some Material/scene/Resources asset) — CapyGlowRect was referenced by no
         /// Material/scene/Resources asset anywhere, so a device BUILD strips it entirely and

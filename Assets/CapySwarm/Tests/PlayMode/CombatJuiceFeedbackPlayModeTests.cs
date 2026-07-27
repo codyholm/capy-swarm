@@ -11,6 +11,8 @@ using CapySwarm.Services;
 namespace CapySwarm.Tests
 {
     /// <summary>
+    /// Combat juice: the ONE thing that genuinely needs real Play Mode here — every effect
+    /// involved (FlashDamage/StartDamageFlicker's reduced-motion gap fixes and the new
     /// FlashVictory) is coroutine-driven, and HerdView's existing
     /// coroutine methods all early-return on <c>!Application.isPlaying</c> (mirrors the pre-existing
     /// FlashDamage/StartDamageFlicker/PulseLeader guard shape) — so EditMode can exercise the call
@@ -120,7 +122,7 @@ namespace CapySwarm.Tests
             while (elapsed < PollWindowSeconds)
             {
                 Assert.GreaterOrEqual(HeroColor(view).g, 0.99f,
-                    "reduced motion must ELIMINATE FlashDamage entirely -- no tint at any point (the pre-existing gap this implementation closes).");
+                    "reduced motion must ELIMINATE FlashDamage entirely -- no tint at any point.");
                 yield return null;
                 elapsed += Time.deltaTime;
             }
@@ -157,7 +159,7 @@ namespace CapySwarm.Tests
             while (elapsed < PollWindowSeconds)
             {
                 Assert.GreaterOrEqual(HeroColor(view).a, 0.99f,
-                    "reduced motion must ELIMINATE StartDamageFlicker entirely (the other pre-existing gap this implementation closes).");
+                    "reduced motion must ELIMINATE StartDamageFlicker entirely.");
                 yield return null;
                 elapsed += Time.deltaTime;
             }

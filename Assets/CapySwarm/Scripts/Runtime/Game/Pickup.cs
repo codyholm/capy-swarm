@@ -17,8 +17,8 @@ namespace CapySwarm.Game
         [SerializeField] private SpriteRenderer _glow;
 
         [Tooltip("Food-only: variant icons GameRng-selects among on every Acquire (authored " +
-                 "ambient Food factory + PickupIconFactory.GetFoodVariantIcon intent — see the " +
-                 "earlier requirement Decision Log for why real authored never actually shows the variety). Left empty " +
+                 "ambient Food factory + PickupIconFactory.GetFoodVariantIcon intent, though " +
+                 "real authored never actually shows the variety). Left empty " +
                  "on the Coin/Shield/Energy prefabs.")]
         [SerializeField] private Sprite[] _foodVariantIcons = Array.Empty<Sprite>();
 

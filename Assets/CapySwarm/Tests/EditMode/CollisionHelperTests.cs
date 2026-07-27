@@ -48,6 +48,7 @@ namespace CapySwarm.Tests
             var b = new Vector2(0, 0); // Same position, distance = 0
             float radius = 0;
 
+            // distance 0 < radius 0 = false (strict comparison); renamed from
             // ..._OnlyEqualPositionsTrue (the old name claimed the opposite of what the body asserts).
             AssertBool(CollisionHelper.IsWithinRadius(a, b, radius)).IsFalse();
         }

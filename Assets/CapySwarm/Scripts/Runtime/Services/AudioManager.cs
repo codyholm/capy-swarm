@@ -25,6 +25,7 @@ namespace CapySwarm.Services
     /// (not a Dictionary) so it shows up as an editable list in the Inspector and can be wired by
     /// <c>Editor.Build.BootstrapSceneBuilder</c> via <c>SerializedObject</c> — same "direct
     /// serialized fields, no Addressables/string lookups at runtime" convention as every other
+    /// content reference in this project.
     /// </summary>
     [Serializable]
     public struct SfxClipEntry
@@ -37,7 +38,7 @@ namespace CapySwarm.Services
     public sealed class AudioManager : MonoBehaviour
     {
         /// <summary>Mixer-group volume (dB) when muted — effectively silent, NOT 0 on individual
-        /// AudioSources (plan's explicit call-out: mute lives on the mixer group, not per-source).</summary>
+        /// AudioSources (mute lives on the mixer group, not per-source).</summary>
         public const float MuteVolumeDb = -80f;
 
         /// <summary>Mixer-group volume (dB) when unmuted — mixer group neutral (0dB attenuation);
@@ -49,6 +50,7 @@ namespace CapySwarm.Services
         private const int DefaultSfxPoolSize = 8;
 
         /// <summary>Exposed <c>AudioMixer</c> parameter name for the Music group's volume — the
+        /// single source of truth for this string (it used to be
         /// duplicated as a bare literal in <c>AudioMixerBuilder</c> AND the default serialized field
         /// here AND tests; a rename in any one place would have made mute a silent no-op with every
         /// test still green). <see cref="Editor.Build.AudioMixerBuilder"/> exposes the parameter
@@ -66,7 +68,8 @@ namespace CapySwarm.Services
         // triggers EnsureInitialized() first, the same lazy-init guarantee
         // Game.GlobalState.State's getter gives every caller (see EnsureInitialized's doc for why
         // this project's EditMode test harness needs that guarantee: Awake() is not reliable there).
-        // duplicate-instance handling, mirroring Game.GlobalState.State's duplicate-instance guard: a duplicate's Destroy() is
+        // The getters ALSO delegate to Instance when `this` is a destroy-pending duplicate,
+        // mirroring Game.GlobalState.State's own fix: a duplicate's Destroy() is
         // deferred in Play Mode, so code can still read its properties for the rest of that frame —
         // delegating means it reads the REAL singleton's live value instead of a soon-to-be-destroyed
         // local copy.
@@ -119,6 +122,7 @@ namespace CapySwarm.Services
 
         /// <summary>
         /// Idempotent lazy init — mirrors <see cref="Game.GlobalState.EnsureInitialized"/>'s EXACT
+        /// pattern/rationale, because <see cref="AudioManager"/> hits the SAME
         /// root cause: empirically verified (five separate diagnostics while building this task —
         /// AudioSource count stayed 0, no log line from inside <see cref="Awake"/> ever printed)
         /// that <c>Awake()</c> is NOT reliably invoked synchronously for a freshly-created
@@ -144,6 +148,7 @@ namespace CapySwarm.Services
 
             if (Instance != null && Instance != this)
             {
+                // Application.isPlaying guard (same fix GlobalState.cs needed):
                 // Destroy() is deferred and Play-Mode-only — it throws InvalidOperationException in
                 // Edit Mode for a script-built GameObject that never went through a real scene load.
                 if (Application.isPlaying)
@@ -155,6 +160,7 @@ namespace CapySwarm.Services
 
             Instance = this;
 
+            // Application.isPlaying guard (same fix GlobalState.cs needed):
             // DontDestroyOnLoad throws InvalidOperationException outside Play Mode UNLESS the
             // GameObject came from a real scene load — a bare
             // `new GameObject().AddComponent<AudioManager>()` in an EditMode test is neither, and
@@ -190,7 +196,7 @@ namespace CapySwarm.Services
             // comment on why ?. is unsafe for a UnityEngine.Object reference: a stale/destroyed
             // GlobalState.Instance would otherwise get silently "resurrected" here (?. bypasses
             // Unity's fake-null detection, so `GlobalState.Instance?.State` would still invoke the
-            // F2).
+            // getter — including its own EnsureInitialized() — on a destroyed object).
             GlobalState gs = GlobalState.Instance;
             if (gs == null)
                 return;

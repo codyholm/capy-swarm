@@ -7,6 +7,7 @@ namespace CapySwarm.UI
     /// <summary>
     /// Structural sibling component <c>Editor.Build.SettingsModalPrefabBuilder</c> attaches directly
     /// to the joystick-size <see cref="UnityEngine.UI.Slider"/> GameObject (same "builder wires
+    /// structure, the MonoBehaviour only wires listeners" split every other screen follows) —
     /// Slider has no built-in "drag ended" event, and Unity dispatches <c>PointerUp</c> to whichever
     /// GameObject captured the initiating <c>PointerDown</c> regardless of where the pointer currently
     /// sits, so this fires correctly even if the drag ends off the slider's rect. <see cref="SettingsModal"/>

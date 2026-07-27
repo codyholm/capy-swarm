@@ -28,13 +28,15 @@ namespace CapySwarm.Game.Orchestrators
                 ?? throw new ArgumentNullException(nameof(graphicsDeviceType));
         }
 
-        // Not scene-serialized — both are created/reset purely in code, so no scene wiring is needed.
+        // Rented-effect plumbing. Not scene-serialized — both are created/reset purely in code, so
+        // no scene wiring is needed.
         private readonly AbilityEffectPool _effectPool = new AbilityEffectPool();
         private Transform _effectsContainer;
         private GameObject _popupTemplate;
 
-        // abilities actually cast every frame, reuse one scratch buffer instead of 10+ allocs/frame
-        // whenever multiple bot-targeting abilities are active).
+        // GetBotSnapshots would otherwise allocate a fresh List every call. Abilities cast every
+        // frame, so reuse one scratch buffer instead of 10+ allocs/frame whenever multiple
+        // bot-targeting abilities are active.
         private readonly List<AbilityBotSnapshot> _botSnapshotScratch = new List<AbilityBotSnapshot>();
 
         private bool _isChoosingAbility;
@@ -58,15 +60,17 @@ namespace CapySwarm.Game.Orchestrators
         /// <summary>Build the fully-wired <see cref="AbilitySystem"/> for this round and store it on
         /// the context. <paramref name="collisions"/> is the SAME <see cref="CollisionsOrchestrator"/>
         /// instance <see cref="GameController"/> ticks frame step 10 with — abilities reuse its shield
+        /// grant / food-tick growth / battle-defeat paths rather than duplicating them.</summary>
         public void BuildFor(GameContext ctx, CollisionsOrchestrator collisions, Material abilityLineMaterial = null)
         {
-            // spawns; destroy the previous round's before replacing it so restarts don't leak.
+            // Fresh per-round container for any rented visual + popups this round spawns; destroy
+            // the previous round's before replacing it so restarts don't leak.
             // DestroyImmediate (not Destroy), matching RoundFlowOrchestrator.LoadArena's identical
             // choice: StartRound also runs from EditMode tests that call it directly (no PlayMode
             // loop), where Destroy() is illegal and logs an error; DestroyImmediate is legal and
             // deterministic in both Edit and Play mode, and this only runs once per round boundary.
             //
-            // ResetForNewRound BEFORE the destroy (review fix, shared with GameController's
+            // ResetForNewRound BEFORE the destroy (this ordering is shared with GameController's
             // DefeatBurst pool -- same AbilityEffectPool class, same root cause): calling ReleaseAll
             // AFTER DestroyImmediate left any already-self-released instance's stale reference sitting
             // in the pool's _inactive stack forever (ReleaseAll only ever walks _active), which the
@@ -79,8 +83,9 @@ namespace CapySwarm.Game.Orchestrators
 
             _effectPool.SetContainer(_effectsContainer);
 
-            // "Play Again"/round-loss path) must not leave a stale overlay reference armed against the
-            // NEW round's RoundState.
+            // A fresh round starts with no choice in progress — a restart mid-choice (the
+            // "Play Again"/round-loss path) must not leave a stale overlay reference armed against
+            // the NEW round's RoundState.
             _isChoosingAbility = false;
             _currentChoices = new List<AbilityId>();
             _currentOptions = AbilityChoiceOverlayOptions.Default;
@@ -92,8 +97,10 @@ namespace CapySwarm.Game.Orchestrators
                 AbilityChoiceSystem.ResetForNewRound(ctx.State);
 
             var context = new AbilityEffectContext(
-                // System.Random every round via AbilityEffectContext's own fallback) — the moment an
-                // ability consumes context.Rng, a seeded --seed 42 harness run must stay reproducible.
+                // Route the ability RNG through the ONE DemoRng-aware shared source (GameRng.Shared)
+                // instead of rng:null (which mints a fresh, unseeded System.Random every round via
+                // AbilityEffectContext's own fallback) — the moment an ability consumes context.Rng,
+                // a seeded --seed 42 harness run must stay reproducible.
                 rng: GameRng.Shared,
                 getPlayerLeaderPosition: () => ctx.PlayerHerd != null ? ctx.PlayerHerd.LeaderPosition : Vector2.zero,
                 getPlayerDirection: () => ctx.PlayerHerd != null ? ctx.PlayerHerd.TargetDirection : Vector2.zero,
@@ -163,6 +170,7 @@ namespace CapySwarm.Game.Orchestrators
                 ctx.PlayerHerd.SetSpeedMultiplier(_playerSpeedEffects.CurrentMultiplier);
         }
 
+        // ==================== Choice overlay flow ====================
 
         public bool TryOpenChoiceIfThresholdReached(GameContext ctx, AbilityChoiceOverlayOptions options = null)
         {
@@ -328,13 +336,13 @@ namespace CapySwarm.Game.Orchestrators
 
             const string source = "demo_flag";
 
-            // Review fix (adversarial-review SHOULD-FIX 1): roll BEFORE emitting any telemetry, exactly
-            // like OpenChoice's own review-finding-#1 fix — a choice that immediately early-returns with
-            // nothing applied (every ability already maxed) must not emit ability_choice_opened/
-            // ability_choices_rolled. Reachable here in a way it effectively isn't in normal play: a
-            // --demo_ability_plan that maxes all 6 abilities before --demo_open_ability_choice_at fires
-            // (a one-flag operation in a harness run) used to leave a phantom choice_opened/choices_rolled
-            // was fixed to protect.
+            // Roll BEFORE emitting any telemetry, the same ordering OpenChoice uses — a choice that
+            // immediately early-returns with nothing applied (every ability already maxed) must not
+            // emit ability_choice_opened/ability_choices_rolled. Reachable here in a way it
+            // effectively isn't in normal play: a --demo_ability_plan that maxes all 6 abilities
+            // before --demo_open_ability_choice_at fires (a one-flag operation in a harness run)
+            // would otherwise leave a phantom choice_opened/choices_rolled pair with no matching
+            // ability_picked, breaking the parser's counter-match.
             List<AbilityId> choices = AbilityChoiceSystem.RollChoices(ctx.State, GameConstants.BattleAbilityChoicesCount, GameRng.Shared);
 
             if (choices.Count == 0)
@@ -370,6 +378,7 @@ namespace CapySwarm.Game.Orchestrators
             return true;
         }
 
+        // ==================== choice-lifecycle telemetry ====================
 
         private static void RecordAbilityChoiceOpened(GameContext ctx, string source)
         {
@@ -503,7 +512,7 @@ namespace CapySwarm.Game.Orchestrators
             // caller must finish iterating the returned list before the NEXT GetBotSnapshots() call,
             // or earlier results are silently invalidated out from under it. Safe today: every
             // AbilitySystem call site consumes the list fully within one method body, with no nested
-            // re-entrant call to GetBotSnapshots during that iteration (review nit, non-blocking).
+            // re-entrant call to GetBotSnapshots during that iteration.
             return _botSnapshotScratch;
         }
 
@@ -533,9 +542,10 @@ namespace CapySwarm.Game.Orchestrators
             if (_popupTemplate == null)
             {
                 _popupTemplate = PopupLabel.CreateTemplate();
-                // the round's effects container so it gets torn down (and lazily rebuilt) with every
-                // round restart, rather than surviving forever as an orphaned root GameObject. Unity's
-                // overridden null-check makes the `_popupTemplate == null` guard above self-healing —
+                // Parent the template under the round's effects container so it gets torn down (and
+                // lazily rebuilt) with every round restart, rather than surviving forever as an
+                // orphaned root GameObject. Unity's overridden null-check makes the
+                // `_popupTemplate == null` guard above self-healing —
                 // once _effectsContainer is destroyed at the top of the NEXT BuildFor, this template
                 // (as its child) is destroyed too, and this branch rebuilds it fresh.
                 _popupTemplate.transform.SetParent(_effectsContainer, worldPositionStays: false);
@@ -547,10 +557,12 @@ namespace CapySwarm.Game.Orchestrators
             label?.Setup(text, color, _effectPool);
         }
 
+        /// <summary><see cref="AbilityEffectContext.AcquireEffectVisual"/>'s implementation —
         /// the ONE place AbilitySystem's rented visuals get positioned (px→view-units, the conversion
         /// AbilitySystem itself can't perform without <see cref="GameContext.BoundsUnits"/>) and have
         /// their <see cref="AbilityEffectLifetime"/> (re)configured with a live pool reference, so the
-        /// the pool instead of falling back to <c>Destroy</c>.</summary>
+        /// <c>ReleaseVisual</c> path in <c>AbilitySystem</c> correctly returns them to the pool
+        /// instead of falling back to <c>Destroy</c>.</summary>
         private GameObject AcquireEffectVisual(GameContext ctx, GameObject template, Vector2 positionPx, float lifetimeSeconds)
         {
             if (template == null)
@@ -562,6 +574,7 @@ namespace CapySwarm.Game.Orchestrators
             return instance;
         }
 
+        /// <summary><see cref="AbilityEffectContext.RepositionEffectVisual"/>'s implementation
         /// — SnackToss's projectile visual needs its transform re-synced every tick as the pure rules
         /// integrate <c>projectile.Position</c> (px); everything else is placed once and left alone.</summary>
         private static void RepositionEffectVisual(GameContext ctx, GameObject instance, Vector2 positionPx)
@@ -699,6 +712,7 @@ namespace CapySwarm.Game.Orchestrators
         }
 
         // ==================== coordinate seam (CoordinateMap; WORLD space) ====================
+        // Delegates to CoordinateMap, the canonical px<->units seam.
         private static Vector3 PxToUnits(GameContext ctx, Vector2 px)
         {
             Rect boundsUnits = ctx?.BoundsUnits ?? ArenaDefinition.DefaultWorldBoundsUnits;

@@ -13,8 +13,10 @@ namespace CapySwarm.Tests
     using TearDown = NUnit.Framework.TearDownAttribute;
 
     /// <summary>
-    /// <see cref="BottomNavBar.SetActiveTab"/>'s "external override" API (mapping 04 §1's "self-wires
-    /// ... active-tab styling built in C#" note).
+    /// <see cref="BottomNavBar"/>: 3-tab active/inactive styling (background panel AND label font
+    /// color), the <see cref="BottomNavBar.TabSelected"/> event, and
+    /// <see cref="BottomNavBar.SetActiveTab"/>'s "external override" API — the bar self-wires its
+    /// own active-tab styling in C#, so SetActiveTab is how a screen overrides it.
     /// </summary>
     [TestSuite]
     public class BottomNavBarTests

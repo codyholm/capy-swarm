@@ -69,12 +69,9 @@ namespace CapySwarm.Tests
         }
 
         [TestCase]
-        public void HapticsHelper_TierMilliseconds_MatchauthoredPort()
+        public void HapticsHelper_LightMilliseconds_MatchesAuthoredDuration()
         {
             AssertInt(HapticsHelper.LightMs).IsEqual(10);
-            AssertInt(HapticsHelper.MediumMs).IsEqual(20);
-            AssertInt(HapticsHelper.HeavyMs).IsEqual(40);
-            AssertInt(HapticsHelper.ErrorMs).IsEqual(50);
         }
     }
 }

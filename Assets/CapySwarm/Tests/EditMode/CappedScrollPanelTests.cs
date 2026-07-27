@@ -149,6 +149,62 @@ namespace CapySwarm.Tests
         }
 
         [Test]
+        public void RefreshLayout_DrivesTheOverflowHintFromTheSameOverflowStateAsScrolling()
+        {
+            GameObject safeObject = CreateLayoutFixture(
+                out CappedScrollPanel panel,
+                out ScrollRect scrollRect,
+                out LayoutElement scrollContentLayout);
+            var hintObject = new GameObject(
+                "ScrollHint",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image));
+            hintObject.transform.SetParent(scrollRect.transform.parent, false);
+            Graphic hint = hintObject.GetComponent<Image>();
+            hint.enabled = false;
+            SetPrivateField(panel, "_overflowHint", hint);
+
+            try
+            {
+                InvokePrivate(panel, "RefreshLayout");
+
+                Assert.That(scrollRect.vertical, Is.True);
+                Assert.That(hint.enabled, Is.True);
+
+                scrollContentLayout.preferredHeight = 100f;
+                InvokePrivate(panel, "RefreshLayout");
+
+                Assert.That(scrollRect.vertical, Is.False);
+                Assert.That(hint.enabled, Is.False);
+            }
+            finally
+            {
+                Object.DestroyImmediate(safeObject);
+            }
+        }
+
+        [Test]
+        public void RefreshLayout_WithNoOverflowHintWired_StillAppliesTheLayout()
+        {
+            // The Results card shares this component and never wires a hint, so an unwired
+            // reference must stay a supported state rather than a missing-wiring failure.
+            GameObject safeObject = CreateLayoutFixture(
+                out CappedScrollPanel panel,
+                out ScrollRect scrollRect,
+                out _);
+            try
+            {
+                Assert.DoesNotThrow(() => InvokePrivate(panel, "RefreshLayout"));
+                Assert.That(scrollRect.vertical, Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(safeObject);
+            }
+        }
+
+        [Test]
         public void CalculateLayout_InvalidAndZeroDimensions_ReturnsFiniteNonNegativeValues()
         {
             CappedScrollPanel.LayoutMetrics result = CappedScrollPanel.CalculateLayout(

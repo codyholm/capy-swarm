@@ -7,9 +7,9 @@ namespace CapySwarm.Rendering
     /// (corner-origin, +Y down) — consolidates the identical formula that <see cref="Game.ArenaLoader"/>,
     /// <see cref="Game.HerdView"/>, <see cref="Game.Orchestrators.GameContext"/>,
     /// <see cref="Game.PickupPool"/>, and <see cref="Game.Orchestrators.AbilitiesOrchestrator"/> each
-    /// the arena flood" — carried-in check-in follow-up 2026-07-09). The plan's own note said
-    /// AbilitiesOrchestrator each carried their own copy too (both PxToUnits-only, Vector3-returning
-    /// variants) — all five now delegate here.
+    /// implemented separately before this class existed. The duplication ran five deep, not the three
+    /// it first appeared to be — PickupPool and AbilitiesOrchestrator each carried their own copy too
+    /// (both PxToUnits-only, Vector3-returning variants) — and all five now delegate here.
     ///
     /// <c>boundsUnits</c> is caller-supplied rather than a field here because the call sites read it
     /// from DIFFERENT transform spaces:

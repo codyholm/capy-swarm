@@ -8,6 +8,7 @@ namespace CapySwarm.Tests
     using CapySwarm.Types;
 
     /// <summary>
+    /// End-to-end RUNTIME verification (not just the static
     /// footprint-math assertions in <see cref="CharacterImportValidatorTests"/>) that the real
     /// <c>Bot.prefab</c> + <c>BotManager.SpawnBotAt</c> dispatch path actually swaps each species'
     /// visuals/footprint through the wired <see cref="EnemyAnimationCatalog"/>, exactly the way a
@@ -16,6 +17,7 @@ namespace CapySwarm.Tests
     /// (Hedgehog), so this is the guard against that regression re-appearing (e.g. someone reverting
     /// the GameSceneBuilder wiring or HerdView.SetEnemyType's catalog lookup).
     ///
+    /// SpriteShowcase exists — see
     /// <see cref="SpriteShowcaseDemoLabIntegrationTests"/> for the real-arena, real-GameController
     /// equivalent — but this suite stays as an independent, arena-agnostic harness: it spawns through
     /// the SAME <see cref="BotManager"/> constructor/SpawnBotAt call GameController wires in a live
@@ -59,6 +61,7 @@ namespace CapySwarm.Tests
                 "measures 0 and would spawn bots with degenerate formation spacing.");
         }
 
+        // FOOTPRINT WATCH, exercised end-to-end through the real spawn path this
         // time: Bear/Lion must come out visibly wider than the smallest species once the ACTUAL
         // per-species Bot.prefab dispatch is exercised — not just the pinned numbers in
         // CharacterImportValidatorTests.

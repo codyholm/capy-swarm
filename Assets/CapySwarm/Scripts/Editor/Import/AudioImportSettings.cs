@@ -4,6 +4,7 @@ using UnityEngine;
 namespace CapySwarm.Editor.Import
 {
     /// <summary>
+    /// Enforces the audio import convention — the audio sibling of
     /// <see cref="CharacterSpriteImporter"/>/<see cref="ArenaSpriteImporter"/>/<see cref="PickupSpriteImporter"/>
     /// (each asset root gets its own importer). Applies to every clip under
     /// <c>Assets/CapySwarm/Content/Audio/SFX/**</c> and <c>Assets/CapySwarm/Content/Audio/Music/**</c> and nothing else.

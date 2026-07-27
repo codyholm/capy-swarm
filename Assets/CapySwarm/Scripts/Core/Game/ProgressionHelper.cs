@@ -5,12 +5,21 @@ using CapySwarm.Types;
 
 namespace CapySwarm.Game
 {
+    /// <summary>
+    /// Dev-only feature flags consumed by <see cref="ProgressionHelper"/>.
+    ///
+    /// This is the injection seam that lets this pure logic stay engine-free while still reading a
+    /// runtime dev toggle: <c>GlobalState</c> (Runtime) implements this interface and publishes
+    /// itself into <see cref="ProgressionHelper.DevFlags"/> as the seam's single owner.
+    /// </summary>
     public interface IDevFlags
     {
         bool ShowSpriteShowcase { get; }
     }
 
-    /// <summary>Safe default: every dev flag off. Used until a real <see cref="IDevFlags"/> is wired in.</summary>
+    /// <summary>Safe default: every dev flag off. In force whenever no <c>GlobalState</c> owns the
+    /// singleton — before one has initialized, after one is destroyed, or in a headless context
+    /// that never creates one.</summary>
     public sealed class DefaultDevFlags : IDevFlags
     {
         public bool ShowSpriteShowcase => false;
@@ -33,6 +42,7 @@ namespace CapySwarm.Game
     {
         /// <summary>
         /// Injection seam for dev-only feature flags (see <see cref="IDevFlags"/>). Defaults to
+        /// everything-off; <c>GlobalState</c> publishes itself here once it owns the singleton.
         /// </summary>
         public static IDevFlags DevFlags { get; set; } = new DefaultDevFlags();
 

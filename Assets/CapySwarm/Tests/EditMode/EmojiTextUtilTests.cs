@@ -9,11 +9,12 @@ namespace CapySwarm.Tests
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
     using TestCase = NUnit.Framework.TestCaseAttribute;
 
-    // SDF (and KenneyFuture/Nunito, none of which ship emoji outlines either) has no emoji glyphs;
-    // TMP renders tofu and logs missing-glyph warnings for any raw emoji character. The plan's
-    // Decision Log already resolved HOW to fix it — icon Images (sprite assets), never a TMP emoji
-    // substitution) + EmojiSpriteAssetGenerator (the TMP_SpriteAsset build). These tests are the
-    // "prove it with a test that renders one emoji-bearing string without missing-glyph warnings" bar
+    // The emoji glyph problem. LiberationSans SDF (and KenneyFuture/Nunito, none of which ship emoji
+    // outlines either) has no emoji glyphs; TMP renders tofu and logs missing-glyph warnings for any
+    // raw emoji character. The fix is icon Images (sprite assets), never a TMP emoji fallback font:
+    // EmojiIconAtlas (data) + EmojiTextUtil (runtime substitution) + EmojiSpriteAssetGenerator (the
+    // TMP_SpriteAsset build). These tests are the bar for that — render one emoji-bearing string
+    // without missing-glyph warnings.
     [TestSuite]
     public class EmojiTextUtilTests
     {
@@ -76,6 +77,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void Sanitize_DifficultyStars_SurviveUntouched()
         {
+            // ★ (U+2605) / ☆ (U+2606) are ordinary BMP symbol glyphs this codebase
             // uses for difficulty ratings, not emoji — they must NOT be caught by the defensive
             // unknown-emoji strip (see EmojiTextUtil.IsUnknownEmojiElement's doc for why the BMP
             // dingbat ranges were deliberately narrowed out of that check).
@@ -105,6 +107,7 @@ namespace CapySwarm.Tests
             AssertBool(palette.EmojiSpriteAsset != null).IsTrue();
             AssertBool(palette.KenneyFuture != null).IsTrue();
 
+            // Parent under a real Canvas and assert on textInfo (spriteCount +
             // elementType), not just that the raw string CONTAINS the sprite tag literally — the
             // original version of this test would have stayed green even if the sprite name were
             // misspelled or the asset unassigned (TMP would just render "<sprite name=...>" as plain

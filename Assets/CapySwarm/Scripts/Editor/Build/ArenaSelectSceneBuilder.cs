@@ -45,9 +45,11 @@ namespace CapySwarm.Editor.Build
         private const float BottomNavHeight = 140f;
         private const string PosterShaderPath = "Assets/CapySwarm/Content/Art/UI/Shaders/CapyArenaPoster.shader";
 
-        // One thumbnail per shipping arena (SpriteShowcase excluded — it never appears in the player
-        // carousel). Direct serialized sprite refs, same rationale as ArenaCard.ArenaThumbEntry's doc:
-        // menu scenes don't carry ArtCatalog and six fixed sprites don't justify plumbing it in.
+        // One thumbnail per shipping arena. SpriteShowcase intentionally has no thumbnail entry here —
+        // ArenaCard disables the thumbnail image for an arena with no wired sprite, so the dev card
+        // renders without new art. Direct serialized sprite refs, same rationale as
+        // ArenaCard.ArenaThumbEntry's doc: menu scenes don't carry ArtCatalog and six fixed sprites
+        // don't justify plumbing it in.
         private static readonly (ArenaId Id, string Path)[] ThumbnailAssets =
         {
             (ArenaId.Mall, "Assets/CapySwarm/Content/Art/UI/ArenaThumbs/arena_mall.png"),

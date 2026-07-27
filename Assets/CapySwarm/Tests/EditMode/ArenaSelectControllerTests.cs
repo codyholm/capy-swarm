@@ -20,8 +20,10 @@ namespace CapySwarm.Tests
     using TearDown = NUnit.Framework.TearDownAttribute;
 
     /// <summary>
+    /// <see cref="ArenaSelectController"/>: arrow-carousel navigation over its
     /// derived visible arena list (<see cref="ArenaSelectFlow.GetVisibleArenas"/>, six production
     /// arenas plus a dev-flag-gated SpriteShowcase card), forced-Endless mode on enable, and Settings
+    /// opening the real <see cref="SettingsModal"/> overlay (mirrors
     /// <see cref="MainMenuControllerTests"/>'s SetUp/TearDown — redirect SavePathProvider before
     /// anything touches <see cref="GlobalState.Instance"/>). Settings dismissal re-derives the visible
     /// list from the live <c>ShowSpriteShowcase</c> flag and refreshes the card in place — see the
@@ -29,6 +31,7 @@ namespace CapySwarm.Tests
     ///
     /// NOTE (same EditMode/PlayMode trap MainMenuControllerTests documents): the Play button
     /// (<see cref="ArenaSelectController"/>'s <c>OnPlayRequested</c>), the bottom nav's Home tab, and
+    /// the bottom nav's Skins tab all call
     /// <c>SceneTransition.EnsureInstance().TransitionTo(...)</c>, which reaches
     /// <c>SceneManager.LoadScene</c> — an API that throws outside real Play Mode. Those real-
     /// navigation call sites are proven in <see cref="ArenaSelectPlayModeTests"/> instead; this
@@ -64,6 +67,7 @@ namespace CapySwarm.Tests
             // assertions below need to observe the mutation.
             _globalStateGo = new GameObject("GlobalStateHost");
             var globalState = _globalStateGo.AddComponent<GlobalState>();
+            // EditMode Awake is not to be relied on — force init via
             // the lazy EnsureInitialized() seam reachable from State's getter rather than trust Awake
             // having already run, matching GlobalState/HerdView's own documented belt-and-suspenders.
             _ = globalState.State;
@@ -87,7 +91,7 @@ namespace CapySwarm.Tests
         }
 
         private (ArenaSelectController controller, ArenaCard card, Button prevButton, Button nextButton,
-            TextMeshProUGUI indexText, BottomNavBar navBar,
+            TextMeshProUGUI indexText, TextMeshProUGUI statusText, BottomNavBar navBar,
             Button homeButton, Button skinsButton, Button settingsButton, ModeToggle modeToggle,
             RectTransform modalRoot, TextMeshProUGUI coinsLabel, RankBadge rankBadge) Build()
         {
@@ -103,6 +107,9 @@ namespace CapySwarm.Tests
 
             var indexGo = new GameObject("IndexText", typeof(RectTransform));
             var indexText = indexGo.AddComponent<TextMeshProUGUI>();
+
+            var statusGo = new GameObject("StatusText", typeof(RectTransform));
+            var statusText = statusGo.AddComponent<TextMeshProUGUI>();
 
             _navGo = new GameObject("BottomNavBar");
             var (homeButton, homePanel, homeLabel) = CreateTab(_navGo.transform, "HomeTab");
@@ -157,6 +164,7 @@ namespace CapySwarm.Tests
             so.FindProperty("_prevButton").objectReferenceValue = prevButton;
             so.FindProperty("_nextButton").objectReferenceValue = nextButton;
             so.FindProperty("_indexText").objectReferenceValue = indexText;
+            so.FindProperty("_statusText").objectReferenceValue = statusText;
             so.FindProperty("_coinsLabel").objectReferenceValue = coinsLabel;
             so.FindProperty("_rankBadge").objectReferenceValue = rankBadge;
             so.FindProperty("_bottomNav").objectReferenceValue = navBar;
@@ -170,7 +178,7 @@ namespace CapySwarm.Tests
             InvokePrivate(controller, "Awake");
             InvokePrivate(controller, "OnEnable");
 
-            return (controller, card, prevButton, nextButton, indexText, navBar,
+            return (controller, card, prevButton, nextButton, indexText, statusText, navBar,
                 homeButton, skinsButton, settingsButton, modeToggle, modalRoot, coinsLabel, rankBadge);
         }
 
@@ -304,7 +312,7 @@ namespace CapySwarm.Tests
         public void OnEnable_ForcesEndlessMode_OnGlobalStateAndModeToggle()
         {
             GlobalState.Instance.SelectedMode = GameMode.Arcade; // simulate a stale Arcade selection.
-            var (_, _, _, _, _, _, _, _, _, modeToggle, _, _, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, modeToggle, _, _, _) = Build();
 
             AssertThat(GlobalState.Instance.SelectedMode).IsEqual(GameMode.Endless);
             AssertThat(modeToggle.CurrentMode).IsEqual(GameMode.Endless);
@@ -314,7 +322,7 @@ namespace CapySwarm.Tests
         public void OnEnable_ResolvesInitialIndex_FromGlobalStateSelectedArenaId()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.PoolParty;
-            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
 
             int expectedIndex = ArenaSelectFlow.IndexOfArena(ProgressionHelper.ArenaOrder, ArenaId.PoolParty);
             AssertThat(card.CurrentArenaId).IsEqual(ArenaId.PoolParty);
@@ -325,7 +333,7 @@ namespace CapySwarm.Tests
         public void NextButton_AdvancesCarousel_WrappingPastTheLastArena()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[ProgressionHelper.ArenaOrder.Length - 1];
-            var (_, card, _, nextButton, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, _, nextButton, indexText, _, _, _, _, _, _, _, _, _) = Build();
 
             nextButton.onClick.Invoke();
 
@@ -337,7 +345,7 @@ namespace CapySwarm.Tests
         public void PrevButton_RetreatsCarousel_WrappingBeforeTheFirstArena()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[0];
-            var (_, card, prevButton, _, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, prevButton, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
 
             prevButton.onClick.Invoke();
 
@@ -349,7 +357,7 @@ namespace CapySwarm.Tests
         public void HandleSwipe_AcceptedLeftAndRightDeltas_ReuseCarouselNavigation()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[0];
-            var (controller, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (controller, card, _, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
 
             controller.HandleSwipe(new Vector2(-100f, 0f));
 
@@ -366,7 +374,7 @@ namespace CapySwarm.Tests
         public void HandleSwipe_RejectedDeltas_DoNotChangeTheVisibleArena()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[0];
-            var (controller, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (controller, card, _, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
 
             controller.HandleSwipe(new Vector2(59.999f, 0f));
             controller.HandleSwipe(new Vector2(120f, 60f));
@@ -380,7 +388,7 @@ namespace CapySwarm.Tests
         public void TransitionLock_BlocksArrowButtonsAndSwipesBeforeCarouselMutation()
         {
             GlobalState.Instance.SelectedArenaId = ProgressionHelper.ArenaOrder[0];
-            var (controller, card, prevButton, nextButton, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (controller, card, prevButton, nextButton, indexText, _, _, _, _, _, _, _, _, _) = Build();
             typeof(ArenaSelectController)
                 .GetField("_transitionLocked", BindingFlags.NonPublic | BindingFlags.Instance)
                 .SetValue(controller, true);
@@ -397,7 +405,7 @@ namespace CapySwarm.Tests
         public void Carousel_ShowsLockedArenaWithRequirementText_AndDisablesPlay()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
-            var (_, card, _, nextButton, _, _, _, _, _, _, _, _, _) = Build(); // Mall -> Ohio (locked on a fresh save).
+            var (_, card, _, nextButton, _, _, _, _, _, _, _, _, _, _) = Build(); // Mall -> Ohio (locked on a fresh save).
 
             nextButton.onClick.Invoke();
 
@@ -408,6 +416,7 @@ namespace CapySwarm.Tests
             AssertBool(lockOverlay.activeSelf).IsTrue();
         }
 
+        /// <summary>Without the ModeToggle.ModeChanged subscription, this card
         /// would stay showing Endless's unlock state (interactable) until the next Prev/Next press
         /// happened to refresh it, even though the mode already flipped to Arcade underneath it.</summary>
         [TestCase]
@@ -417,7 +426,7 @@ namespace CapySwarm.Tests
             // Ohio unlocked under Endless (Battle progression) but NOT under Arcade — independent tracks.
             ProgressionHelper.RecordScore(GlobalState.Instance.State, ArenaId.Mall, GameMode.Endless, 200);
 
-            var (_, card, _, _, _, _, _, _, _, modeToggle, _, _, _) = Build();
+            var (_, card, _, _, _, _, _, _, _, _, modeToggle, _, _, _) = Build();
             var playButton = (Button)_cardGo.transform.Find("PlayButton").GetComponent<Button>();
 
             AssertThat(card.CurrentArenaId).IsEqual(ArenaId.Ohio);
@@ -428,12 +437,13 @@ namespace CapySwarm.Tests
             AssertBool(playButton.interactable).IsFalse(); // Arcade: no Arcade score recorded, so still locked.
         }
 
+        // Settings does not stub — it opens the real SettingsModal prefab as an
         // overlay and reverts the nav tab back to Home (mirrors MainMenuControllerTests' identical
         // treatment).
         [TestCase]
         public void SettingsTab_OpensSettingsModal_AsChildOfModalRoot_AndRevertsActiveTabBackToHome()
         {
-            var (_, _, _, _, _, navBar, _, _, settingsButton, _, modalRoot, _, _) = Build();
+            var (_, _, _, _, _, _, navBar, _, _, settingsButton, _, modalRoot, _, _) = Build();
 
             settingsButton.onClick.Invoke();
 
@@ -446,7 +456,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void SettingsTab_PressedTwiceWhileOpen_DoesNotOpenASecondModal()
         {
-            var (_, _, _, _, _, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
 
             settingsButton.onClick.Invoke();
             settingsButton.onClick.Invoke();
@@ -458,7 +468,7 @@ namespace CapySwarm.Tests
         public void FlagOff_CarouselShowsOnlyTheSixProductionArenas_InOrder()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
-            var (_, card, _, nextButton, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, _, nextButton, indexText, _, _, _, _, _, _, _, _, _) = Build();
 
             var visited = new ArenaId[ProgressionHelper.ArenaOrder.Length];
             visited[0] = card.CurrentArenaId;
@@ -484,7 +494,7 @@ namespace CapySwarm.Tests
         public void SettingsClosed_WithShowcaseEnabled_AddsTheShowcaseCardAsTheLastEntry()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
-            var (_, card, prevButton, _, indexText, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
+            var (_, card, prevButton, _, indexText, _, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
 
             settingsButton.onClick.Invoke();
             GlobalState.Instance.ShowSpriteShowcase = true;
@@ -504,7 +514,7 @@ namespace CapySwarm.Tests
         public void SettingsClosed_WithShowcaseDisabledWhileItWasSelected_FallsBackToMallWithoutIndexOverflow()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
-            var (controller, card, prevButton, _, indexText, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
+            var (controller, card, prevButton, _, indexText, _, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
 
             settingsButton.onClick.Invoke();
             GlobalState.Instance.ShowSpriteShowcase = true;
@@ -532,7 +542,7 @@ namespace CapySwarm.Tests
         {
             GlobalState.Instance.ShowSpriteShowcase = true;
             GlobalState.Instance.SelectedArenaId = ArenaId.SpriteShowcase;
-            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
 
             AssertThat(card.CurrentArenaId).IsEqual(ArenaId.SpriteShowcase);
             AssertString(indexText.text).IsEqual("7 / 7");
@@ -542,7 +552,7 @@ namespace CapySwarm.Tests
         public void FlagOffAtEnable_WithStaleShowcaseSelection_FallsBackToTheFirstArena()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.SpriteShowcase;
-            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _) = Build();
+            var (_, card, _, _, indexText, _, _, _, _, _, _, _, _, _) = Build();
 
             AssertThat(card.CurrentArenaId).IsEqual(ArenaId.Mall);
             AssertString(indexText.text).IsEqual($"1 / {ProgressionHelper.ArenaOrder.Length}");
@@ -552,7 +562,7 @@ namespace CapySwarm.Tests
         public void SettingsClosed_WithNoFlagChange_LeavesTheVisibleArenaUnchanged()
         {
             GlobalState.Instance.SelectedArenaId = ArenaId.Mall;
-            var (_, card, _, nextButton, indexText, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
+            var (_, card, _, nextButton, indexText, _, _, _, _, settingsButton, _, modalRoot, _, _) = Build();
             nextButton.onClick.Invoke(); // now showing Ohio, 2 / 6.
 
             settingsButton.onClick.Invoke();
@@ -569,7 +579,7 @@ namespace CapySwarm.Tests
             _globalStateGo = null;
             GlobalState.ResetForTests();
 
-            var (_, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
 
             AssertString(coinsLabel.text).IsEqual(ExpectedCoinsText(0));
             AssertBadgeProjection(rankBadge, RankHelper.GetProgress(0));
@@ -583,7 +593,7 @@ namespace CapySwarm.Tests
             GlobalState.Instance.AddCoins(12345);
             GlobalState.Instance.UpdateBestScore(bestScore);
 
-            var (_, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
 
             AssertString(coinsLabel.text).IsEqual(ExpectedCoinsText(12345));
             AssertBadgeProjection(rankBadge, RankHelper.GetProgress(bestScore));
@@ -592,7 +602,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void CoinsChanged_RefreshesCurrentBalanceThroughEmojiProjection()
         {
-            var (_, _, _, _, _, _, _, _, _, _, _, coinsLabel, _) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, coinsLabel, _) = Build();
 
             GlobalState.Instance.AddCoins(345);
 
@@ -604,7 +614,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void BestScoreChanged_RefreshesRankAtEveryRankBoundary()
         {
-            var (_, _, _, _, _, _, _, _, _, _, _, _, rankBadge) = Build();
+            var (_, _, _, _, _, _, _, _, _, _, _, _, _, rankBadge) = Build();
 
             foreach (PlayerRank playerRank in Enum.GetValues(typeof(PlayerRank)))
             {
@@ -619,7 +629,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void OnDisable_UnsubscribesUntilReEnableRefreshesAndResubscribes()
         {
-            var (controller, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
+            var (controller, _, _, _, _, _, _, _, _, _, _, _, coinsLabel, rankBadge) = Build();
             string coinsBeforeDisable = coinsLabel.text;
             string rankBeforeDisable = GetBadgeText(rankBadge, "_rankName").text;
             float fillBeforeDisable = GetBadgeImage(rankBadge, "_progressFill").fillAmount;
@@ -683,6 +693,7 @@ namespace CapySwarm.Tests
             AssertBool(label.spriteAsset == palette.EmojiSpriteAsset).IsTrue();
         }
 
+        // NOTE: Home-tab navigation, Skins-tab navigation, and Play-button
         // navigation are NOT tested here — all three reach
         // SceneTransition.EnsureInstance().TransitionTo(...) -> SceneManager.LoadScene, which throws
         // outside real Play Mode (the exact trap MainMenuControllerTests documents for OnTapToStart).

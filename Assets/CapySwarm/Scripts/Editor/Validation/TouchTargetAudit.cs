@@ -12,7 +12,8 @@ using UnityEngine.UI;
 namespace CapySwarm.Validation
 {
     /// <summary>
-    /// resolution ... keep it as a permanent audit").
+    /// Touch-target size audit: touch targets must be at least 44px at the reference resolution,
+    /// kept as a permanent audit rather than a one-off check.
     /// Sweeps every scene under <c>Assets/CapySwarm/Content/Scenes/</c> and every prefab under <c>Assets/</c>, flagging
     /// any interactive <see cref="Selectable"/> (Button/Toggle/Slider/TMP_Dropdown — TMP_Dropdown
     /// derives from Selectable too, so one sweep covers all of them, plus anything added later) whose
@@ -25,7 +26,7 @@ namespace CapySwarm.Validation
     /// <c>TutorialOverlayPrefabTests.Prefab_RealButtons_MeetMinimumTouchTargetSize</c>): read
     /// <c>RectTransform.rect</c> after <see cref="Canvas.ForceUpdateCanvases"/>, with no explicit
     /// Screen/DPI simulation — every project Canvas/CanvasScaler and RectTransform is authored directly
-    /// against the 1080x1920 design (mapping 04 §3), so this is generalizing those scattered per-screen
+    /// against the 1080x1920 design, so this is generalizing those scattered per-screen
     /// spot checks into one permanent, repo-wide audit rather than inventing a new measurement
     /// technique.
     ///

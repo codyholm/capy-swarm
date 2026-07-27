@@ -11,8 +11,9 @@ namespace CapySwarm.Tests
     using SetUp = NUnit.Framework.SetUpAttribute;
     using TearDown = NUnit.Framework.TearDownAttribute;
 
-    // style" layer mapping 04 §3 calls out (per-arena accent, button interaction state, skin card
-    // state). All pure-data/logic, EditMode-testable without any scene.
+    // StyleFactory/GlowStyle/GlowMaterialCache — the runtime-tinted state-style layer (per-arena
+    // accent, button interaction state, skin card state). All pure-data/logic, EditMode-testable
+    // without any scene.
     //
     // NOTE: StyleFactory reads its base recipes off ThemePalette.Load() (Resources.Load), so these
     // tests assume Assets/CapySwarm/Content/Resources/Theme/ThemePalette.asset already exists with its GlowStyle fields
@@ -48,7 +49,9 @@ namespace CapySwarm.Tests
             AssertBool(StyleFactory.ButtonStyle(ButtonVisualState.Disabled).Equals(defaults.BtnDisabled)).IsTrue();
         }
 
-        // live `isEquipped > skin.Unlocked > canAfford > else` branch order exactly; the original
+        // Four-state model, matching SkinsShopController.CreateSkinCardStyleBox's live
+        // `isEquipped > skin.Unlocked > canAfford > else` branch order exactly (a 3-state model
+        // wrongly collapses Unlocked into Purchasable).
         [TestCase]
         public void GetSkinVisualState_EquippedBeatsEverything()
         {
@@ -137,15 +140,16 @@ namespace CapySwarm.Tests
 
             var style = StyleFactory.ArenaCardForArena(ArenaId.Mall, locked: false);
 
-            // RGB matches the arena's accent; alpha is ArenaCard.cs's own live 0.60/0.22 constants
+            // RGB matches the arena's accent; alpha is ArenaCard.cs's own live 0.60/0.22 constants,
+            // not the accent table's own alpha (which is opaque, 1.0).
             AssertFloat(style.BorderColor.r).IsEqual(mallAccent.Primary.r);
             AssertFloat(style.BorderColor.g).IsEqual(mallAccent.Primary.g);
             AssertFloat(style.BorderColor.b).IsEqual(mallAccent.Primary.b);
             AssertFloat(style.BorderColor.a).IsEqual(0.60f);
             AssertFloat(style.GlowColor.a).IsEqual(0.22f);
             // Fill/corner radius/border width are unchanged from the shared arena_card recipe — only
-            // the accent (border/glow color) is retinted per-arena (mapping 04 §6's "read straight
-            // from the accent table" note).
+            // the accent (border/glow color) is retinted per-arena, read straight from the accent
+            // table.
             AssertBool(style.Fill == defaults.ArenaCard.Fill).IsTrue();
             AssertFloat(style.CornerRadius).IsEqual(defaults.ArenaCard.CornerRadius);
         }
@@ -167,10 +171,10 @@ namespace CapySwarm.Tests
             AssertInt(GlowMaterialCache.CachedMaterialCount).IsEqual(2);
         }
 
+        // GlowMaterialCache has no eviction policy (by design for the ~17 static
         // palette presets), so a per-frame-changing style fed through ApplyStyle (the static path)
         // would leak one Material per unique value forever. GlowPanel.ApplyStyleAnimated is the fix —
-        // this test is the "repeated animated applies don't grow the cache" regression net the review
-        // asked for.
+        // this test is the "repeated animated applies don't grow the cache" regression net.
         [TestCase]
         public void ApplyStyleAnimated_RepeatedDifferentValues_NeverTouchesTheSharedCache()
         {
@@ -183,9 +187,9 @@ namespace CapySwarm.Tests
                 var baseStyle = new GlowStyle { Fill = Color.white, BorderColor = Color.black, BorderWidth = 1f, CornerRadius = 2f, GlowColor = Color.gray, GlowSize = 3f, GlowOffset = Vector2.one };
 
                 // Simulate ~50 frames of a Lerp'd/HSV'd in-flight animation — every call passes a
-                // DIFFERENT GlowStyle value (mirroring AnimationUtils' pulse/border-glow/rainbow-border
-                // helpers), which is exactly the shape that would blow up GlowMaterialCache if routed
-                // through ApplyStyle instead.
+                // DIFFERENT GlowStyle value (mirroring a pulse/border-glow/rainbow-border animation),
+                // which is exactly the shape that would blow up GlowMaterialCache if routed through
+                // ApplyStyle instead.
                 for (int i = 0; i < 50; i++)
                 {
                     var frame = baseStyle;

@@ -11,8 +11,9 @@ namespace CapySwarm.Game
     }
 
     /// <summary>
-    /// "engine-agnostic, portable as-is" helpers mapping 04 §6 calls out for <c>ArenaCard.cs</c>:
-    /// difficulty-star text and the unlocked/locked decision (which mode's progression rules apply).
+    /// Pure logic for the ArenaSelect screen — carousel index math and the two engine-agnostic,
+    /// portable-as-is helpers <c>ArenaCard.cs</c> needs: difficulty-star text and the
+    /// unlocked/locked decision (which mode's progression rules apply).
     /// Kept UI-framework-free (no TMP/GameObject) so it's EditMode-testable without a scene, matching
     /// the established RankHelper/ResultsFlow/NextGoalHelper convention in this codebase — the
     /// MonoBehaviour shell (<c>ArenaSelectController</c>/<c>ArenaCard</c>) is glue + side effects only.
@@ -35,11 +36,12 @@ namespace CapySwarm.Game
 
         /// <summary>Which progression rule set applies — Arcade is dev-only (ProgressionHelper's own
         /// doc: "not player-facing"), but the check still needs to route correctly since ModeToggle,
-        /// while hidden from players, remains reachable via the dev menu per the plan.
+        /// while hidden from players, remains reachable via the dev menu.
         ///
-        /// FIRST, as an unconditional override — <see cref="GlobalState.UnlockArena"/> (the dev menu's
+        /// <see cref="GamePersistentState.UnlockedArenaIds"/> is checked FIRST, as an unconditional
+        /// override — <see cref="GlobalState.UnlockArena"/> (the dev menu's
         /// "Unlock All Arenas" button) only ever appends to this list, and nothing else in the game
-        /// wrote to it before this fix, so this short-circuit is a pure addition for ordinary players
+        /// writes to it, so this short-circuit is a pure addition for ordinary players
         /// (whose list stays at its default single-entry state) while making the dev button actually
         /// unlock the carousel it was meant to. <see cref="ProgressionHelper"/>'s score-derived
         /// predicates are otherwise untouched.</summary>
@@ -56,14 +58,39 @@ namespace CapySwarm.Game
                 : ProgressionHelper.IsEndlessArenaUnlocked(state, arenaId);
         }
 
-        /// <summary>Index of <paramref name="arenaId"/> within <see cref="ProgressionHelper.ArenaOrder"/>,
-        /// or 0 if not found (defensive default — the carousel should never fail to show something).</summary>
-        public static int IndexOfArena(ArenaId arenaId)
+        /// <summary>
+        /// The arena list Arena Select actually walks, for either developer-flag state. Indices
+        /// 0..5 are always <see cref="ProgressionHelper.ArenaOrder"/>'s six entries, copied — never
+        /// referenced — into a fresh array, so no caller can mutate the progression source of truth
+        /// through the result. <see cref="ArenaId.SpriteShowcase"/> is appended as a final, seventh
+        /// entry only when <paramref name="includeSpriteShowcase"/> is true. <see
+        /// cref="ProgressionHelper.ArenaOrder"/> itself is deliberately left untouched: it stays the
+        /// unlock chain, while this is the carousel's own derived list.
+        /// </summary>
+        public static ArenaId[] GetVisibleArenas(bool includeSpriteShowcase)
         {
             var order = ProgressionHelper.ArenaOrder;
+            var visible = new ArenaId[order.Length + (includeSpriteShowcase ? 1 : 0)];
             for (int i = 0; i < order.Length; i++)
+                visible[i] = order[i];
+            if (includeSpriteShowcase)
+                visible[order.Length] = ArenaId.SpriteShowcase;
+            return visible;
+        }
+
+        /// <summary>Index of <paramref name="arenaId"/> within <paramref name="arenas"/>, or 0 when
+        /// <paramref name="arenaId"/> is absent, or <paramref name="arenas"/> is null or empty
+        /// (defensive default — the carousel should never fail to show something). This default is
+        /// what makes a shrinking list safe: when an arena drops out of the visible list (the
+        /// SpriteShowcase card disappearing as its dev flag turns off), the caller re-anchors to the
+        /// first entry instead of holding an index that is now out of range.</summary>
+        public static int IndexOfArena(ArenaId[] arenas, ArenaId arenaId)
+        {
+            if (arenas == null || arenas.Length == 0) return 0;
+
+            for (int i = 0; i < arenas.Length; i++)
             {
-                if (order[i] == arenaId)
+                if (arenas[i] == arenaId)
                     return i;
             }
             return 0;

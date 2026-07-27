@@ -100,6 +100,19 @@ namespace CapySwarm.Editor.Build
                     out TextMeshProUGUI showSpriteShowcaseLabel,
                     out Button howToPlayButton);
 
+                // Pinned beside Close rather than placed in the scrolling body: an affordance inside
+                // the clipped content scrolls away exactly when the content it announces is hidden.
+                TextMeshProUGUI scrollHint = CreateRowText(
+                    panelContent,
+                    "ScrollHint",
+                    "SCROLL FOR MORE",
+                    VersionHeight,
+                    palette.SizeScale.XS,
+                    palette.NunitoBold,
+                    TextAlignmentOptions.Center);
+                scrollHint.color = palette.NeonCyan;
+                scrollHint.enabled = false;
+
                 Button closeButton = CreateActionButton(
                     panelContent,
                     "CloseButton",
@@ -128,9 +141,9 @@ namespace CapySwarm.Editor.Build
                     joystickSizeSlider,
                     joystickModeDropdown,
                     reducedMotionToggle,
+                    showSpriteShowcaseButton,
                     unlockAllButton,
                     addCoinsButton,
-                    showSpriteShowcaseButton,
                     howToPlayButton,
                     closeButton,
                 };
@@ -146,7 +159,8 @@ namespace CapySwarm.Editor.Build
                     scrollRect,
                     scrollContent,
                     viewportLayout,
-                    musicToggle);
+                    musicToggle,
+                    scrollHint);
 
                 GameObject tutorialOverlayPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TutorialOverlayPrefabBuilder.PrefabPath);
                 if (tutorialOverlayPrefab == null)
@@ -593,6 +607,16 @@ namespace CapySwarm.Editor.Build
             layoutElement.minHeight = height;
             layoutElement.preferredHeight = height;
 
+            (showSpriteShowcaseButton, showSpriteShowcaseLabel) = CreateActionButtonWithLabel(
+                gameObject.transform,
+                "ShowSpriteShowcaseButton",
+                "SPRITE/DEMO SHOWCASE: OFF",
+                MenuSurfaceLayout.ControlHeight,
+                StyleFactory.BtnSecondary(),
+                palette.ButtonFontColor,
+                palette.KenneyFuture,
+                palette.SizeScale.SM,
+                ownerStyled: true);
             unlockAllButton = CreateActionButton(
                 gameObject.transform,
                 "UnlockAllArenasButton",
@@ -607,16 +631,6 @@ namespace CapySwarm.Editor.Build
                 gameObject.transform,
                 "AddCoinsButton",
                 "ADD 10000 COINS",
-                MenuSurfaceLayout.ControlHeight,
-                StyleFactory.BtnSecondary(),
-                palette.ButtonFontColor,
-                palette.KenneyFuture,
-                palette.SizeScale.SM,
-                ownerStyled: true);
-            (showSpriteShowcaseButton, showSpriteShowcaseLabel) = CreateActionButtonWithLabel(
-                gameObject.transform,
-                "ShowSpriteShowcaseButton",
-                "DEMOLAB ENTRY: OFF",
                 MenuSurfaceLayout.ControlHeight,
                 StyleFactory.BtnSecondary(),
                 palette.ButtonFontColor,
@@ -777,7 +791,8 @@ namespace CapySwarm.Editor.Build
             ScrollRect scrollRect,
             RectTransform scrollContent,
             LayoutElement viewportLayout,
-            Selectable initialSelection)
+            Selectable initialSelection,
+            Graphic overflowHint)
         {
             var cappedObject = new SerializedObject(cappedPanel);
             cappedObject.FindProperty("_safeRegion").objectReferenceValue = safeRegion;
@@ -787,6 +802,7 @@ namespace CapySwarm.Editor.Build
             cappedObject.FindProperty("_scrollContent").objectReferenceValue = scrollContent;
             cappedObject.FindProperty("_viewportLayout").objectReferenceValue = viewportLayout;
             cappedObject.FindProperty("_initialSelection").objectReferenceValue = initialSelection;
+            cappedObject.FindProperty("_overflowHint").objectReferenceValue = overflowHint;
             cappedObject.FindProperty("_surfaceMaxWidth").floatValue = MenuSurfaceLayout.SettingsMaxWidth;
             cappedObject.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(cappedPanel);

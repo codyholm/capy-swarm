@@ -89,13 +89,78 @@ namespace CapySwarm.Tests
         public void IndexOfArena_ReturnsPositionWithinArenaOrder()
         {
             for (int i = 0; i < ProgressionHelper.ArenaOrder.Length; i++)
-                AssertInt(ArenaSelectFlow.IndexOfArena(ProgressionHelper.ArenaOrder[i])).IsEqual(i);
+                AssertInt(ArenaSelectFlow.IndexOfArena(ProgressionHelper.ArenaOrder, ProgressionHelper.ArenaOrder[i])).IsEqual(i);
         }
 
         [TestCase]
-        public void IndexOfArena_UnknownArena_DefaultsToZero()
+        public void IndexOfArena_UnknownArenaInArenaOrder_DefaultsToZero()
         {
-            AssertInt(ArenaSelectFlow.IndexOfArena(ArenaId.SpriteShowcase)).IsEqual(0);
+            AssertInt(ArenaSelectFlow.IndexOfArena(ProgressionHelper.ArenaOrder, ArenaId.SpriteShowcase)).IsEqual(0);
+        }
+
+        [TestCase]
+        public void GetVisibleArenas_FlagOff_IsExactlyTheSixProductionArenasInOrder()
+        {
+            var visible = ArenaSelectFlow.GetVisibleArenas(includeSpriteShowcase: false);
+
+            AssertInt(visible.Length).IsEqual(6);
+            AssertThat(visible[0]).IsEqual(ArenaId.Mall);
+            AssertThat(visible[1]).IsEqual(ArenaId.Ohio);
+            AssertThat(visible[2]).IsEqual(ArenaId.PoolParty);
+            AssertThat(visible[3]).IsEqual(ArenaId.Backrooms);
+            AssertThat(visible[4]).IsEqual(ArenaId.NightMarket);
+            AssertThat(visible[5]).IsEqual(ArenaId.VolcanoValley);
+            AssertBool(System.Array.IndexOf(visible, ArenaId.SpriteShowcase) >= 0).IsFalse();
+        }
+
+        [TestCase]
+        public void GetVisibleArenas_FlagOn_AppendsSpriteShowcaseLast_LeavingTheProductionPrefixIntact()
+        {
+            var flagOff = ArenaSelectFlow.GetVisibleArenas(includeSpriteShowcase: false);
+            var flagOn = ArenaSelectFlow.GetVisibleArenas(includeSpriteShowcase: true);
+
+            AssertInt(flagOn.Length).IsEqual(7);
+            for (int i = 0; i < flagOff.Length; i++)
+                AssertThat(flagOn[i]).IsEqual(flagOff[i]);
+            AssertThat(flagOn[6]).IsEqual(ArenaId.SpriteShowcase);
+        }
+
+        [TestCase]
+        public void GetVisibleArenas_ReturnsAFreshArray_SoCallersCannotMutateArenaOrder()
+        {
+            var first = ArenaSelectFlow.GetVisibleArenas(includeSpriteShowcase: false);
+            var second = ArenaSelectFlow.GetVisibleArenas(includeSpriteShowcase: false);
+
+            AssertBool(ReferenceEquals(first, second)).IsFalse();
+
+            first[0] = ArenaId.SpriteShowcase;
+
+            AssertThat(ProgressionHelper.ArenaOrder[0]).IsEqual(ArenaId.Mall);
+            AssertInt(ProgressionHelper.ArenaOrder.Length).IsEqual(6);
+        }
+
+        [TestCase]
+        public void IndexOfArena_ShowcaseInclusiveList_LocatesSpriteShowcaseAtTheLastIndex()
+        {
+            var visible = ArenaSelectFlow.GetVisibleArenas(includeSpriteShowcase: true);
+            AssertInt(ArenaSelectFlow.IndexOfArena(visible, ArenaId.SpriteShowcase)).IsEqual(6);
+        }
+
+        /// <summary>The shrink semantic the carousel relies on: once the showcase drops out of the
+        /// flag-off visible list, searching for it re-anchors to index 0 rather than leaving a
+        /// dangling index, so a caller holding a stale "was on the showcase" index never overflows.</summary>
+        [TestCase]
+        public void IndexOfArena_ArenaMissingFromTheList_DefaultsToZero()
+        {
+            var flagOff = ArenaSelectFlow.GetVisibleArenas(includeSpriteShowcase: false);
+            AssertInt(ArenaSelectFlow.IndexOfArena(flagOff, ArenaId.SpriteShowcase)).IsEqual(0);
+        }
+
+        [TestCase]
+        public void IndexOfArena_NullOrEmptyList_DefaultsToZero()
+        {
+            AssertInt(ArenaSelectFlow.IndexOfArena(null, ArenaId.Mall)).IsEqual(0);
+            AssertInt(ArenaSelectFlow.IndexOfArena(new ArenaId[0], ArenaId.Mall)).IsEqual(0);
         }
 
         [TestCase]

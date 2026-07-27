@@ -8,14 +8,18 @@ using CapySwarm.Types;
 
 namespace CapySwarm.Tests
 {
+    // The REAL PlayMode smoke. Loads the
     // Game scene additively, steps 120 fixed frames (the project's 60Hz fixed timestep = 2 simulated
     // seconds), and asserts the round bootstrapped: the player herd exists (size >= 1), at least one
     // food pickup is active, and no exceptions/error logs were emitted.
     //
+    // This would have caught a null-prefab crash — a Game scene with an unwired
     // PickupPool._foodPrefab / HerdView._heroAnimationSet null-references on the first food spawn / herd
+    // render. The wiring guard (GameSceneTests.GameScene_PickupPoolAndHerdView_HaveArtAssetReferencesWired)
     // prevents that at scene-author time, but this smoke exercises the REAL round bootstrap under
     // PlayMode physics (the EditMode gate can't — it never drives a real round).
     //
+    // The restart exercise proves the runtime DestroyImmediate in
     // RoundFlowOrchestrator.LoadArena is safe under PlayMode physics: exactly one arena instance after
     // a restart, no exceptions — exercising the DestroyImmediate that the EditMode restart test only
     // touches headless.
@@ -57,6 +61,7 @@ namespace CapySwarm.Tests
             // No exceptions / error logs over the whole run (LogAssert.NoUnexpectedReceived discipline).
             LogAssert.NoUnexpectedReceived();
 
+            // --- restart exercise: proves the runtime DestroyImmediate in
             // RoundFlowOrchestrator.LoadArena is safe under PlayMode physics — exactly one arena
             // instance after a restart, no exceptions. ---
             controller.RestartRound();

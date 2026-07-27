@@ -12,7 +12,7 @@ namespace CapySwarm.Rendering
     {
         private const float PPU = ViewScale.PixelsPerUnit;
 
-        /// <summary>Safety budget for a single Tiled SpriteRenderer's per-axis tile count (D-DT-16):
+        /// <summary>Safety budget for a single Tiled SpriteRenderer's per-axis tile count:
         /// Unity's tiled-mesh generator silently fails to build geometry above some undocumented
         /// vertex/index budget rather than throwing -- observed directly in this project at 152x152
         /// tiles (92416 vertices / 138624 indices, Mall's 64px floor tile stretched across the
@@ -197,7 +197,7 @@ namespace CapySwarm.Rendering
         }
 
         // ======================================================================================
-        //  Chunked tiling (D-DT-16) -- shared by Tile/Grid/Road
+        //  Chunked tiling -- shared by Tile/Grid/Road
         // ======================================================================================
 
         /// <summary>Assigns <paramref name="sprite"/> across the full arena bounds as a Tiled layer on
@@ -235,6 +235,7 @@ namespace CapySwarm.Rendering
             // rarely an exact multiple of tile size). Seam-freedom verified analytically (this reasoning)
             // and manually (real-render screenshots, both Mall's subtle floor tile and Backrooms' bolder
             // carpet pattern, no visible discontinuity at any chunk boundary) -- not yet pinned by an
+            // automated capture-diff test.
             anchor.enabled = false;
             anchor.sprite = null;
 

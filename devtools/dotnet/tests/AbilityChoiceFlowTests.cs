@@ -69,7 +69,7 @@ namespace CapySwarm.Tests
                 "must also fire once any unscaled time has elapsed.");
         }
 
-        // ==================== adversarial-review SHOULD-FIX 5: DemoLab-opened overlay exemption ====================
+        // ==================== DemoLab-opened overlay exemption ====================
 
         [Test]
         public void GetAutoPickSeconds_DemoMode_OpenedInteractively_UsesTheRealDeadline()

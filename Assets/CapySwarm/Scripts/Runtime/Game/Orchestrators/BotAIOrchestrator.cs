@@ -6,6 +6,7 @@ namespace CapySwarm.Game.Orchestrators
 {
     public sealed class BotAIOrchestrator
     {
+        // Reusable scratch for the ready-respawn pass (avoids the per-invocation
         // `new List` allocation every frame; cleared each use, matching the GC-free frame-loop
         // convention the other GameContext scratch buffers follow). Not on GameContext because the
         // ready set is orchestrator-local bookkeeping, not per-round shared state.
@@ -61,6 +62,7 @@ namespace CapySwarm.Game.Orchestrators
         }
 
         /// <summary>Frame step 5: respawn any hidden bots whose scheduled time has arrived, in the
+        /// order they were defeated (insertion order). The old
         /// <c>Dictionary&lt;HerdView, float&gt;</c> iterated in instance-ID bucket order (non-deterministic);
         /// the List is insertion-ordered so respawn processing is deterministic + reproducible.</summary>
         public void ProcessPendingBotRespawns(GameContext ctx)

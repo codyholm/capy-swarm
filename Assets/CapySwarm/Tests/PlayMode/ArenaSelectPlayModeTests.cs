@@ -26,10 +26,11 @@ namespace CapySwarm.Tests
     /// which throws outside real Play Mode — the same genuine EditMode/PlayMode incompatibility
     /// <see cref="MainMenuPlayModeTests"/> documents for <c>MainMenuController.OnTapToStart</c>; this
     /// suite sidesteps it the identical way, loading the REAL ArenaSelect.unity scene under REAL Play
-    /// Mode. Loaded directly (not via Bootstrap.unity), so <c>GlobalState.Instance</c> is null here —
-    /// <see cref="ArenaSelectController"/>'s own null-guards fall back to "Mall, index 0, always
-    /// unlocked" in that case (see its OnEnable/RefreshCard), which is exactly what these tests rely
-    /// on (Mall's Play button must be interactable with no GlobalState present).
+    /// Mode. The direct-navigation cases load it without Bootstrap.unity or a
+    /// <c>GlobalState.Instance</c>, so <see cref="ArenaSelectController"/>'s own null-guards fall back
+    /// to "Mall, index 0, always unlocked" (see its OnEnable/RefreshCard). The developer-showcase
+    /// journey is the exception: it creates the singleton before scene load to exercise the real
+    /// Settings-to-Game cross-scene state chain.
     /// </summary>
     [TestFixture]
     public class ArenaSelectPlayModeTests
@@ -38,6 +39,9 @@ namespace CapySwarm.Tests
         private const string GameScenePath = "Assets/CapySwarm/Content/Scenes/Game.unity";
         private const string MainMenuScenePath = "Assets/CapySwarm/Content/Scenes/MainMenu.unity";
         private const string SkinsShopScenePath = "Assets/CapySwarm/Content/Scenes/SkinsShop.unity";
+        private const float MaxSceneLoadAllowanceSeconds = 10f;
+        private const float NavigationTimeoutSeconds =
+            SceneTransition.FadeOutDuration + SceneTransition.FadeInDuration + MaxSceneLoadAllowanceSeconds;
 
         private Mouse _mouse;
         private Mouse _previousMouse;
@@ -163,6 +167,114 @@ namespace CapySwarm.Tests
         }
 
         [UnityTest]
+        public IEnumerator DeveloperShowcaseJourney_ThroughSettingsAndArenaSelect_StartsGameWithDemoLabVisible()
+        {
+            Assert.IsNull(GlobalState.Instance, "the journey must begin without a live GlobalState singleton.");
+            var globalStateObject = new GameObject("DeveloperShowcaseJourney_GlobalState");
+            var globalState = globalStateObject.AddComponent<GlobalState>();
+            _ = globalState.State;
+            globalState.State.HasSeenInGameOnboarding = true;
+            Assert.IsFalse(globalState.ShowSpriteShowcase,
+                "a newly initialized GlobalState must keep the developer showcase disabled by default.");
+            Assert.IsFalse(ProgressionHelper.DevFlags.ShowSpriteShowcase,
+                "the published developer-flag seam must begin with the showcase disabled.");
+
+            yield return LoadArenaSelect();
+
+            var controller = Object.FindFirstObjectByType<ArenaSelectController>();
+            Assert.IsNotNull(controller, "ArenaSelect.unity must contain an ArenaSelectController.");
+
+            BottomNavBar navBar = GetPrivateField<BottomNavBar>(controller, "_bottomNav");
+            Assert.IsNotNull(navBar, "ArenaSelectController._bottomNav must be wired.");
+            ArenaCard card = GetPrivateField<ArenaCard>(controller, "_arenaCard");
+            Assert.IsNotNull(card, "ArenaSelectController._arenaCard must be wired.");
+            TextMeshProUGUI indexText = GetPrivateField<TextMeshProUGUI>(controller, "_indexText");
+            Assert.IsNotNull(indexText, "ArenaSelectController._indexText must be wired.");
+            Button settingsButton = GetPrivateField<Button>(navBar, "_settingsButton");
+            Assert.IsNotNull(settingsButton, "BottomNavBar._settingsButton must be wired.");
+            Button prevButton = GetPrivateField<Button>(controller, "_prevButton");
+            Assert.IsNotNull(prevButton, "ArenaSelectController._prevButton must be wired.");
+            Button playButton = GetPrivateField<Button>(card, "_playButton");
+            Assert.IsNotNull(playButton, "ArenaCard._playButton must be wired.");
+            Assert.AreEqual(ArenaId.Mall, card.CurrentArenaId,
+                "Arena Select must begin on the production Mall card.");
+            Assert.AreEqual($"1 / {ProgressionHelper.ArenaOrder.Length}", indexText.text,
+                "the default-off showcase flag must leave the production arena count unchanged.");
+
+            settingsButton.onClick.Invoke();
+
+            GameObject activeSettingsModal =
+                GetPrivateField<GameObject>(controller, "_activeSettingsModal");
+            Assert.IsNotNull(activeSettingsModal,
+                "the Settings button must instantiate ArenaSelectController._activeSettingsModal.");
+            SettingsModal settingsModal = activeSettingsModal.GetComponent<SettingsModal>();
+            Assert.IsNotNull(settingsModal,
+                "the instantiated Settings modal must carry its SettingsModal component.");
+
+            Button showcaseButton =
+                GetPrivateField<Button>(settingsModal, "_showSpriteShowcaseButton");
+            TextMeshProUGUI showcaseLabel =
+                GetPrivateField<TextMeshProUGUI>(settingsModal, "_showSpriteShowcaseLabel");
+            Button closeButton = GetPrivateField<Button>(settingsModal, "_closeButton");
+            Assert.IsNotNull(showcaseButton,
+                "SettingsModal._showSpriteShowcaseButton must be wired.");
+            Assert.IsNotNull(showcaseLabel,
+                "SettingsModal._showSpriteShowcaseLabel must be wired.");
+            Assert.IsNotNull(closeButton, "SettingsModal._closeButton must be wired.");
+            Assert.AreEqual("Sprite/Demo Showcase: OFF", showcaseLabel.text,
+                "the real Settings modal must initially report the showcase as off.");
+
+            showcaseButton.onClick.Invoke();
+
+            Assert.IsTrue(globalState.ShowSpriteShowcase,
+                "the Settings showcase button must enable the live GlobalState flag.");
+            Assert.IsTrue(ProgressionHelper.DevFlags.ShowSpriteShowcase,
+                "the Settings showcase button must update the published developer-flag seam.");
+            Assert.AreEqual("Sprite/Demo Showcase: ON", showcaseLabel.text,
+                "the Settings showcase label must report the enabled state.");
+
+            closeButton.onClick.Invoke();
+
+            Assert.IsNull(GetPrivateField<GameObject>(controller, "_activeSettingsModal"),
+                "the Settings close event must synchronously clear the controller's modal guard.");
+            yield return null;
+
+            int showcaseCount = ProgressionHelper.ArenaOrder.Length + 1;
+            Assert.AreEqual($"1 / {showcaseCount}", indexText.text,
+                "closing Settings must refresh Arena Select with the appended showcase card.");
+
+            prevButton.onClick.Invoke();
+
+            Assert.AreEqual(ArenaId.SpriteShowcase, card.CurrentArenaId,
+                "Previous from Mall must wrap to the appended showcase card.");
+            Assert.AreEqual($"{showcaseCount} / {showcaseCount}", indexText.text,
+                "the showcase card must occupy the final appended carousel position.");
+            Assert.IsTrue(playButton.interactable,
+                "the enabled showcase card must be playable.");
+
+            playButton.onClick.Invoke();
+
+            Assert.AreEqual(ArenaId.SpriteShowcase, globalState.SelectedArenaId,
+                "the Play event must transfer the displayed showcase arena into GlobalState.");
+
+            yield return WaitForGameNavigation();
+            yield return null;
+
+            Assert.AreEqual(SceneNames.Game, SceneManager.GetActiveScene().name,
+                "playing the showcase card must navigate to Game.unity.");
+            var gameController = Object.FindFirstObjectByType<GameController>();
+            var demoLabPanel = Object.FindFirstObjectByType<DemoLabPanelController>();
+            Assert.IsNotNull(gameController, "Game.unity must contain a GameController.");
+            Assert.IsNotNull(demoLabPanel, "Game.unity must contain a DemoLabPanelController.");
+            Assert.AreEqual(ArenaId.SpriteShowcase, gameController.Context.State.ArenaId,
+                "the live round must use the showcase arena selected through Arena Select.");
+            Assert.AreEqual(GameMode.Endless, gameController.Context.State.Mode,
+                "the live showcase round must use the player-facing Endless mode.");
+            Assert.IsTrue(demoLabPanel.IsVisible,
+                "the DemoLab panel must be visible during an Endless SpriteShowcase round.");
+        }
+
+        [UnityTest]
         public IEnumerator HomeTab_NavigatesBackToMainMenu_ForReal()
         {
             yield return LoadArenaSelect();
@@ -248,7 +360,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual(ProgressionHelper.ArenaOrder[2], card.CurrentArenaId,
                 "a true tap must remain the real Next Button action instead of being consumed as a swipe.");
 
-            int currentIndex = ArenaSelectFlow.IndexOfArena(card.CurrentArenaId);
+            int currentIndex = ArenaSelectFlow.IndexOfArena(ProgressionHelper.ArenaOrder, card.CurrentArenaId);
             for (int i = currentIndex; i < ProgressionHelper.ArenaOrder.Length - 1; i++)
                 yield return SendDrag(nextButton.gameObject, new Vector2(-100f, 0f));
 
@@ -317,6 +429,26 @@ namespace CapySwarm.Tests
             if (pressed)
                 state = state.WithButton(MouseButton.Left);
             InputSystem.QueueStateEvent(_mouse, state);
+        }
+
+        private static IEnumerator WaitForGameNavigation()
+        {
+            SceneTransition transition = SceneTransition.Instance;
+            Assert.IsNotNull(transition, "accepted navigation must create or reuse SceneTransition.");
+
+            float deadline = Time.realtimeSinceStartup + NavigationTimeoutSeconds;
+            while ((transition.IsTransitioning || SceneManager.GetActiveScene().name != SceneNames.Game) &&
+                   Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            string activeScene = SceneManager.GetActiveScene().name;
+            if (transition.IsTransitioning || activeScene != SceneNames.Game)
+            {
+                Assert.Fail($"timed out after {NavigationTimeoutSeconds:0.0}s waiting for Game navigation to settle " +
+                    $"(active scene '{activeScene}', SceneTransition.IsTransitioning={transition.IsTransitioning}).");
+            }
         }
 
         private static Vector2 GetScreenCenter(GameObject target)

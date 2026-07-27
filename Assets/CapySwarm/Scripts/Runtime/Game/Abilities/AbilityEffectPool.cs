@@ -5,8 +5,9 @@ using UnityEngine;
 namespace CapySwarm.Game.Abilities
 {
     /// <summary>
-    /// first consumer, renting real per-ability prefabs). Mirrors <see cref="CapySwarm.Game.PickupPool"/>'s
+    /// Generic GameObject pool for ability visual effects. Mirrors <see cref="CapySwarm.Game.PickupPool"/>'s
     /// shape (Dictionary&lt;key,Stack&gt; inactive + List active, lazy-safe Acquire/Release/ReleaseAll/
+    /// ActiveCount) with one deliberate difference: PickupPool keys its stacks by
     /// a fixed <c>PickupType</c> enum with four authored prefabs; ability visuals are heterogeneous
     /// per-ability prefabs (sprite projectile, circle zone, line bolt) that don't exist yet, so this
     /// pool keys by the PREFAB REFERENCE itself — any number of distinct prefabs can share one pool
@@ -33,8 +34,9 @@ namespace CapySwarm.Game.Abilities
         public void SetContainer(Transform container) => _container = container;
 
         /// <summary>Count of active instances rented from a given prefab (per-ability instance-cap
-        /// maintained incrementally in <see cref="Acquire"/>/<see cref="Release"/>, rather than
-        /// scanning every active instance on every call.</summary>
+        /// checks / diagnostics). A per-prefab counter maintained incrementally in
+        /// <see cref="Acquire"/>/<see cref="Release"/>, rather than scanning every active instance on
+        /// every call.</summary>
         public int ActiveCount(GameObject prefab)
             => prefab != null && _activeCountByPrefab.TryGetValue(prefab, out int count) ? count : 0;
 

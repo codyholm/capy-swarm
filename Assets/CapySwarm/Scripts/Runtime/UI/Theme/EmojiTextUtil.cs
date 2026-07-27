@@ -11,7 +11,9 @@ namespace CapySwarm.UI
     /// (e.g. <c>RankInfo.Emoji + " " + RankInfo.Name</c>) into a TMP inline sprite tag
     /// (<c>&lt;sprite name="..."&gt;</c>), and defensively strips anything ELSE that looks like an
     /// emoji/astral-plane character so an un-catalogued glyph never reaches the base font's SDF atlas
-    /// emoji-free as a stopgap specifically because of this).
+    /// and never produces TMP's "missing glyph" console warning — the actual failure mode this fixes
+    /// (LiberationSans SDF has no emoji glyphs; Results/onboarding text shipped emoji-free as a
+    /// stopgap specifically because of this).
     /// </summary>
     public static class EmojiTextUtil
     {
@@ -54,6 +56,7 @@ namespace CapySwarm.UI
         /// (astral, U+10000+) code point, which is where every actual emoji block lives.
         ///
         /// DELIBERATELY DOES NOT strip the BMP "dingbats/misc symbols" ranges (U+2600-U+27BF,
+        /// U+2B00-U+2BFF) — those ranges also contain ordinary single-codepoint UI
         /// glyphs this codebase uses for non-emoji purposes (e.g. difficulty-rating stars ★ U+2605 /
         /// ☆ U+2606), which must survive Sanitize untouched rather than being silently eaten as
         /// "probably an emoji". The two achievement emoji that happen to live in this same BMP range

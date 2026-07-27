@@ -8,9 +8,10 @@ namespace CapySwarm.Editor.Capture
 {
     /// <summary>
     /// Generic "open a scene headlessly, render its own Camera to a PNG" tool — a permanent, reusable
-    /// (mirrors the plan's Validation section: "a small editor script ... keep it as a permanent
-    /// audit"). Unlike <see cref="ThemeReferenceCaptureTool"/> (which builds a synthetic throwaway
+    /// visual-QA capture for whichever screen scene needs a quick sign-off/regression screenshot.
+    /// Unlike <see cref="ThemeReferenceCaptureTool"/> (which builds a synthetic throwaway
     /// Canvas/Camera in isolation to prove a GlowStyle recipe), this renders the REAL scene as-authored
+    /// by its SceneBuilder — first consumer is MainMenu.unity.
     ///
     /// Headless entry:
     ///   Unity -batchmode -quit -executeMethod CapySwarm.Editor.Capture.SceneScreenshotTool.CaptureMainMenu
@@ -55,7 +56,8 @@ namespace CapySwarm.Editor.Capture
             Debug.Log($"SceneScreenshotTool: wrote {ArenaSelectOutputDir}/arena_select.png");
         }
 
-        /// tool). Exits the editor with 0 (ok) / 1 (fail).</summary>
+        /// <summary>Headless -executeMethod entry point (this tool's second consumer).
+        /// Exits the editor with 0 (ok) / 1 (fail).</summary>
         public static void CaptureArenaSelect()
         {
             int exit = 1;

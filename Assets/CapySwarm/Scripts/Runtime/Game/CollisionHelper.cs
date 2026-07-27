@@ -4,12 +4,6 @@ using System.Linq;
 
 namespace CapySwarm.Game
 {
-    /// <summary>
-    /// Pure geometry helpers for radius / proximity queries over point lists.
-    ///
-    /// <c>FindPickupsInRadius&lt;T&gt;</c> works with plain <c>IReadOnlyList&lt;Vector2&gt;</c>
-    /// world positions supplied by the caller. The Vector2-list API below is the only path.
-    /// </summary>
     public static class CollisionHelper
     {
         /// <summary>

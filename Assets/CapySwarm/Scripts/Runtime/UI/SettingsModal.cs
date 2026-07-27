@@ -247,7 +247,7 @@ namespace CapySwarm.UI
         {
             if (_showSpriteShowcaseLabel == null) return;
             bool on = GlobalState.Instance != null && GlobalState.Instance.ShowSpriteShowcase;
-            _showSpriteShowcaseLabel.text = on ? "DemoLab Entry: ON" : "DemoLab Entry: OFF";
+            _showSpriteShowcaseLabel.text = on ? "Sprite/Demo Showcase: ON" : "Sprite/Demo Showcase: OFF";
         }
 
         /// <summary>Dev-menu-only entry point for

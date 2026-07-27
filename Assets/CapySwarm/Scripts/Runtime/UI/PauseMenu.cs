@@ -43,6 +43,7 @@ namespace CapySwarm.UI
 
         private void Update()
         {
+            // While a scene transition is in flight (e.g. mid quit-fade), Escape
             // must not re-toggle the pause menu. OnQuitPressed never flips IsOpen false (Quit isn't
             // Close()), so an Escape press landing during the fade would call Open() again — which
             // re-asserts Time.timeScale=0 right as MainMenu is about to load, leaving the FRESHLY
@@ -88,6 +89,7 @@ namespace CapySwarm.UI
 
         public void Close()
         {
+            // Close() is public and directly callable (e.g. from
             // the Resume button, or the shell's own Escape routing above) — a nested Settings modal
             // must be dismissed first rather than letting this fall through and resume gameplay while
             // the modal is still open on top of it. Mirrors DecideEscapeToggle's own priority ordering.
@@ -129,6 +131,7 @@ namespace CapySwarm.UI
             if (_activeSettingsModal != null || _settingsModalPrefab == null)
                 return;
 
+            // Instantiate under the root Canvas (appended last, per
             // MainMenuController/ArenaSelectController's _modalRoot convention — see class doc's
             // "SETTINGS" note) so the modal draws/raycasts on top of every HUD sibling, not just those
             // nested under this component's own transform. Falls back to this transform if no Canvas
@@ -151,11 +154,12 @@ namespace CapySwarm.UI
         /// <see cref="TutorialOverlay"/> if one is open, otherwise Settings itself — one layer per
         /// call, without touching pause/timeScale. The shared side effect behind both
         /// <see cref="Close"/>'s modal-aware guard and <see cref="Update"/>'s
-        /// found the identical bug class recurring once TutorialOverlay could stack on top of
+        /// <see cref="PauseToggleAction.CloseNestedModal"/> case. The same bug those two guards exist
+        /// for recurs one level deeper once TutorialOverlay can stack on top of
         /// Settings: reaching straight for <c>modal.RequestClose()</c> while its own nested Tutorial
-        /// was still open would destroy Settings out from under it, orphaning the Tutorial as a
+        /// is still open would destroy Settings out from under it, orphaning the Tutorial as a
         /// SIBLING that nothing is left to ever dismiss — see <see cref="SettingsModal.HasActiveNestedOverlay"/>'s
-        /// doc for the full chain).</summary>
+        /// doc for the full chain.</summary>
         private void CloseActiveSettingsModal()
         {
             if (_activeSettingsModal == null)
@@ -192,8 +196,10 @@ namespace CapySwarm.UI
 
             if (AudioManager.Instance != null) AudioManager.Instance.StopBackgroundMusic();
 
-            // fade (Decision Log: "fades wired EVERYWHERE"), matching ResultsOverlay.OnHomePressed.
+            // Real navigation to MainMenu.unity through SceneTransition's fade, matching
+            // ResultsOverlay.OnHomePressed.
             //
+            // Time.timeScale MUST stay 0 through the ENTIRE fade-out, not just up to
             // this call — HerdView.FixedUpdate has no paused guard of its own (it relies entirely on
             // timeScale=0 halting FixedUpdate's delta), so resetting to 1 here (before the fade even
             // starts) would let the herd/physics keep simulating live, visible or not, underneath a

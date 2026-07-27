@@ -9,13 +9,15 @@ using UnityEngine.Audio;
 namespace CapySwarm.Editor.Build
 {
     /// <summary>
+    /// Authors <c>Assets/CapySwarm/Content/Scenes/Bootstrap.unity</c> PROGRAMMATICALLY, the same
     /// full-scene-rebuild pattern as <see cref="GameSceneBuilder"/> (idempotent by construction — the
     /// scene is rebuilt from empty every call).
     ///
-    /// Hierarchy (plan "Bootstrap scene: GlobalState + stub save + AudioManager"):
+    /// Hierarchy:
     ///   GlobalState      — DontDestroyOnLoad singleton (round-start selection + IDevFlags)
     ///   AudioManager     — DontDestroyOnLoad singleton, wired to CapyMixer.mixer + all 10 audio
-    ///   BootstrapLoader  — hands off to Game.unity on Start
+    ///                      clips (see <see cref="WireAudioManager"/>)
+    ///   BootstrapLoader  — hands off to MainMenu.unity on Start
     ///
     /// Headless entry:
     ///   Unity -batchmode -quit -executeMethod CapySwarm.Editor.Build.BootstrapSceneBuilder.BuildAll
@@ -69,6 +71,7 @@ namespace CapySwarm.Editor.Build
             Debug.Log("BootstrapSceneBuilder: BuildAll complete (Bootstrap.unity).");
         }
 
+        // Unlike GameSceneBuilder/MainMenuSceneBuilder/
         // ArenaSelectSceneBuilder/SkinsShopSceneBuilder, this builder never registered Bootstrap.unity
         // in EditorBuildSettings — real builds need Bootstrap as scene 0 for the Bootstrap->MainMenu
         // flow. Mirrors GameSceneBuilder.RegisterSceneInBuildSettings exactly (append-if-missing).
@@ -81,6 +84,7 @@ namespace CapySwarm.Editor.Build
             EditorBuildSettings.scenes = scenes.ToArray();
         }
 
+        /// <summary>Wires the AudioManager's serialized mixer-group + clip
         /// references via <c>SerializedObject</c> (same pattern GameSceneBuilder uses for every
         /// other private-field cross-reference) rather than public setters, so the fields stay
         /// private/Inspector-only on the runtime component.</summary>

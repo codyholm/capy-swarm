@@ -26,12 +26,9 @@ namespace CapySwarm.Game.Orchestrators
         }
     }
 
-    /// <summary>
-    /// Frame step 3 (pinned order): project the round state into a <see cref="HudState"/> snapshot.
-    /// this orchestrator only produces the data those widgets will bind to via <see cref="Latest"/>.
-    /// </summary>
     public sealed class HudOrchestrator
     {
+        /// <summary>Most recent projected HUD snapshot (the HUD controller reads this each frame).</summary>
         public HudState Latest { get; private set; }
 
         public void Tick(GameContext ctx)

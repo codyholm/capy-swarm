@@ -11,12 +11,14 @@ namespace CapySwarm.Tests
     using CapySwarm.Services;
 
     /// <summary>
+    /// Headless-testable slices of the real <see cref="AudioManager"/>:
     /// the pure mute-dB mapping, and completeness/resolution of the SFX-enum↔clip wiring baked into
     /// <c>Assets/CapySwarm/Content/Scenes/Bootstrap.unity</c> by <c>Editor.Build.BootstrapSceneBuilder</c>. Actual
     /// PlayMode audio playback (does a sound audibly play, does mixer SetFloat actually silence a
     /// live source) is NOT covered here — batchmode Unity has no live audio device, so
     /// <c>AudioMixer.SetFloat</c> is unverifiable headlessly (confirmed empirically while building
     /// <c>AudioMixerBuilder</c>: it returns false in -batchmode even against a well-formed mixer).
+    /// Those are manual-QA items.
     /// </summary>
     [TestFixture]
     public sealed class AudioManagerTests
@@ -43,7 +45,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual(AudioManager.UnmuteVolumeDb, AudioManager.MuteDb(true));
             Assert.AreEqual(AudioManager.MuteVolumeDb, AudioManager.MuteDb(false));
             Assert.AreEqual(0f, AudioManager.MuteDb(true), "unmute must be 0dB (mixer group neutral), not merely 'not -80'.");
-            Assert.AreEqual(-80f, AudioManager.MuteDb(false), "mute must be -80dB per the plan's explicit call-out.");
+            Assert.AreEqual(-80f, AudioManager.MuteDb(false), "mute must be -80dB.");
         }
 
         [Test]
@@ -105,6 +107,7 @@ namespace CapySwarm.Tests
                 Assert.IsNotNull(sfxGroup, "SFX mixer group must be wired.");
                 Assert.AreNotEqual(musicGroup.name, sfxGroup.name, "Music and SFX must be distinct groups.");
 
+                // Group-swap guard: a mixup that hands AudioManager the
                 // SFX group as "_musicGroup" (and vice versa) would still pass every other assertion
                 // here — only checking the actual group NAME catches it.
                 Assert.AreEqual("Music", musicGroup.name, "_musicGroup must be the group literally named 'Music'.");
@@ -120,6 +123,7 @@ namespace CapySwarm.Tests
         [Test]
         public void MixerVolumeParamNames_RoundTrip_ResolveOnTheActualMixer()
         {
+            // Reads whatever string AudioManager's OWN serialized
             // _musicVolumeParam/_sfxVolumeParam fields hold (not the AudioManager.MusicVolumeParam/
             // SfxVolumeParam constants directly) and proves THAT value resolves against the real
             // mixer — a rename of the constant with a stale serialized default (or vice versa) fails

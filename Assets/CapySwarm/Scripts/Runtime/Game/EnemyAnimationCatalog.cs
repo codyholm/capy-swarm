@@ -6,9 +6,12 @@ using CapySwarm.Types;
 namespace CapySwarm.Game
 {
     /// <summary>
-    /// entry list + a lazily-built runtime dictionary, invalidated on enable/validate.
+    /// Serialized <see cref="EnemyType"/> → <see cref="CharacterAnimationSet"/> map, mirroring
+    /// <see cref="ArenaRegistry"/>'s exact shape: a serialized entry list + a lazily-built runtime
+    /// dictionary, invalidated on enable/validate.
     ///
     /// Before this asset existed, every bot in the game rendered with the single Hedgehog
+    /// <see cref="CharacterAnimationSet"/> the Game-scene builder hard-wired onto the shared
     /// Bot.prefab — <c>HerdView.SetEnemyType</c> only ever updated the FORMATION profile
     /// (<c>EnemyTypes.Configs</c>), never the visual/footprint set. This catalog is the missing
     /// species→art dispatch: <see cref="HerdView"/> holds an optional reference to it and, when

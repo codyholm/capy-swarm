@@ -10,6 +10,7 @@ namespace CapySwarm.Game.Orchestrators
     public sealed class RoundFlowOrchestrator
     {
         /// <summary>
+        /// Raised once when the round ends (game over). The results overlay shows itself from here and
         /// consumes the <see cref="RoundResultSummary"/> argument (null if no live
         /// <see cref="GlobalState"/> applied the round).
         /// </summary>
@@ -36,7 +37,7 @@ namespace CapySwarm.Game.Orchestrators
 
         /// <summary>
         /// Merge the loaded prefab geometry with <c>Arenas.BaseArenas[arenaId]</c> and build the round
-        /// state. This is the D3 assembly path: prefab bounds/obstacles + base tuning/roster →
+        /// state. This is the assembly path: prefab bounds/obstacles + base tuning/roster →
         /// one ArenaConfig → <see cref="GameLogic.CreateRoundState"/>.
         /// </summary>
         public RoundState BuildRoundState(LoadedArena loaded, ArenaId arenaId, GameMode mode)
@@ -80,8 +81,10 @@ namespace CapySwarm.Game.Orchestrators
             int score = GameConstants.CalculateScore(state.MaxHerdSize, state.BotsDefeated);
             state.FinalScore = score;
 
+            // Persistence/progression seam. Null-tolerant - PlayMode/EditMode harnesses
             // and the demo current design construct a RoundFlowOrchestrator without a live GlobalState in the
-            // the explicit failure path surfaces the no-GlobalState case instead of silently skipping persistence -
+            // scene, and must stay green with no persistence side effects. The warning
+            // surfaces the no-GlobalState case instead of silently skipping persistence -
             // the ?. contract for harness scenes is intentional and stays, but a real gameplay scene
             // missing GlobalState was previously indistinguishable from a harness.
             RoundResultSummary summary = null;

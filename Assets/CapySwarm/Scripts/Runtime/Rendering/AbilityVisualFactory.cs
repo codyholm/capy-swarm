@@ -3,16 +3,19 @@ using UnityEngine;
 namespace CapySwarm.Rendering
 {
     /// <summary>
+    /// Procedurally-baked, statically-cached soft-circle/ring sprites shared by every
     /// ability visual (<c>AbilitySystem</c>'s <c>Create*Visual</c>/<c>Add*Effect</c> bodies) AND
     /// <c>HerdView</c>'s BubbleGuard shield-charge display. Lives in <c>CapySwarm.Rendering</c>
     /// (not <c>CapySwarm.Game.Abilities</c>) specifically so both call sites can reach it without an
     /// awkward cross-namespace dependency — everything still compiles into the one
     /// <c>CapySwarm.Runtime</c> assembly, so this is an organizational choice, not a hard boundary.
     ///
-    /// pickup circle/glow sprites"): <c>AbilitySystem</c> is a plain C# class with no MonoBehaviour
+    /// WHY PROCEDURAL: <c>AbilitySystem</c> is a plain C# class with no MonoBehaviour
     /// or scene presence, so it cannot reach <c>AssetDatabase</c> (Editor-only) or a
-    /// asset at runtime. Rather than plumb new scene-serialized references through for a scenario visual
+    /// <c>Resources/</c> folder (none exists in this project) to load the literal <c>glow.png</c>
+    /// asset at runtime. Rather than plumb new scene-serialized references through for a visual
     /// pass, this factory reuses <c>PickupAssetBuilder.BakeGlowTexture</c>'s EXACT formula (64×64,
+    /// radius 30, alpha = (1 - dist/radius)^1.5) at runtime instead of import-time — the same math
     /// already established for pickup glow, just generated lazily in memory instead of baked to disk.
     /// Built ONCE per process and cached; Unity's overridden <c>UnityEngine.Object == null</c> check
     /// makes the lazy rebuild self-healing across scene/domain reloads (a destroyed-but-not-explicitly-
@@ -29,7 +32,9 @@ namespace CapySwarm.Rendering
         private static Sprite _hazardRingSprite;
         private static Sprite _sparkSprite;
 
-        /// for zone tints (MudPuddle/PicnicPatch) and as the faint "fill" layer under pulse rings.</summary>
+        /// <summary>Filled, soft-edged radial-gradient circle (matching
+        /// <c>PickupAssetBuilder.BakeGlowTexture</c> formula) — used for zone tints
+        /// (MudPuddle/PicnicPatch) and as the faint "fill" layer under pulse rings.</summary>
         public static Sprite SoftCircleSprite => _softCircleSprite != null ? _softCircleSprite : (_softCircleSprite = BuildSoftCircleSprite());
 
         /// <summary>Hollow annulus (outer band only) — used for HerdRoar's expanding pulse ring,

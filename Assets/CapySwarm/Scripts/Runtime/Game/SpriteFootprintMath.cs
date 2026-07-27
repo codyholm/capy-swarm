@@ -1,14 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>
-/// Measures the largest on-screen footprint (in pixels) across a set of sprites.
-///
-/// walked a <c>SpriteFrames</c> animation resource and read each frame texture's width/height.
-/// The Unity equivalent takes the already-resolved <c>UnityEngine.Sprite</c> frames and reads
-/// <c>Sprite.rect</c> (the sprite's pixel rectangle in its atlas). Same intent: the max of
-/// (width, height) over every frame, used to derive formation spacing.
-/// </summary>
 public static class SpriteFootprintMath
 {
     public static float MeasureMaxFootprintPx(IEnumerable<Sprite> sprites)

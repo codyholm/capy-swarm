@@ -42,6 +42,7 @@ namespace CapySwarm.Editor.Build
         /// method/property/field this builder depends on is missing — caught once at the top of
         /// <see cref="Build"/> so every lookup below gets the same friendly "Unity version
         /// mismatch?" LogError instead of a raw NullReferenceException on a future Unity upgrade
+        /// that renames/removes one of these internal members.</summary>
         private sealed class ReflectionUnavailableException : Exception
         {
             public ReflectionUnavailableException(string message) : base(message) { }

@@ -12,12 +12,13 @@ using CapySwarm.Types;
 namespace CapySwarm.Tests
 {
     /// <summary>
+    /// The ~19 per-callback integration tests for this wiring (21 ctor
     /// params = Rng + 19 delegates + the CreateVisualEffectNodes flag). Each test loads the real Game
     /// scene (mirrors PlayModeSmokeTests' bootstrap pattern), reaches the live
     /// <see cref="AbilityEffectContext"/> via <c>GameController.Context.Abilities.EffectContext</c>
     /// (the exposed wiring the orchestrator built for real), invokes ONE callback directly, and asserts
     /// the OBSERVABLE effect. This is deliberately direct callback invocation rather than forcing a full
-    /// ability cast through the pure rules — the risk this wave guards against is a callback silently
+    /// ability cast through the pure rules — the risk these tests guard against is a callback silently
     /// resolving to its safe no-op default ("ability casts, nothing happens" — no exception, no signal),
     /// which forcing a cast through AbilitySystem would not reliably distinguish from a real bug.
     /// </summary>
@@ -318,6 +319,7 @@ namespace CapySwarm.Tests
             yield break;
         }
 
+        // ==================== 9-10: DamageBotHerd (defeat seam) ====================
 
         [UnityTest]
         public IEnumerator DamageBotHerd_NonLethalDamageShrinksBotWithoutDefeat()
@@ -354,7 +356,7 @@ namespace CapySwarm.Tests
             Assert.IsFalse(bot.Visible, "a defeated bot must be hidden, mirroring a normal battle defeat.");
             Assert.AreEqual(botsDefeatedBefore + 1, _ctx.State.BotsDefeated);
             Assert.AreEqual(pendingBefore + 1, _ctx.PendingBotRespawns.Count,
-                "the ability defeat must schedule a respawn through the SAME path battle defeats use (shared behavior).");
+                "the ability defeat must schedule a respawn through the SAME path battle defeats use.");
             Assert.AreEqual(
                 rewardsBefore + expectedRewards,
                 _ctx.ActiveCount(PickupType.Coin, PickupSource.BattleReward),
