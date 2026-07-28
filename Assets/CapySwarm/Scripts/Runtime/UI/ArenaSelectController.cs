@@ -17,7 +17,7 @@ namespace CapySwarm.UI
         [SerializeField] private Button _nextButton;
         [SerializeField] private TextMeshProUGUI _indexText;
         [SerializeField] private TextMeshProUGUI _coinsLabel;
-        [SerializeField] private TextMeshProUGUI _rankLabel;
+        [SerializeField] private RankBadge _rankBadge;
         [SerializeField] private BottomNavBar _bottomNav;
         [SerializeField] private ModeToggle _modeToggle;
 
@@ -171,10 +171,10 @@ namespace CapySwarm.UI
             GamePersistentState state = GlobalState.Instance != null ? GlobalState.Instance.State : null;
             int coins = state != null ? state.Coins : 0;
             int bestScore = state != null ? state.BestScore : 0;
-            RankInfo rank = RankHelper.GetRankFromScore(bestScore);
 
             EmojiTextUtil.Apply(_coinsLabel, $"💰 {coins}");
-            EmojiTextUtil.Apply(_rankLabel, $"{rank.Emoji} {rank.Label}");
+            if (_rankBadge != null)
+                _rankBadge.SetRank(RankHelper.GetProgress(bestScore));
         }
 
         private void OnProgressionChanged(int _) => RefreshHeader();

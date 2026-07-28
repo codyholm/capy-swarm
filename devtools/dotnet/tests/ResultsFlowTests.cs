@@ -63,49 +63,6 @@ namespace CapySwarm.Tests
             Assert.AreEqual(-50, action.Score);
         }
 
-        // ==================== FormatRankBadge (name + progress-to-next) ====================
-        //
-        // Boundary scores: rank tier must be correct at each tier boundary
-        // (199→Bronze, 200→Silver, 900→Diamond, 2000→Mythic).
-
-        [Test]
-        public void FormatRankBadge_NullRank_ReturnsNull()
-        {
-            Assert.IsNull(ResultsFlow.FormatRankBadge(null, bestScore: 0));
-        }
-
-        [Test]
-        public void FormatRankBadge_JustBelowSilverBoundary_ShowsBronzeWithProgress()
-        {
-            var rank = RankHelper.GetRankFromScore(199);
-            Assert.AreEqual(PlayerRank.Bronze, rank.Rank);
-            Assert.AreEqual("Bronze Capy (1 to Silver Capy)", ResultsFlow.FormatRankBadge(rank, bestScore: 199));
-        }
-
-        [Test]
-        public void FormatRankBadge_AtSilverBoundary_ShowsSilverWithProgress()
-        {
-            var rank = RankHelper.GetRankFromScore(200);
-            Assert.AreEqual(PlayerRank.Silver, rank.Rank);
-            Assert.AreEqual("Silver Capy (300 to Gold Capy)", ResultsFlow.FormatRankBadge(rank, bestScore: 200));
-        }
-
-        [Test]
-        public void FormatRankBadge_AtDiamondBoundary_ShowsDiamondWithProgress()
-        {
-            var rank = RankHelper.GetRankFromScore(900);
-            Assert.AreEqual(PlayerRank.Diamond, rank.Rank);
-            Assert.AreEqual("Diamond Capy (500 to Legendary Capy)", ResultsFlow.FormatRankBadge(rank, bestScore: 900));
-        }
-
-        [Test]
-        public void FormatRankBadge_AtMythicBoundary_TerminalTier_ShowsNameOnlyNoProgress()
-        {
-            var rank = RankHelper.GetRankFromScore(2000);
-            Assert.AreEqual(PlayerRank.Mythic, rank.Rank);
-            Assert.AreEqual("Mythic Capy", ResultsFlow.FormatRankBadge(rank, bestScore: 2000));
-        }
-
         // ==================== GetBadgeCallout (precedence) ====================
 
         [Test]
@@ -142,41 +99,197 @@ namespace CapySwarm.Tests
             Assert.AreEqual("NEW BEST!", ResultsFlow.GetBadgeCallout(summary));
         }
 
-        // ==================== FormatTopScores ====================
+        // ==================== GetTopScoresPresentation ====================
 
         [Test]
-        public void FormatTopScores_NullSummary_ReturnsNull()
+        public void GetTopScoresPresentation_NullSummary_ReturnsNull()
         {
-            Assert.IsNull(ResultsFlow.FormatTopScores(null));
+            Assert.IsNull(ResultsFlow.GetTopScoresPresentation(null));
         }
 
         [Test]
-        public void FormatTopScores_EmptyList_ReturnsNull()
+        public void GetTopScoresPresentation_NullList_ReturnsNull()
         {
-            var summary = new RoundResultSummary { UpdatedTopScores = new System.Collections.Generic.List<int>() };
-            Assert.IsNull(ResultsFlow.FormatTopScores(summary));
+            var summary = new RoundResultSummary { UpdatedTopScores = null };
+
+            Assert.IsNull(ResultsFlow.GetTopScoresPresentation(summary));
         }
 
         [Test]
-        public void FormatTopScores_ArcadeMode_LabelsArcade()
+        public void GetTopScoresPresentation_EmptyList_ReturnsNull()
         {
             var summary = new RoundResultSummary
             {
-                Mode = GameMode.Arcade,
-                UpdatedTopScores = new System.Collections.Generic.List<int> { 300, 200, 100 }
+                UpdatedTopScores = new System.Collections.Generic.List<int>()
             };
-            Assert.AreEqual("Top Scores (Arcade): 300 / 200 / 100", ResultsFlow.FormatTopScores(summary));
+
+            Assert.IsNull(ResultsFlow.GetTopScoresPresentation(summary));
         }
 
-        [Test]
-        public void FormatTopScores_EndlessMode_LabelsBattle()
+        [TestCase(GameMode.Arcade, "ARCADE TOP SCORES")]
+        [TestCase(GameMode.Endless, "BATTLE TOP SCORES")]
+        public void GetTopScoresPresentation_UsesModeAsPrimarySectionHeading(GameMode mode, string expectedHeading)
         {
             var summary = new RoundResultSummary
             {
-                Mode = GameMode.Endless,
-                UpdatedTopScores = new System.Collections.Generic.List<int> { 500 }
+                Mode = mode,
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 300 }
             };
-            Assert.AreEqual("Top Scores (Battle): 500", ResultsFlow.FormatTopScores(summary));
+
+            var presentation = ResultsFlow.GetTopScoresPresentation(summary);
+
+            Assert.AreEqual(expectedHeading, presentation.Value.Heading);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_OneScore_ProjectsFirstRow()
+        {
+            var summary = new RoundResultSummary
+            {
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 1240 }
+            };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.AreEqual(1, rows.Count);
+            Assert.AreEqual(1, rows[0].Position);
+            Assert.AreEqual(1240, rows[0].Score);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_TwoScores_RetainsOrderAndPositions()
+        {
+            var summary = new RoundResultSummary
+            {
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 980, 1240 }
+            };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.AreEqual(2, rows.Count);
+            Assert.AreEqual(1, rows[0].Position);
+            Assert.AreEqual(980, rows[0].Score);
+            Assert.AreEqual(2, rows[1].Position);
+            Assert.AreEqual(1240, rows[1].Score);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_ThreeScores_RetainsOrderAndPositions()
+        {
+            var summary = new RoundResultSummary
+            {
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 610, 1240, 980 }
+            };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.AreEqual(3, rows.Count);
+            Assert.AreEqual(1, rows[0].Position);
+            Assert.AreEqual(610, rows[0].Score);
+            Assert.AreEqual(2, rows[1].Position);
+            Assert.AreEqual(1240, rows[1].Score);
+            Assert.AreEqual(3, rows[2].Position);
+            Assert.AreEqual(980, rows[2].Score);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_PlacedFirstScore_MarksFinishedRun()
+        {
+            var summary = new RoundResultSummary
+            {
+                FinalScore = 1240,
+                IsTop3 = true,
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 1240, 980, 610 }
+            };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.IsTrue(rows[0].IsFinishedRun);
+            Assert.IsFalse(rows[1].IsFinishedRun);
+            Assert.IsFalse(rows[2].IsFinishedRun);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_PlacedMiddleScore_MarksFinishedRun()
+        {
+            var summary = new RoundResultSummary
+            {
+                FinalScore = 980,
+                IsTop3 = true,
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 1240, 980, 610 }
+            };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.IsFalse(rows[0].IsFinishedRun);
+            Assert.IsTrue(rows[1].IsFinishedRun);
+            Assert.IsFalse(rows[2].IsFinishedRun);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_NonPlacedMatchingScore_MarksNothing()
+        {
+            var summary = new RoundResultSummary
+            {
+                FinalScore = 980,
+                IsTop3 = false,
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 1240, 980, 610 }
+            };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.IsFalse(rows[0].IsFinishedRun);
+            Assert.IsFalse(rows[1].IsFinishedRun);
+            Assert.IsFalse(rows[2].IsFinishedRun);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_PlacedWithoutMatchingScore_MarksNothing()
+        {
+            var summary = new RoundResultSummary
+            {
+                FinalScore = 500,
+                IsTop3 = true,
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 1240, 980, 610 }
+            };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.IsFalse(rows[0].IsFinishedRun);
+            Assert.IsFalse(rows[1].IsFinishedRun);
+            Assert.IsFalse(rows[2].IsFinishedRun);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_DuplicatePlacedScores_MarksFirstMatchOnly()
+        {
+            var summary = new RoundResultSummary
+            {
+                FinalScore = 980,
+                IsTop3 = true,
+                UpdatedTopScores = new System.Collections.Generic.List<int> { 1240, 980, 980 }
+            };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.IsFalse(rows[0].IsFinishedRun);
+            Assert.IsTrue(rows[1].IsFinishedRun);
+            Assert.IsFalse(rows[2].IsFinishedRun);
+        }
+
+        [Test]
+        public void GetTopScoresPresentation_MoreThanThreeScores_CapsWithoutMutatingSource()
+        {
+            var sourceScores = new System.Collections.Generic.List<int> { 500, 400, 300, 200 };
+            var summary = new RoundResultSummary { UpdatedTopScores = sourceScores };
+
+            var rows = ResultsFlow.GetTopScoresPresentation(summary).Value.Rows;
+
+            Assert.AreEqual(3, rows.Count);
+            Assert.AreEqual(500, rows[0].Score);
+            Assert.AreEqual(400, rows[1].Score);
+            Assert.AreEqual(300, rows[2].Score);
+            CollectionAssert.AreEqual(new[] { 500, 400, 300, 200 }, sourceScores);
         }
 
         // ==================== FormatUnlocks ====================

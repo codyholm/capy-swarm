@@ -101,14 +101,6 @@ namespace CapySwarm.UI
             return new ArenaAccent { Arena = arenaId, Primary = NeonCyan, Secondary = NeonCyan };
         }
 
-        // ==================== Rank colors (theme's 4-tier tokens — NOT the same as RankBadge's ====================
-        // ==================== future 5-tier scheme; reconciliation is a later, non-foundation decision) ====
-        [Header("Rank Colors (theme tokens)")]
-        public Color RankBronze = ColorHex.Parse("B87333");
-        public Color RankSilver = ColorHex.Parse("BFBFBF");
-        public Color RankGold = ColorHex.Parse("FFD700");
-        public Color RankMythic = ColorHex.Parse("E680FF");
-
         // ==================== Fonts ====================
         [Header("Fonts")]
         public TMP_FontAsset KenneyFuture;

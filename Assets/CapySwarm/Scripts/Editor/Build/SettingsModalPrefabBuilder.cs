@@ -32,7 +32,7 @@ namespace CapySwarm.Editor.Build
 
         public static GameObject BuildAll()
         {
-            EnsureFolder("Assets/Prefabs");
+            EnsureFolder("Assets/CapySwarm/Content/Prefabs");
             EnsureFolder("Assets/CapySwarm/Content/Prefabs/UI");
 
             ThemePalette palette = ThemePalette.Load();

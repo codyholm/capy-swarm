@@ -73,7 +73,7 @@ namespace CapySwarm.Game.Orchestrators
                 if (!AnySegmentWithin(ctx.PlayerSegments, f.PositionPx, pickupRadius))
                     continue;
 
-                ctx.Pickups.Release(f);
+                SpawningOrchestrator.EmitLifecycleRelease(ctx, f, "collected");
                 ApplyPlayerFoodTick(ctx, f.PositionPx);
                 DemoReport.Inc("total_pickups");
                 break;
@@ -121,11 +121,15 @@ namespace CapySwarm.Game.Orchestrators
                 if (!AnySegmentWithin(ctx.PlayerSegments, c.PositionPx, pickupRadius))
                     continue;
 
+                PickupSource source = c.Source;
+                if (source != PickupSource.Ambient && source != PickupSource.BattleReward)
+                    continue;
+
                 ctx.State.CoinPickupsCollected++;
                 ctx.State.CoinsCollected++;
                 if (AnimationSettings.ShouldAnimate)
                     ctx.PlayerHerd.PulseLeader();
-                ctx.Pickups.Release(c);
+                SpawningOrchestrator.EmitLifecycleRelease(ctx, c, "collected");
 
                 CapyTestLog.Pickup("coin", "player", ctx.PlayerHerd.TotalSize);
                 DemoReport.Inc("total_pickups");
@@ -146,8 +150,11 @@ namespace CapySwarm.Game.Orchestrators
                 if (!AnySegmentWithin(ctx.PlayerSegments, e.PositionPx, pickupRadius))
                     continue;
 
-                ctx.State.LivesRemaining = Mathf.Min(ctx.State.LivesRemaining + 1, GameConstants.EndlessMaxLives);
-                ctx.Pickups.Release(e);
+                if (ctx.State.LivesRemaining >= GameConstants.EndlessMaxLives)
+                    return;
+
+                ctx.State.LivesRemaining++;
+                SpawningOrchestrator.EmitLifecycleRelease(ctx, e, "collected");
 
                 CapyTestLog.Pickup("energy", "player", ctx.PlayerHerd.TotalSize);
                 DemoReport.Inc("total_pickups");
@@ -166,7 +173,7 @@ namespace CapySwarm.Game.Orchestrators
                     continue;
 
                 GrantShield(ctx, GameConstants.ShieldDuration);
-                ctx.Pickups.Release(s);
+                SpawningOrchestrator.EmitLifecycleRelease(ctx, s, "collected");
                 if (AudioManager.Instance != null) AudioManager.Instance.PlaySFX(SFX.ShieldPickup);
 
                 CapyTestLog.Pickup("shield", "player", ctx.PlayerHerd.TotalSize);
@@ -359,14 +366,10 @@ namespace CapySwarm.Game.Orchestrators
                 ctx.PlayerHerd?.PulseLeader(GameConstants.DefeatCelebrationPulseScale);
 
             int coinsToSpawn = BattleHelper.GetDefeatCoins(botSizeBeforeDefeat);
-            int remaining = GameConstants.CoinMaxCount - ctx.ActiveCount(PickupType.Coin);
-            coinsToSpawn = remaining <= 0 ? 0 : Mathf.Min(coinsToSpawn, remaining);
-            for (int c = 0; c < coinsToSpawn; c++)
-            {
-                Vector2 offset = new Vector2(GameRng.RangeF(-20f, 20f), GameRng.RangeF(-20f, 20f));
-                SpawnController.SpawnCoinAt(ctx.Pickups, bot.LeaderPosition + offset,
-                    GameConstants.CoinMaxCount, () => ctx.ActiveCount(PickupType.Coin));
-            }
+            SpawningOrchestrator.SpawnBattleRewardCoins(
+                ctx,
+                bot.LeaderPosition,
+                coinsToSpawn);
 
             // PendingBotRespawns is an insertion-ordered List, not a Dictionary —
             // scan for the bot to avoid double-scheduling (a defeated bot is hidden + scheduled once).
@@ -442,7 +445,7 @@ namespace CapySwarm.Game.Orchestrators
                     foodList[i] = null; // consumed
                     if (AnimationSettings.ShouldAnimate)
                         bot.PulseLeader();
-                    ctx.Pickups.Release(f);
+                    SpawningOrchestrator.EmitLifecycleRelease(ctx, f, "collected");
                     bot.Grow(GameConstants.FoodGrowthAmount);
                     break;
                 }

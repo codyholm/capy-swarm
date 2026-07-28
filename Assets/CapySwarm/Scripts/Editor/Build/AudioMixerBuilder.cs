@@ -80,7 +80,7 @@ namespace CapySwarm.Editor.Build
 
             try
             {
-                EnsureFolder("Assets/Audio");
+                EnsureFolder("Assets/CapySwarm/Content/Audio");
 
                 Assembly editorAsm = typeof(AssetDatabase).Assembly;
                 Type controllerType = editorAsm.GetType("UnityEditor.Audio.AudioMixerController");

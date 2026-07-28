@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using TMPro;
+using CapySwarm.Editor.Import;
 using CapySwarm.Game;
 using CapySwarm.Types;
 using CapySwarm.UI;
@@ -69,7 +70,7 @@ namespace CapySwarm.Editor.Build
 
         public static void BuildAll()
         {
-            EnsureFolder("Assets/Scenes");
+            EnsureFolder("Assets/CapySwarm/Content/Scenes");
 
             var palette = ThemePalette.Load();
             if (palette == null)
@@ -107,7 +108,7 @@ namespace CapySwarm.Editor.Build
             contentGo.AddComponent<SafeAreaFitter>();
             var swipeHandler = contentGo.AddComponent<ArenaSwipeHandler>();
 
-            (TextMeshProUGUI coinsLabel, TextMeshProUGUI rankLabel) = BuildPlayerStatusHeader(contentRt, font, palette);
+            (TextMeshProUGUI coinsLabel, RankBadge rankBadge) = BuildPlayerStatusHeader(contentRt, font, palette);
             ArenaCard arenaCard = BuildArenaCard(contentRt, font, palette);
             (Button prevButton, Button nextButton) = BuildArrows(contentRt, font);
             TextMeshProUGUI indexText = BuildIndexText(contentRt, font);
@@ -137,7 +138,7 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = settingsModalPrefab;
             so.FindProperty("_modalRoot").objectReferenceValue = canvasRt;
             so.FindProperty("_coinsLabel").objectReferenceValue = coinsLabel;
-            so.FindProperty("_rankLabel").objectReferenceValue = rankLabel;
+            so.FindProperty("_rankBadge").objectReferenceValue = rankBadge;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(controller);
 
@@ -225,7 +226,7 @@ namespace CapySwarm.Editor.Build
 
         // ==================== player status / arena card ====================
 
-        private static (TextMeshProUGUI coins, TextMeshProUGUI rank) BuildPlayerStatusHeader(
+        private static (TextMeshProUGUI coins, RankBadge rankBadge) BuildPlayerStatusHeader(
             Transform contentRt, TMP_FontAsset font, ThemePalette palette)
         {
             var rootGo = new GameObject("PlayerStatusHeader", typeof(RectTransform));
@@ -243,14 +244,81 @@ namespace CapySwarm.Editor.Build
             coins.textWrappingMode = TextWrappingModes.NoWrap;
             EmojiTextUtil.Apply(coins, "💰 0");
 
-            var rank = CreateText(rootRt, "RankLabel", string.Empty, 0f, 0f, 28f, font, TextAlignmentOptions.MidlineRight);
-            StretchHalf(rank.rectTransform, new Vector2(0.5f, 0f), Vector2.one);
-            rank.color = Color.white;
-            rank.textWrappingMode = TextWrappingModes.NoWrap;
-            RankInfo initialRank = RankHelper.GetRankFromScore(0);
-            EmojiTextUtil.Apply(rank, $"{initialRank.Emoji} {initialRank.Label}");
+            Sprite solidSprite = LoadRankBadgeSprite(RankBadgeSpriteGenerator.SolidSpriteName);
+            Sprite glowSprite = LoadRankBadgeSprite(RankBadgeSpriteGenerator.GlowSpriteName);
+            Sprite progressSprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+            if (progressSprite == null)
+                throw new FileNotFoundException(
+                    "ArenaSelectSceneBuilder: builtin UI sprite missing for the rank progress bar.");
 
-            return (coins, rank);
+            var badgeGo = new GameObject("RankBadge", typeof(RectTransform), typeof(RankBadge));
+            badgeGo.transform.SetParent(rootRt, false);
+            var badgeRt = (RectTransform)badgeGo.transform;
+            StretchHalf(badgeRt, new Vector2(0.5f, 0f), Vector2.one);
+
+            Image glow = CreateImage(badgeRt, "Glow", glowSprite);
+            SetFixedRect(glow.rectTransform, new Vector2(40f, 0f), new Vector2(80f, 80f));
+
+            Image outerHex = CreateImage(badgeRt, "OuterHex", solidSprite);
+            SetFixedRect(outerHex.rectTransform, new Vector2(40f, 0f), new Vector2(64f, 64f));
+
+            Image innerFace = CreateImage(badgeRt, "InnerFace", solidSprite);
+            SetFixedRect(innerFace.rectTransform, new Vector2(40f, 0f), new Vector2(50f, 50f));
+            innerFace.color = palette.DarkSurface;
+
+            TextMeshProUGUI tierNumeral = CreateText(
+                badgeRt, "TierNumeral", string.Empty, 64f, 40f, 24f, font,
+                TextAlignmentOptions.Center);
+            SetFixedRect(tierNumeral.rectTransform, new Vector2(40f, 0f), new Vector2(64f, 40f));
+            tierNumeral.textWrappingMode = TextWrappingModes.NoWrap;
+
+            TextMeshProUGUI rankName = CreateText(
+                badgeRt, "RankName", string.Empty, 360f, 34f, 30f, font,
+                TextAlignmentOptions.MidlineLeft);
+            SetLeftFixedRect(rankName.rectTransform, new Vector2(88f, 13f), new Vector2(360f, 34f));
+            rankName.textWrappingMode = TextWrappingModes.NoWrap;
+
+            Image progressTrack = CreateImage(badgeRt, "ProgressTrack", progressSprite);
+            SetLeftFixedRect(progressTrack.rectTransform, new Vector2(88f, -17f), new Vector2(210f, 3f));
+            progressTrack.type = Image.Type.Simple;
+            progressTrack.preserveAspect = false;
+
+            Image progressFill = CreateImage(progressTrack.transform, "ProgressFill", progressSprite);
+            StretchFull(progressFill.rectTransform);
+            progressFill.type = Image.Type.Filled;
+            progressFill.fillMethod = Image.FillMethod.Horizontal;
+            progressFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            progressFill.preserveAspect = false;
+
+            var rankBadge = badgeGo.GetComponent<RankBadge>();
+            var badgeSo = new SerializedObject(rankBadge);
+            badgeSo.FindProperty("_glow").objectReferenceValue = glow;
+            badgeSo.FindProperty("_outerHex").objectReferenceValue = outerHex;
+            badgeSo.FindProperty("_innerFace").objectReferenceValue = innerFace;
+            badgeSo.FindProperty("_tierNumeral").objectReferenceValue = tierNumeral;
+            badgeSo.FindProperty("_rankName").objectReferenceValue = rankName;
+            badgeSo.FindProperty("_progressTrack").objectReferenceValue = progressTrack;
+            badgeSo.FindProperty("_progressFill").objectReferenceValue = progressFill;
+            badgeSo.ApplyModifiedPropertiesWithoutUndo();
+            rankBadge.SetRank(RankHelper.GetProgress(0));
+            EditorUtility.SetDirty(rankBadge);
+
+            return (coins, rankBadge);
+        }
+
+        private static Sprite LoadRankBadgeSprite(string spriteName)
+        {
+            Sprite sprite = AssetDatabase.LoadAllAssetsAtPath(RankBadgeSpriteGenerator.AtlasPath)
+                .OfType<Sprite>()
+                .FirstOrDefault(candidate => candidate.name == spriteName);
+            if (sprite == null)
+            {
+                throw new FileNotFoundException(
+                    $"ArenaSelectSceneBuilder: sprite '{spriteName}' missing from " +
+                    $"'{RankBadgeSpriteGenerator.AtlasPath}'. Run RankBadgeSpriteGenerator first.");
+            }
+
+            return sprite;
         }
 
         private static ArenaCard BuildArenaCard(Transform contentRt, TMP_FontAsset font, ThemePalette palette)
@@ -653,6 +721,35 @@ namespace CapySwarm.Editor.Build
             rt.anchorMax = anchorMax;
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
+        }
+
+        private static Image CreateImage(Transform parent, string name, Sprite sprite)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var image = go.GetComponent<Image>();
+            image.sprite = sprite;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        private static void SetFixedRect(RectTransform rt, Vector2 anchoredPosition, Vector2 size)
+        {
+            rt.anchorMin = new Vector2(0f, 0.5f);
+            rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPosition;
+            rt.sizeDelta = size;
+        }
+
+        private static void SetLeftFixedRect(RectTransform rt, Vector2 anchoredPosition, Vector2 size)
+        {
+            rt.anchorMin = new Vector2(0f, 0.5f);
+            rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(0f, 0.5f);
+            rt.anchoredPosition = anchoredPosition;
+            rt.sizeDelta = size;
         }
 
         private static TextMeshProUGUI CreateText(Transform parent, string name, string text, float width, float height,

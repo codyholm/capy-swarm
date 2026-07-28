@@ -8,21 +8,75 @@ using CapySwarm.Types;
 
 namespace CapySwarm.UI
 {
+    [System.Serializable]
+    internal sealed class ResultsTopScoreRowView
+    {
+        public GameObject Root;
+        public TextMeshProUGUI PositionText;
+        public TextMeshProUGUI ScoreText;
+        public TextMeshProUGUI FinishedMarkerText;
+    }
+
     [DisallowMultipleComponent]
     public sealed class ResultsOverlay : MonoBehaviour
     {
         private const float ScoreCountUpDurationSeconds = 1.0f;
 
+        private sealed class OptionalCardLayoutState
+        {
+            private readonly GameObject _root;
+            private readonly LayoutElement _layoutElement;
+            private readonly Graphic _frame;
+            private readonly float _expandedMinHeight;
+            private readonly float _expandedPreferredHeight;
+
+            internal OptionalCardLayoutState(GameObject root)
+            {
+                _root = root;
+                if (_root == null)
+                    return;
+
+                _layoutElement = _root.GetComponent<LayoutElement>();
+                _frame = _root.GetComponent<Graphic>();
+                if (_layoutElement != null)
+                {
+                    _expandedMinHeight = _layoutElement.minHeight;
+                    _expandedPreferredHeight = _layoutElement.preferredHeight;
+                }
+
+                _root.SetActive(true);
+            }
+
+            internal void SetPopulated(bool populated)
+            {
+                if (_root == null)
+                    return;
+
+                _root.SetActive(true);
+                if (_frame != null)
+                    _frame.enabled = populated;
+                if (_layoutElement != null)
+                {
+                    _layoutElement.minHeight = populated ? _expandedMinHeight : 0f;
+                    _layoutElement.preferredHeight = populated ? _expandedPreferredHeight : 0f;
+                }
+            }
+        }
+
         [Header("Wiring")]
         [SerializeField] private GameController _controller;
         [SerializeField] private GameObject _panelRoot;
         [SerializeField] private TextMeshProUGUI _scoreText;
-        [SerializeField] private TextMeshProUGUI _rankText;
+        [SerializeField] private RankBadge _rankBadge;
         [SerializeField] private TextMeshProUGUI _maxHerdText;
         [SerializeField] private TextMeshProUGUI _botsDefeatedText;
         [SerializeField] private TextMeshProUGUI _coinsText;
         [SerializeField] private TextMeshProUGUI _badgeCalloutText;
-        [SerializeField] private TextMeshProUGUI _topScoresText;
+        [SerializeField] private GameObject _topScoresRoot;
+        [SerializeField] private TextMeshProUGUI _topScoresHeading;
+        [SerializeField] private ResultsTopScoreRowView[] _topScoreRows =
+            System.Array.Empty<ResultsTopScoreRowView>();
+        [SerializeField] private GameObject _unlocksRoot;
         [SerializeField] private TextMeshProUGUI _unlocksText;
         [SerializeField] private TextMeshProUGUI _nextGoalText;
         [SerializeField] private Transform _missionsContainer;
@@ -63,9 +117,13 @@ namespace CapySwarm.UI
         private float _countUpElapsed;
         private bool _countUpActive;
         private bool _countUpReducedMotion;
+        private OptionalCardLayoutState _topScoresLayoutState;
+        private OptionalCardLayoutState _unlocksLayoutState;
 
         private void Awake()
         {
+            _topScoresLayoutState = new OptionalCardLayoutState(_topScoresRoot);
+            _unlocksLayoutState = new OptionalCardLayoutState(_unlocksRoot);
             if (_playAgainButton != null) _playAgainButton.onClick.AddListener(OnPlayAgainPressed);
             if (_changeArenaButton != null) _changeArenaButton.onClick.AddListener(OnChangeArenaPressed);
             if (_homeButton != null) _homeButton.onClick.AddListener(OnHomePressed);
@@ -138,22 +196,15 @@ namespace CapySwarm.UI
 
         private void UpdateRankDisplay()
         {
-            if (_rankText == null) return;
+            if (_rankBadge == null) return;
 
             if (GlobalState.Instance == null)
             {
-                _rankText.gameObject.SetActive(false);
+                _rankBadge.gameObject.SetActive(false);
                 return;
             }
 
-            int bestScore = GlobalState.Instance.State.BestScore;
-            var rank = RankHelper.GetRankFromScore(bestScore);
-            _rankText.gameObject.SetActive(true);
-            // Name + progress-to-next (ResultsFlow.FormatRankBadge) + the tier's own color.
-            // Deliberately doesn't prepend a legacy rank emoji — see ResultsFlow.GetBadgeCallout's doc for
-            // why (no emoji glyphs in the project's TMP font, confirmed via a real PlayMode gate run).
-            _rankText.text = ResultsFlow.FormatRankBadge(rank, bestScore);
-            _rankText.color = rank.GetColor();
+            _rankBadge.SetRank(RankHelper.GetProgress(GlobalState.Instance.State.BestScore));
         }
 
         private void UpdateRoundStatsDisplay(RoundState state)
@@ -166,17 +217,17 @@ namespace CapySwarm.UI
         private void UpdateBadgeAndProgressionDisplay(RoundResultSummary summary)
         {
             SetOptionalText(_badgeCalloutText, ResultsFlow.GetBadgeCallout(summary));
-            SetOptionalText(_topScoresText, ResultsFlow.FormatTopScores(summary));
-            SetOptionalText(_unlocksText, ResultsFlow.FormatUnlocks(summary));
+            UpdateTopScoresDisplay(summary);
+            bool showUnlocks = SetOptionalText(_unlocksText, ResultsFlow.FormatUnlocks(summary));
+            _unlocksLayoutState.SetPopulated(showUnlocks);
 
             if (_nextGoalText == null) return;
 
             if (GlobalState.Instance != null && summary != null)
             {
-                // GetArenaGoalOnly, NOT GetNextGoal - the rank
-                // badge (UpdateRankDisplay/ResultsFlow.FormatRankBadge) already shows rank
-                // progress-to-next, so the dangle must never repeat that same number. It shows the
-                // arena goal if one exists, else nothing (never falls back to the rank goal).
+                // GetArenaGoalOnly, NOT GetNextGoal - the shared RankBadge already shows
+                // rank progress-to-next, so the dangle must never repeat that same number. It shows
+                // the arena goal if one exists, else nothing (never falls back to the rank goal).
                 var goal = NextGoalHelper.GetArenaGoalOnly(GlobalState.Instance.State, summary.Mode);
                 SetOptionalText(_nextGoalText, goal.HasGoal ? goal.Text : null);
             }
@@ -186,18 +237,76 @@ namespace CapySwarm.UI
             }
         }
 
+        private void UpdateTopScoresDisplay(RoundResultSummary summary)
+        {
+            if (_topScoresHeading != null)
+                _topScoresHeading.gameObject.SetActive(false);
+            if (_topScoreRows != null)
+            {
+                foreach (ResultsTopScoreRowView rowView in _topScoreRows)
+                {
+                    if (rowView?.Root != null)
+                        rowView.Root.SetActive(false);
+                    if (rowView?.FinishedMarkerText != null)
+                        rowView.FinishedMarkerText.gameObject.SetActive(false);
+                }
+            }
+
+            ResultsTopScoresPresentation? presentation =
+                ResultsFlow.GetTopScoresPresentation(summary);
+            if (!presentation.HasValue)
+            {
+                _topScoresLayoutState.SetPopulated(false);
+                return;
+            }
+
+            _topScoresLayoutState.SetPopulated(true);
+            if (_topScoresHeading != null)
+            {
+                _topScoresHeading.text = presentation.Value.Heading;
+                _topScoresHeading.gameObject.SetActive(true);
+            }
+            if (_topScoreRows == null)
+                return;
+
+            IReadOnlyList<ResultsTopScoreRow> rows = presentation.Value.Rows;
+            int visibleRowCount = rows.Count < _topScoreRows.Length
+                ? rows.Count
+                : _topScoreRows.Length;
+            for (int index = 0; index < visibleRowCount; index++)
+            {
+                ResultsTopScoreRowView rowView = _topScoreRows[index];
+                if (rowView == null)
+                    continue;
+
+                ResultsTopScoreRow row = rows[index];
+                if (rowView.PositionText != null)
+                    rowView.PositionText.text = $"#{row.Position}";
+                if (rowView.ScoreText != null)
+                    rowView.ScoreText.text = row.Score.ToString();
+                if (rowView.FinishedMarkerText != null)
+                {
+                    rowView.FinishedMarkerText.text = "THIS RUN";
+                    rowView.FinishedMarkerText.gameObject.SetActive(row.IsFinishedRun);
+                }
+                if (rowView.Root != null)
+                    rowView.Root.SetActive(true);
+            }
+        }
+
         private void UpdateMissionsAndAchievements(RoundState state)
         {
             PopulateLines(_missionsContainer, state != null ? ResultsFlow.FormatMissionLines(state) : null, _dynamicLabelFont);
             PopulateLines(_achievementsContainer, state != null ? ResultsFlow.FormatAchievementLines(state) : null, _dynamicLabelFont);
         }
 
-        private static void SetOptionalText(TextMeshProUGUI label, string text)
+        private static bool SetOptionalText(TextMeshProUGUI label, string text)
         {
-            if (label == null) return;
+            if (label == null) return false;
             bool show = !string.IsNullOrEmpty(text);
             label.gameObject.SetActive(show);
             if (show) label.text = text;
+            return show;
         }
 
         private static void PopulateLines(Transform container, List<string> lines, TMP_FontAsset font)

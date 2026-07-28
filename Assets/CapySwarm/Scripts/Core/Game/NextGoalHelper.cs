@@ -36,7 +36,7 @@ namespace CapySwarm.Game
         /// <c>UnlockThreshold</c> (via <see cref="ProgressionHelper"/>). Ties prefer the rank goal
         /// (arbitrary but deterministic — the two candidates are never expected to tie in practice
         /// since they're measured on different scales). Returns <see cref="NextGoalResult.None"/> when
-        /// both are terminal (Mythic rank, no locked arena remaining in this mode).
+        /// both are terminal (Celestial rank, no locked arena remaining in this mode).
         ///
         /// General-purpose "what's the next goal" computation — NOT what the Results screen's
         /// dangle line uses (see <see cref="GetArenaGoalOnly"/>'s doc for why: the rank badge

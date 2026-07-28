@@ -2,120 +2,217 @@ using System.Collections.Generic;
 
 namespace CapySwarm.Game
 {
+    /// <summary>Player rank tiers based on best score, in ascending progression order.</summary>
     public enum PlayerRank
     {
         Bronze,
         Silver,
         Gold,
+        Platinum,
+        Emerald,
         Diamond,
+        Master,
         Legendary,
-        Mythic
+        Mythic,
+        Celestial
     }
 
     public class RankInfo
     {
         public PlayerRank Rank { get; set; }
         public string Label { get; set; }
-        public string Emoji { get; set; }
         public string ColorHex { get; set; }
         public int MinScore { get; set; }
     }
 
+    /// <summary>Derived progress through the tier selected for a best score.</summary>
+    public readonly struct RankProgress
+    {
+        public RankInfo Tier { get; }
+        public int PointsIntoTier { get; }
+        public int? PointsToNextTier { get; }
+        public float Progress01 { get; }
+
+        public RankProgress(
+            RankInfo tier,
+            int pointsIntoTier,
+            int? pointsToNextTier,
+            float progress01)
+        {
+            Tier = tier;
+            PointsIntoTier = pointsIntoTier;
+            PointsToNextTier = pointsToNextTier;
+            Progress01 = progress01;
+        }
+    }
+
     public static class RankHelper
     {
-        public static readonly Dictionary<PlayerRank, RankInfo> RankTiers = new()
+        private static readonly RankInfo[] OrderedRankTiers =
         {
-            [PlayerRank.Bronze] = new RankInfo
+            new RankInfo
             {
                 Rank = PlayerRank.Bronze,
                 Label = "Bronze Capy",
-                Emoji = "🥉",
                 ColorHex = "B87333",
                 MinScore = 0
             },
-            [PlayerRank.Silver] = new RankInfo
+            new RankInfo
             {
                 Rank = PlayerRank.Silver,
                 Label = "Silver Capy",
-                Emoji = "🥈",
-                ColorHex = "BFBFBF",
-                MinScore = 200
+                ColorHex = "C0C6CC",
+                MinScore = 150
             },
-            [PlayerRank.Gold] = new RankInfo
+            new RankInfo
             {
                 Rank = PlayerRank.Gold,
                 Label = "Gold Capy",
-                Emoji = "🥇",
                 ColorHex = "FFD700",
-                MinScore = 500
+                MinScore = 350
             },
-            [PlayerRank.Diamond] = new RankInfo
+            new RankInfo
+            {
+                Rank = PlayerRank.Platinum,
+                Label = "Platinum Capy",
+                ColorHex = "BFEFE3",
+                MinScore = 600
+            },
+            new RankInfo
+            {
+                Rank = PlayerRank.Emerald,
+                Label = "Emerald Capy",
+                ColorHex = "3DDC84",
+                MinScore = 900
+            },
+            new RankInfo
             {
                 Rank = PlayerRank.Diamond,
                 Label = "Diamond Capy",
-                Emoji = "💎",
                 ColorHex = "66E0FF",
-                MinScore = 900
+                MinScore = 1250
             },
-            [PlayerRank.Legendary] = new RankInfo
+            new RankInfo
+            {
+                Rank = PlayerRank.Master,
+                Label = "Master Capy",
+                ColorHex = "9E7BFF",
+                MinScore = 1650
+            },
+            new RankInfo
             {
                 Rank = PlayerRank.Legendary,
                 Label = "Legendary Capy",
-                Emoji = "🌟",
                 ColorHex = "FF6B35",
-                MinScore = 1400
+                MinScore = 2100
             },
-            [PlayerRank.Mythic] = new RankInfo
+            new RankInfo
             {
                 Rank = PlayerRank.Mythic,
                 Label = "Mythic Capy",
-                Emoji = "👑",
                 ColorHex = "E680FF",
-                MinScore = 2000
+                MinScore = 2600
+            },
+            new RankInfo
+            {
+                Rank = PlayerRank.Celestial,
+                Label = "Celestial Capy",
+                ColorHex = "B48CFF",
+                MinScore = 3200
             }
         };
 
         /// <summary>
-        /// Get rank info based on best score. Checks from the highest tier down.
+        /// Rank metadata keyed by tier. Ordering-sensitive calculations use <see cref="OrderedRankTiers"/>
+        /// rather than relying on dictionary enumeration order.
         /// </summary>
+        public static readonly Dictionary<PlayerRank, RankInfo> RankTiers = BuildRankTiers();
+
+        /// <summary>Gets rank info based on best score.</summary>
         public static RankInfo GetRankFromScore(int bestScore)
         {
-            if (bestScore >= RankTiers[PlayerRank.Mythic].MinScore)
-                return RankTiers[PlayerRank.Mythic];
-            if (bestScore >= RankTiers[PlayerRank.Legendary].MinScore)
-                return RankTiers[PlayerRank.Legendary];
-            if (bestScore >= RankTiers[PlayerRank.Diamond].MinScore)
-                return RankTiers[PlayerRank.Diamond];
-            if (bestScore >= RankTiers[PlayerRank.Gold].MinScore)
-                return RankTiers[PlayerRank.Gold];
-            if (bestScore >= RankTiers[PlayerRank.Silver].MinScore)
-                return RankTiers[PlayerRank.Silver];
-            return RankTiers[PlayerRank.Bronze];
+            for (int i = OrderedRankTiers.Length - 1; i >= 0; i--)
+            {
+                if (bestScore >= OrderedRankTiers[i].MinScore)
+                    return OrderedRankTiers[i];
+            }
+
+            return OrderedRankTiers[0];
         }
 
         /// <summary>
-        /// <paramref name="current"/> is the terminal tier (Mythic). Relies on <see cref="PlayerRank"/>'s
-        /// declaration order matching tier order (Bronze..Mythic), which the enum already guarantees.
+        /// Gets the tier immediately above <paramref name="current"/>, or null for Celestial and
+        /// values that do not identify a configured tier.
         /// </summary>
         public static PlayerRank? GetNextRank(PlayerRank current)
         {
-            int next = (int)current + 1;
-            return next <= (int)PlayerRank.Mythic ? (PlayerRank?)next : null;
+            int currentIndex = FindTierIndex(current);
+            int nextIndex = currentIndex + 1;
+            return currentIndex >= 0 && nextIndex < OrderedRankTiers.Length
+                ? (PlayerRank?)OrderedRankTiers[nextIndex].Rank
+                : null;
+        }
+
+        /// <summary>Calculates rank progress from one best-score snapshot.</summary>
+        public static RankProgress GetProgress(int bestScore)
+        {
+            RankInfo tier = GetRankFromScore(bestScore);
+            int tierIndex = FindTierIndex(tier.Rank);
+            int pointsIntoTier = bestScore - tier.MinScore;
+            if (pointsIntoTier < 0)
+                pointsIntoTier = 0;
+
+            if (tierIndex == OrderedRankTiers.Length - 1)
+            {
+                return new RankProgress(
+                    tier,
+                    pointsIntoTier,
+                    pointsToNextTier: null,
+                    progress01: 1f);
+            }
+
+            RankInfo nextTier = OrderedRankTiers[tierIndex + 1];
+            int interval = nextTier.MinScore - tier.MinScore;
+            int pointsToNextTier = nextTier.MinScore - bestScore;
+            if (pointsToNextTier < 0)
+                pointsToNextTier = 0;
+
+            float progress01 = interval > 0 ? (float)pointsIntoTier / interval : 1f;
+            if (progress01 < 0f)
+                progress01 = 0f;
+            else if (progress01 > 1f)
+                progress01 = 1f;
+
+            return new RankProgress(
+                tier,
+                pointsIntoTier,
+                pointsToNextTier,
+                progress01);
         }
 
         /// <summary>
-        /// <see cref="RankInfo.MinScore"/>, or null if already at the terminal tier (Mythic — no next
-        /// tier to dangle). Never negative (clamped to 0 if <paramref name="bestScore"/> somehow
-        /// already meets/exceeds the next tier's threshold).
+        /// Gets the points needed to reach the next tier, or null at the terminal Celestial tier.
         /// </summary>
         public static int? GetPointsToNextRank(int bestScore)
-        {
-            var currentRank = GetRankFromScore(bestScore).Rank;
-            var nextRank = GetNextRank(currentRank);
-            if (nextRank == null) return null;
+            => GetProgress(bestScore).PointsToNextTier;
 
-            int remaining = RankTiers[nextRank.Value].MinScore - bestScore;
-            return remaining > 0 ? remaining : 0;
+        private static Dictionary<PlayerRank, RankInfo> BuildRankTiers()
+        {
+            var rankTiers = new Dictionary<PlayerRank, RankInfo>(OrderedRankTiers.Length);
+            foreach (RankInfo rankInfo in OrderedRankTiers)
+                rankTiers.Add(rankInfo.Rank, rankInfo);
+            return rankTiers;
+        }
+
+        private static int FindTierIndex(PlayerRank rank)
+        {
+            for (int i = 0; i < OrderedRankTiers.Length; i++)
+            {
+                if (OrderedRankTiers[i].Rank == rank)
+                    return i;
+            }
+
+            return -1;
         }
     }
 }

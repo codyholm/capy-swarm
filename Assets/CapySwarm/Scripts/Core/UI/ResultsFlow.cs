@@ -36,6 +36,32 @@ namespace CapySwarm.UI
         }
     }
 
+    internal readonly struct ResultsTopScoreRow
+    {
+        public readonly int Position;
+        public readonly int Score;
+        public readonly bool IsFinishedRun;
+
+        public ResultsTopScoreRow(int position, int score, bool isFinishedRun)
+        {
+            Position = position;
+            Score = score;
+            IsFinishedRun = isFinishedRun;
+        }
+    }
+
+    internal readonly struct ResultsTopScoresPresentation
+    {
+        public readonly string Heading;
+        public readonly IReadOnlyList<ResultsTopScoreRow> Rows;
+
+        public ResultsTopScoresPresentation(string heading, IReadOnlyList<ResultsTopScoreRow> rows)
+        {
+            Heading = heading;
+            Rows = rows;
+        }
+    }
+
     /// <summary>
     /// Pure results-flow decisions for <see cref="ResultsOverlay"/>. No Unity dependencies — only the
     /// restart/show commands — mirroring the joystick module's pure-brain/thin-shell precedent (pure
@@ -48,33 +74,14 @@ namespace CapySwarm.UI
 
         /// <summary>
         /// Decide what the results overlay should do when a round ends: show the panel with the final
-        /// score — deliberately minimal (score + show only); the shell separately calls the Format*
-        /// methods below for rank/missions/achievements/top-scores/unlocks.
+        /// score — deliberately minimal (score + show only); the shell separately applies the shared
+        /// rank badge and the presentation methods below for missions, achievements, ranked scores,
+        /// and unlocks.
         /// </summary>
         public static ResultsRoundEndedAction OnRoundEnded(int finalScore)
             => new ResultsRoundEndedAction(finalScore, showPanel: true);
 
         // ==================== full presentation decisions ====================
-
-        /// <summary>
-        /// The rank badge's display text: name + progress-to-next (via
-        /// <see cref="RankHelper.GetPointsToNextRank"/>) — e.g. "Silver Capy (300 to Gold Capy)", or
-        /// just the name at the terminal tier (Mythic, no next tier to show progress toward). The
-        /// badge's COLOR comes from <see cref="RankInfo.ColorHex"/>, parsed and applied by the shell
-        /// via <c>rank.GetColor()</c> (no text-formatting needed for that part). Returns null for a
-        /// null <paramref name="rank"/>.
-        /// </summary>
-        public static string FormatRankBadge(RankInfo rank, int bestScore)
-        {
-            if (rank == null) return null;
-
-            int? pointsToNext = RankHelper.GetPointsToNextRank(bestScore);
-            if (!pointsToNext.HasValue) return rank.Label;
-
-            var nextRank = RankHelper.GetNextRank(rank.Rank);
-            string nextLabel = RankHelper.RankTiers[nextRank.Value].Label;
-            return $"{rank.Label} ({pointsToNext.Value} to {nextLabel})";
-        }
 
         public static string GetBadgeCallout(RoundResultSummary summary)
         {
@@ -85,13 +92,37 @@ namespace CapySwarm.UI
             return null;
         }
 
-        public static string FormatTopScores(RoundResultSummary summary)
+        /// <summary>
+        /// Projects the supplied score order into at most three ranked rows. A placed finished run
+        /// marks only the first matching score because score entries carry no per-run identity.
+        /// </summary>
+        internal static ResultsTopScoresPresentation? GetTopScoresPresentation(RoundResultSummary summary)
         {
             if (summary?.UpdatedTopScores == null || summary.UpdatedTopScores.Count == 0)
                 return null;
 
-            string modeLabel = summary.Mode == GameMode.Arcade ? "Arcade" : "Battle";
-            return $"Top Scores ({modeLabel}): {string.Join(" / ", summary.UpdatedTopScores)}";
+            int rowCount = summary.UpdatedTopScores.Count < 3 ? summary.UpdatedTopScores.Count : 3;
+            var rows = new List<ResultsTopScoreRow>(rowCount);
+            bool finishedRunMarked = false;
+
+            for (int index = 0; index < rowCount; index++)
+            {
+                int score = summary.UpdatedTopScores[index];
+                bool isFinishedRun =
+                    summary.IsTop3 &&
+                    !finishedRunMarked &&
+                    score == summary.FinalScore;
+
+                rows.Add(new ResultsTopScoreRow(index + 1, score, isFinishedRun));
+                finishedRunMarked |= isFinishedRun;
+            }
+
+            string heading = summary.Mode == GameMode.Arcade
+                ? "ARCADE TOP SCORES"
+                : "BATTLE TOP SCORES";
+            return new ResultsTopScoresPresentation(
+                heading,
+                rows.AsReadOnly());
         }
 
         public static string FormatUnlocks(RoundResultSummary summary)

@@ -27,7 +27,7 @@ namespace CapySwarm.Editor.Build
 
         public static void BuildAll()
         {
-            EnsureFolder("Assets/Scenes");
+            EnsureFolder("Assets/CapySwarm/Content/Scenes");
 
             var palette = ThemePalette.Load();
             if (palette == null)

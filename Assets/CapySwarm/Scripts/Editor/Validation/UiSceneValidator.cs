@@ -11,7 +11,7 @@ namespace CapySwarm.Validation
 {
     public static class UiSceneValidator
     {
-        private const string ScenesDir = "Assets/Scenes";
+        private const string ScenesDir = "Assets/CapySwarm/Content/Scenes";
         private const string OutArgPrefix = "--ui_scenes_out=";
 
         public readonly struct SceneResult

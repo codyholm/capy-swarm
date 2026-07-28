@@ -82,7 +82,7 @@ namespace CapySwarm.Tests
         {
             SetReducedMotion(reducedMotion);
             GameContext ctx = BuildContext(out HerdView herd, out PickupPool pool);
-            Pickup coin = pool.Acquire(PickupType.Coin, herd.LeaderPosition);
+            Pickup coin = pool.Acquire(PickupType.Coin, PickupSource.Ambient, herd.LeaderPosition);
             int requestsBefore = herd.PulseLeaderRequests;
 
             new CollisionsOrchestrator().CheckPlayerCollisions(ctx);
@@ -105,7 +105,7 @@ namespace CapySwarm.Tests
             BotManager botManager = BuildBotManager();
             HerdView bot = SpawnBot(botManager, new Vector2(CenterX, CenterY), EnemyType.Hedgehog, size: 2);
             ctx.BotManager = botManager;
-            Pickup food = pool.Acquire(PickupType.Food, bot.LeaderPosition);
+            Pickup food = pool.Acquire(PickupType.Food, PickupSource.Ambient, bot.LeaderPosition);
             int sizeBefore = bot.TotalSize;
             int requestsBefore = bot.PulseLeaderRequests;
 

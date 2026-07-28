@@ -23,7 +23,7 @@ namespace CapySwarm.Editor.Capture
     /// </summary>
     public static class ArenaOverviewCaptureTool
     {
-        private const string OutputDir = "reports/captures/arena-overviews";
+        private const string OutputDir = ".artifacts/shots/arena-overviews";
         private const int RenderSize = 2160;
 
         // Orthographic half-size framing exactly the 101.25-unit-square arena bounds

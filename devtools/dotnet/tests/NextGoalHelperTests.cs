@@ -101,9 +101,9 @@ namespace CapySwarm.Tests
 
         // ==================== GetArenaGoalOnly (the Results-screen dangle) ====================
         //
-        // The rank badge (ResultsFlow.FormatRankBadge) already shows rank progress-to-next, so the
-        // dangle line uses THIS method instead of GetNextGoal - it must never surface the rank
-        // number (no same-number-twice duplication), only the arena goal or nothing.
+        // The shared RankBadge already owns rank-progress presentation, so the dangle line uses
+        // THIS method instead of GetNextGoal - it must never surface the rank number (no
+        // same-number-twice duplication), only the arena goal or nothing.
 
         [TestCase]
         public void GetArenaGoalOnly_ArenaLocked_ReturnsArenaTextRegardlessOfRankDistance()

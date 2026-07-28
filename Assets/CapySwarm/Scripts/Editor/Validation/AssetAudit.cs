@@ -16,8 +16,8 @@ namespace CapySwarm.Validation
 {
     public static class AssetAudit
     {
-        private const string ScriptsRoot = "Assets/Scripts";
-        private const string ScenesRoot = "Assets/Scenes";
+        private const string ScriptsRoot = "Assets/CapySwarm/Scripts";
+        private const string ScenesRoot = "Assets/CapySwarm/Content/Scenes";
         private const string GlowMaterialCachePath = "Assets/CapySwarm/Scripts/Runtime/UI/Glow/GlowMaterialCache.cs";
         private const string GlowMaterialCacheFallbackArgument = "ShaderName";
         private static readonly string[] ForbiddenSegments = { "assetlib", "_RawSource" };
@@ -214,7 +214,7 @@ namespace CapySwarm.Validation
         /// </summary>
         /// <remarks>
         /// This is public so EditMode coverage can exercise isolated temporary project roots rather
-        /// than modifying the live <c>Assets/Scripts</c> tree.
+        /// than modifying the live <c>Assets/CapySwarm/Scripts</c> tree.
         /// </remarks>
         public static List<string> FindRuntimeShaderFindViolations(string projectRoot)
         {

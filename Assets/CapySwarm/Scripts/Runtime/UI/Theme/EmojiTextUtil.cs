@@ -8,7 +8,7 @@ namespace CapySwarm.UI
     /// <summary>
     /// Runtime half of the emoji-glyph fix (see <see cref="EmojiIconAtlas"/> for the data table and
     /// full rationale). <see cref="Sanitize"/> rewrites every KNOWN emoji substring in a raw string
-    /// (e.g. <c>RankInfo.Emoji + " " + RankInfo.Name</c>) into a TMP inline sprite tag
+    /// (e.g. a catalogued skin emoji followed by its label) into a TMP inline sprite tag
     /// (<c>&lt;sprite name="..."&gt;</c>), and defensively strips anything ELSE that looks like an
     /// emoji/astral-plane character so an un-catalogued glyph never reaches the base font's SDF atlas
     /// and never produces TMP's "missing glyph" console warning — the actual failure mode this fixes

@@ -74,7 +74,7 @@ namespace CapySwarm.Editor.Build
 
         private static void Build()
         {
-            EnsureFolder("Assets/Prefabs");
+            EnsureFolder("Assets/CapySwarm/Content/Prefabs");
 
             var catalog = LoadOrCreate(CatalogPath);
             var entries = new List<ArtCatalog.CharacterEntry>(Skins.DefaultSkins.Count);

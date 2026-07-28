@@ -46,15 +46,36 @@ namespace CapySwarm.Game
 
         [Header("Rendering")]
         [SerializeField] private string _sortingLayer = "Default";
-        [SerializeField] private float _segmentShadowScale = 0.7f;
-        [SerializeField] private Vector2 _segmentShadowOffsetUnits = new Vector2(0f, -0.28f);
-        [SerializeField] private float _segmentShadowAlpha = 0.22f;
+        [Tooltip("Shadow width as a multiple of the set's measured footprint (>1 lets the shadow " +
+                 "peek past the silhouette, reading as a floor-contact patch rather than clipping to it).")]
+        [SerializeField] private float _shadowOverhang = 1.4f;
+        [Tooltip("Shadow height as a fraction of its derived width, keeping it a flattened " +
+                 "ground-contact ellipse rather than a circle.")]
+        [SerializeField] private float _shadowFlatness = 0.18f;
+        [Tooltip("Raises the shadow so its top edge sits this many px ABOVE the feet line — the " +
+                 "ellipse overlaps the lower legs and bodies draw over it, so feet read as planted in " +
+                 "the contact patch instead of perched on its rim (compensates the ellipse's soft " +
+                 "falloff making its true top edge invisible).")]
+        [SerializeField] private float _shadowTuckPx = 4f;
+        [SerializeField] private float _segmentShadowAlpha = 0.32f;
 
         // ---- physics / view ----
         private Rigidbody2D _heroRb;
         private CircleCollider2D _heroCollider;
         private HerdSegmentFactory.Segment _heroSegment;
         private readonly List<HerdSegmentFactory.Segment> _followerSegments = new List<HerdSegmentFactory.Segment>();
+
+        private float _heroBodyRecenterUnits;
+        private float _followerBodyRecenterUnits;
+
+        // ---- shadow composition (view units, segment-root-local) ----
+        // Derived from the same per-set measurements as the body recenter above (see
+        // DeriveShadowComposition) instead of an authored scale/offset, so every species' shadow
+        // reads as a grounded floor-contact patch with zero per-species tuning.
+        private Vector2 _heroShadowSizeUnits;
+        private float _heroShadowCenterYUnits;
+        private Vector2 _followerShadowSizeUnits;
+        private float _followerShadowCenterYUnits;
 
         // ---- pure brain ----
         private HerdState _state;
@@ -125,6 +146,12 @@ namespace CapySwarm.Game
 
         /// <summary>Test observability for pulse requests, including EditMode no-ops.</summary>
         internal int PulseLeaderRequests { get; private set; }
+
+        /// <summary>Test observability for the shadow-overhang ratio knob (see DeriveShadowComposition).</summary>
+        internal float ShadowOverhang => _shadowOverhang;
+
+        /// <summary>Test observability for the shadow-tuck offset knob (px; see DeriveShadowComposition).</summary>
+        internal float ShadowTuckPx => _shadowTuckPx;
 
         /// <summary>Enemy type of this herd (null for the player) — mirrors HerdController.EnemyType.</summary>
         public EnemyType? EnemyType => _state?.EnemyType;
@@ -214,11 +241,11 @@ namespace CapySwarm.Game
             // Hero segment visuals live under the physics body so they move with it.
             _heroSegment = HerdSegmentFactory.Create(
                 "HeroSprite", bodyGo.transform, _segmentShadowSprite, _sortingLayer,
-                HeroBodySortingOrder, ShadowSortingOrder,
-                _segmentShadowScale, _segmentShadowOffsetUnits, _segmentShadowAlpha);
+                HeroBodySortingOrder, ShadowSortingOrder, _segmentShadowAlpha);
             // Apply the visual scale to the segment root at creation.
             if (_heroSegment.Root != null)
                 _heroSegment.Root.transform.localScale = Vector3.one * _state.LeaderVisualScale;
+            ApplyComposition();
         }
 
         private void BuildInitialFollowers()
@@ -745,11 +772,12 @@ namespace CapySwarm.Game
                 int idx = _followerSegments.Count;
                 var seg = HerdSegmentFactory.Create(
                     $"Follower{idx}", transform, _segmentShadowSprite, _sortingLayer,
-                    FollowerSortingOrder, ShadowSortingOrder,
-                    _segmentShadowScale, _segmentShadowOffsetUnits, _segmentShadowAlpha);
+                    FollowerSortingOrder, ShadowSortingOrder, _segmentShadowAlpha);
                 // Apply the visual scale at creation.
                 if (seg.Root != null)
                     seg.Root.transform.localScale = Vector3.one * _state.FollowerVisualScale;
+                // Compose the new segment's body + shadow (measurement already ran; see ApplyComposition).
+                ApplySegmentComposition(seg, _followerBodyRecenterUnits, _followerShadowSizeUnits, _followerShadowCenterYUnits);
                 _followerSegments.Add(seg);
             }
             for (int i = 0; i < _followerSegments.Count; i++)
@@ -772,6 +800,90 @@ namespace CapySwarm.Game
                 ? SpriteFootprintMath.MeasureMaxFootprintPx(_followerAnimationSet.EnumerateAllSprites())
                 : heroFootprint;
             _state.SetFootprints(heroFootprint, followerFootprint);
+
+            float heroHeight = _heroAnimationSet != null
+                ? SpriteFootprintMath.MeasureMaxHeightPx(_heroAnimationSet.EnumerateAllSprites())
+                : 0f;
+            float followerHeight = _followerAnimationSet != null
+                ? SpriteFootprintMath.MeasureMaxHeightPx(_followerAnimationSet.EnumerateAllSprites())
+                : heroHeight;
+            _heroBodyRecenterUnits = -heroHeight / (2f * ViewScale.PixelsPerUnit);
+            _followerBodyRecenterUnits = -followerHeight / (2f * ViewScale.PixelsPerUnit);
+
+            (_heroShadowSizeUnits, _heroShadowCenterYUnits) =
+                DeriveShadowComposition(heroFootprint, _heroBodyRecenterUnits);
+            (_followerShadowSizeUnits, _followerShadowCenterYUnits) =
+                DeriveShadowComposition(followerFootprint, _followerBodyRecenterUnits);
+
+            ApplyComposition();
+        }
+
+        /// <summary>
+        /// Derives a segment's shadow size + center-Y (child-local view units) from the same
+        /// per-set measurements the body recenter uses, instead of an authored scale/offset: the
+        /// shadow's TOP edge sits <c>_shadowTuckPx</c> above the feet line (the body's canvas-bottom
+        /// recenter offset plus the frame contract's margin — see <see cref="CharacterFrameContract"/>
+        /// — converted to units). The tuck lifts the ellipse so the opaque body overlaps its soft
+        /// top band, reading as planted rather than perched on the rim. Sized as a ratio of the set's
+        /// measured footprint. Zero footprint (no animation set) degrades to a zero-size shadow at
+        /// that line rather than NaN or a divide-by-zero.
+        /// </summary>
+        private (Vector2 sizeUnits, float centerYUnits) DeriveShadowComposition(float footprintPx, float bodyRecenterUnits)
+        {
+            float ppu = ViewScale.PixelsPerUnit;
+            float feetYUnits = bodyRecenterUnits + CharacterFrameContract.MarginPx / ppu;
+            float widthUnits = footprintPx * _shadowOverhang / ppu;
+            float heightUnits = widthUnits * _shadowFlatness;
+            float tuckUnits = _shadowTuckPx / ppu;
+            return (new Vector2(widthUnits, heightUnits), feetYUnits + tuckUnits - heightUnits / 2f);
+        }
+
+        /// <summary>
+        /// Place every segment's body child at its set's recenter offset (see the
+        /// <c>_heroBodyRecenterUnits</c> field doc) and its shadow child at the derived feet-line
+        /// composition (see <see cref="DeriveShadowComposition"/>). Child-local, so segment-root
+        /// visual scaling keeps body + shadow composed together. Idempotent; safely no-ops for
+        /// segments not built yet (EnsureInitialized measures before it builds).
+        /// </summary>
+        private void ApplyComposition()
+        {
+            ApplySegmentComposition(_heroSegment, _heroBodyRecenterUnits, _heroShadowSizeUnits, _heroShadowCenterYUnits);
+
+            for (int i = 0; i < _followerSegments.Count; i++)
+            {
+                ApplySegmentComposition(
+                    _followerSegments[i], _followerBodyRecenterUnits, _followerShadowSizeUnits, _followerShadowCenterYUnits);
+            }
+        }
+
+        private static void ApplySegmentComposition(
+            HerdSegmentFactory.Segment segment, float bodyRecenterUnits, Vector2 shadowSizeUnits, float shadowCenterYUnits)
+        {
+            if (segment.Body != null)
+                segment.Body.transform.localPosition = new Vector3(0f, bodyRecenterUnits, 0f);
+
+            if (segment.Shadow != null)
+            {
+                segment.Shadow.transform.localPosition = new Vector3(0f, shadowCenterYUnits, 0f);
+                segment.Shadow.transform.localScale = ShadowLocalScale(segment.Shadow.sprite, shadowSizeUnits);
+            }
+        }
+
+        /// <summary>
+        /// The shadow child's <c>localScale</c> that renders it at <paramref name="targetSizeUnits"/>,
+        /// computed from the shadow SPRITE's own world-space bounds rather than a hardcoded pixel
+        /// size (the shadow art can change without a code change). A null sprite or degenerate
+        /// (zero) sprite bounds fall back to identity/zero scale — never a divide-by-zero or NaN.
+        /// </summary>
+        private static Vector3 ShadowLocalScale(Sprite shadowSprite, Vector2 targetSizeUnits)
+        {
+            if (shadowSprite == null)
+                return Vector3.one;
+
+            Vector2 spriteBoundsSize = shadowSprite.bounds.size;
+            float scaleX = spriteBoundsSize.x > 0f ? targetSizeUnits.x / spriteBoundsSize.x : 0f;
+            float scaleY = spriteBoundsSize.y > 0f ? targetSizeUnits.y / spriteBoundsSize.y : 0f;
+            return new Vector3(scaleX, scaleY, 1f);
         }
 
         private void SyncColliderRadius()

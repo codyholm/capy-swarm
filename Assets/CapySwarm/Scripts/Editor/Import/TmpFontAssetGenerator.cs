@@ -33,7 +33,7 @@ namespace CapySwarm.Editor.Import
     /// </summary>
     public static class TmpFontAssetGenerator
     {
-        private const string FontsDir = "Assets/Fonts";
+        private const string FontsDir = "Assets/CapySwarm/Content/Fonts";
         private const string GeneratedDir = "Assets/CapySwarm/Content/Fonts/Generated";
         private const int SamplingPointSize = 90;
         private const int AtlasPadding = 9;

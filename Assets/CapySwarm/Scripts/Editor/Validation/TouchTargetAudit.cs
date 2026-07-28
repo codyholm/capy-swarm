@@ -43,7 +43,7 @@ namespace CapySwarm.Validation
     /// </summary>
     public static class TouchTargetAudit
     {
-        private const string ScenesDir = "Assets/Scenes";
+        private const string ScenesDir = "Assets/CapySwarm/Content/Scenes";
         private const float FallbackMinTouchTargetPx = 44f;
 
         public readonly struct Violation

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using TMPro;
+using CapySwarm.Editor.Import;
 using CapySwarm.Game;
 using CapySwarm.Rendering;
 using CapySwarm.Types;
@@ -73,6 +74,26 @@ namespace CapySwarm.Editor.Build
         private static readonly Color ButtonColor = new Color(1f, 1f, 1f, 0.16f);
         private static readonly Color TextColor = Color.white;
 
+        private readonly struct ResultsTopScoreRowReferences
+        {
+            public readonly GameObject Root;
+            public readonly TextMeshProUGUI PositionText;
+            public readonly TextMeshProUGUI ScoreText;
+            public readonly TextMeshProUGUI FinishedMarkerText;
+
+            public ResultsTopScoreRowReferences(
+                GameObject root,
+                TextMeshProUGUI positionText,
+                TextMeshProUGUI scoreText,
+                TextMeshProUGUI finishedMarkerText)
+            {
+                Root = root;
+                PositionText = positionText;
+                ScoreText = scoreText;
+                FinishedMarkerText = finishedMarkerText;
+            }
+        }
+
         [MenuItem("CapySwarm/Rebuild Game Scene")]
         public static void BuildAllMenu()
         {
@@ -83,7 +104,7 @@ namespace CapySwarm.Editor.Build
         public static void BuildAll()
         {
             EnsureFolder("Assets/CapySwarm/Content/Prefabs/Herd");
-            EnsureFolder("Assets/Scenes");
+            EnsureFolder("Assets/CapySwarm/Content/Scenes");
 
             GameObject botPrefab = BuildBotPrefab();
             BuildScene(botPrefab);
@@ -559,7 +580,7 @@ namespace CapySwarm.Editor.Build
             Button resume = CreateButton(box, "ResumeButton", "Resume", 300f, 70f, font);
             Button settings = CreateButton(box, "SettingsButton", "Settings", 300f, 70f, font);
             Button quit = CreateButton(box, "QuitButton", "Quit to Menu", 300f, 70f, font);
-            var status = CreateText(box, "QuitStatusText", string.Empty, 360f, 50f, 20, font, TextAlignmentOptions.Center);
+            CreateText(box, "QuitStatusText", string.Empty, 360f, 50f, 20, font, TextAlignmentOptions.Center);
 
             // Loaded here (well after BuildScene's NewScene call above), close to its point of use —
             // see MainMenuSceneBuilder's identical note on this asset load's ordering.
@@ -576,7 +597,6 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_resumeButton").objectReferenceValue = resume;
             so.FindProperty("_settingsButton").objectReferenceValue = settings;
             so.FindProperty("_quitButton").objectReferenceValue = quit;
-            so.FindProperty("_quitStatusText").objectReferenceValue = status;
             so.FindProperty("_settingsModalPrefab").objectReferenceValue = settingsModalPrefab;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(pauseMenu);
@@ -633,16 +653,31 @@ namespace CapySwarm.Editor.Build
                 runStats.ContentRect, "BotsDefeatedText", "Bots Defeated: 0", 32f,
                 palette.SizeScale.SM, palette.NunitoRegular, TextAlignmentOptions.Center);
 
-            GlowPanel rankSlot = BuildResultsSectionCard(resultsContent, "RankSlot", 64f);
-            TextMeshProUGUI rank = CreateResultsText(
-                rankSlot.ContentRect, "RankText", string.Empty, 44f, palette.SizeScale.MD,
-                palette.NunitoBold, TextAlignmentOptions.Center, wordWrapping: true);
+            GlowPanel rankSlot = BuildResultsSectionCard(resultsContent, "RankSlot", 100f);
+            RankBadge rankBadge = BuildResultsRankBadge(
+                rankSlot.ContentRect,
+                palette.KenneyFuture,
+                palette);
 
-            GlowPanel progression = BuildResultsSectionCard(resultsContent, "ProgressionCard", 116f);
-            TextMeshProUGUI topScores = CreateResultsText(
-                progression.ContentRect, "TopScoresText", string.Empty, 44f,
-                palette.SizeScale.SM, palette.NunitoRegular, TextAlignmentOptions.Center,
-                wordWrapping: true);
+            GlowPanel topScores = BuildResultsSectionCard(
+                resultsContent,
+                "TopScoresCard",
+                232f);
+            topScores.GetComponent<Image>().raycastTarget = false;
+            TextMeshProUGUI topScoresHeading = CreateResultsText(
+                topScores.ContentRect,
+                "TopScoresHeading",
+                "BATTLE TOP SCORES",
+                32f,
+                palette.SizeScale.SM,
+                palette.KenneyFuture,
+                TextAlignmentOptions.MidlineLeft);
+            topScoresHeading.color = palette.NeonCyan;
+            ResultsTopScoreRowReferences[] topScoreRows = BuildResultsTopScoreRows(
+                topScores.ContentRect,
+                palette);
+
+            GlowPanel progression = BuildResultsSectionCard(resultsContent, "ProgressionCard", 64f);
             TextMeshProUGUI unlocks = CreateResultsText(
                 progression.ContentRect, "UnlocksText", string.Empty, 44f,
                 palette.SizeScale.SM, palette.NunitoRegular, TextAlignmentOptions.Center,
@@ -689,7 +724,7 @@ namespace CapySwarm.Editor.Build
             Button shop = BuildResultsButton(
                 actions, "ShopButton", "SHOP", secondaryRest,
                 palette.NeonCyan, palette, ownerStyled: true);
-            TextMeshProUGUI navStatus = CreateResultsText(
+            CreateResultsText(
                 resultsContent, "NavStatusText", string.Empty, 44f, palette.SizeScale.XS,
                 palette.NunitoRegular, TextAlignmentOptions.Center);
 
@@ -714,12 +749,22 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_controller").objectReferenceValue = controller;
             so.FindProperty("_panelRoot").objectReferenceValue = panel.gameObject;
             so.FindProperty("_scoreText").objectReferenceValue = score;
-            so.FindProperty("_rankText").objectReferenceValue = rank;
+            so.FindProperty("_rankBadge").objectReferenceValue = rankBadge;
             so.FindProperty("_maxHerdText").objectReferenceValue = maxHerd;
             so.FindProperty("_botsDefeatedText").objectReferenceValue = botsDefeated;
             so.FindProperty("_coinsText").objectReferenceValue = coins;
             so.FindProperty("_badgeCalloutText").objectReferenceValue = badge;
-            so.FindProperty("_topScoresText").objectReferenceValue = topScores;
+            so.FindProperty("_topScoresRoot").objectReferenceValue = topScores.gameObject;
+            so.FindProperty("_topScoresHeading").objectReferenceValue = topScoresHeading;
+            SerializedProperty topScoreRowsProperty = so.FindProperty("_topScoreRows");
+            topScoreRowsProperty.arraySize = topScoreRows.Length;
+            for (int index = 0; index < topScoreRows.Length; index++)
+            {
+                SetResultsTopScoreRowElement(
+                    topScoreRowsProperty.GetArrayElementAtIndex(index),
+                    topScoreRows[index]);
+            }
+            so.FindProperty("_unlocksRoot").objectReferenceValue = progression.gameObject;
             so.FindProperty("_unlocksText").objectReferenceValue = unlocks;
             so.FindProperty("_nextGoalText").objectReferenceValue = nextGoal;
             so.FindProperty("_missionsContainer").objectReferenceValue = missionsContainer;
@@ -728,7 +773,6 @@ namespace CapySwarm.Editor.Build
             so.FindProperty("_changeArenaButton").objectReferenceValue = changeArena;
             so.FindProperty("_homeButton").objectReferenceValue = home;
             so.FindProperty("_shopButton").objectReferenceValue = shop;
-            so.FindProperty("_navStatusText").objectReferenceValue = navStatus;
             so.FindProperty("_dynamicLabelFont").objectReferenceValue = palette.NunitoRegular;
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(results);
@@ -862,6 +906,305 @@ namespace CapySwarm.Editor.Build
             label.enableWordWrapping = wordWrapping;
             label.raycastTarget = false;
             return label;
+        }
+
+        private static RankBadge BuildResultsRankBadge(
+            Transform parent,
+            TMP_FontAsset font,
+            ThemePalette palette)
+        {
+            VerticalLayoutGroup slotLayout = parent.GetComponent<VerticalLayoutGroup>();
+            slotLayout.childControlWidth = false;
+            slotLayout.childControlHeight = false;
+            slotLayout.childForceExpandWidth = false;
+            slotLayout.childForceExpandHeight = false;
+
+            Sprite solidSprite = LoadResultsRankBadgeSprite(
+                RankBadgeSpriteGenerator.SolidSpriteName);
+            Sprite glowSprite = LoadResultsRankBadgeSprite(
+                RankBadgeSpriteGenerator.GlowSpriteName);
+            Sprite progressSprite =
+                AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+            if (progressSprite == null)
+            {
+                throw new FileNotFoundException(
+                    "GameSceneBuilder: builtin UI sprite missing for the Results rank progress bar.");
+            }
+
+            var badgeObject = new GameObject(
+                "RankBadge",
+                typeof(RectTransform),
+                typeof(RankBadge));
+            badgeObject.transform.SetParent(parent, false);
+            RectTransform badge = (RectTransform)badgeObject.transform;
+            badge.sizeDelta = new Vector2(448f, 80f);
+
+            Image glow = CreateResultsImage(badge, "Glow", glowSprite);
+            SetResultsFixedRect(
+                glow.rectTransform,
+                new Vector2(40f, 0f),
+                new Vector2(80f, 80f));
+
+            Image outerHex = CreateResultsImage(badge, "OuterHex", solidSprite);
+            SetResultsFixedRect(
+                outerHex.rectTransform,
+                new Vector2(40f, 0f),
+                new Vector2(64f, 64f));
+
+            Image innerFace = CreateResultsImage(badge, "InnerFace", solidSprite);
+            SetResultsFixedRect(
+                innerFace.rectTransform,
+                new Vector2(40f, 0f),
+                new Vector2(50f, 50f));
+            innerFace.color = palette.DarkSurface;
+
+            TextMeshProUGUI tierNumeral = CreateResultsText(
+                badge,
+                "TierNumeral",
+                string.Empty,
+                40f,
+                24f,
+                font,
+                TextAlignmentOptions.Center);
+            SetResultsFixedRect(
+                tierNumeral.rectTransform,
+                new Vector2(40f, 0f),
+                new Vector2(64f, 40f));
+            tierNumeral.textWrappingMode = TextWrappingModes.NoWrap;
+
+            TextMeshProUGUI rankName = CreateResultsText(
+                badge,
+                "RankName",
+                string.Empty,
+                34f,
+                30f,
+                font,
+                TextAlignmentOptions.MidlineLeft);
+            SetResultsLeftFixedRect(
+                rankName.rectTransform,
+                new Vector2(88f, 13f),
+                new Vector2(360f, 34f));
+            rankName.textWrappingMode = TextWrappingModes.NoWrap;
+
+            Image progressTrack = CreateResultsImage(
+                badge,
+                "ProgressTrack",
+                progressSprite);
+            SetResultsLeftFixedRect(
+                progressTrack.rectTransform,
+                new Vector2(88f, -17f),
+                new Vector2(210f, 3f));
+            progressTrack.type = Image.Type.Simple;
+            progressTrack.preserveAspect = false;
+
+            Image progressFill = CreateResultsImage(
+                progressTrack.transform,
+                "ProgressFill",
+                progressSprite);
+            StretchFull(progressFill.rectTransform);
+            progressFill.type = Image.Type.Filled;
+            progressFill.fillMethod = Image.FillMethod.Horizontal;
+            progressFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            progressFill.preserveAspect = false;
+
+            RankBadge rankBadge = badgeObject.GetComponent<RankBadge>();
+            var badgeObjectProperties = new SerializedObject(rankBadge);
+            badgeObjectProperties.FindProperty("_glow").objectReferenceValue = glow;
+            badgeObjectProperties.FindProperty("_outerHex").objectReferenceValue = outerHex;
+            badgeObjectProperties.FindProperty("_innerFace").objectReferenceValue = innerFace;
+            badgeObjectProperties.FindProperty("_tierNumeral").objectReferenceValue = tierNumeral;
+            badgeObjectProperties.FindProperty("_rankName").objectReferenceValue = rankName;
+            badgeObjectProperties.FindProperty("_progressTrack").objectReferenceValue = progressTrack;
+            badgeObjectProperties.FindProperty("_progressFill").objectReferenceValue = progressFill;
+            badgeObjectProperties.ApplyModifiedPropertiesWithoutUndo();
+            rankBadge.SetRank(RankHelper.GetProgress(0));
+            EditorUtility.SetDirty(rankBadge);
+            return rankBadge;
+        }
+
+        private static Sprite LoadResultsRankBadgeSprite(string spriteName)
+        {
+            Sprite sprite = AssetDatabase.LoadAllAssetsAtPath(RankBadgeSpriteGenerator.AtlasPath)
+                .OfType<Sprite>()
+                .FirstOrDefault(candidate => candidate.name == spriteName);
+            if (sprite == null)
+            {
+                throw new FileNotFoundException(
+                    $"GameSceneBuilder: sprite '{spriteName}' missing from " +
+                    $"'{RankBadgeSpriteGenerator.AtlasPath}'. Run RankBadgeSpriteGenerator first.");
+            }
+
+            return sprite;
+        }
+
+        private static Image CreateResultsImage(
+            Transform parent,
+            string name,
+            Sprite sprite)
+        {
+            var gameObject = new GameObject(
+                name,
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image));
+            gameObject.transform.SetParent(parent, false);
+            Image image = gameObject.GetComponent<Image>();
+            image.sprite = sprite;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        private static void SetResultsFixedRect(
+            RectTransform rectTransform,
+            Vector2 anchoredPosition,
+            Vector2 size)
+        {
+            rectTransform.anchorMin = new Vector2(0f, 0.5f);
+            rectTransform.anchorMax = new Vector2(0f, 0.5f);
+            rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            rectTransform.anchoredPosition = anchoredPosition;
+            rectTransform.sizeDelta = size;
+        }
+
+        private static void SetResultsLeftFixedRect(
+            RectTransform rectTransform,
+            Vector2 anchoredPosition,
+            Vector2 size)
+        {
+            rectTransform.anchorMin = new Vector2(0f, 0.5f);
+            rectTransform.anchorMax = new Vector2(0f, 0.5f);
+            rectTransform.pivot = new Vector2(0f, 0.5f);
+            rectTransform.anchoredPosition = anchoredPosition;
+            rectTransform.sizeDelta = size;
+        }
+
+        private static ResultsTopScoreRowReferences[] BuildResultsTopScoreRows(
+            Transform parent,
+            ThemePalette palette)
+        {
+            var rowsObject = new GameObject(
+                "TopScoresRows",
+                typeof(RectTransform),
+                typeof(VerticalLayoutGroup));
+            rowsObject.transform.SetParent(parent, false);
+            VerticalLayoutGroup rowsLayout = rowsObject.GetComponent<VerticalLayoutGroup>();
+            rowsLayout.spacing = MenuSurfaceLayout.SmallGap;
+            rowsLayout.childAlignment = TextAnchor.UpperCenter;
+            rowsLayout.childControlWidth = true;
+            rowsLayout.childControlHeight = true;
+            rowsLayout.childForceExpandWidth = true;
+            rowsLayout.childForceExpandHeight = false;
+
+            var rows = new ResultsTopScoreRowReferences[3];
+            for (int index = 0; index < rows.Length; index++)
+            {
+                rows[index] = BuildResultsTopScoreRow(
+                    rowsObject.transform,
+                    index + 1,
+                    palette);
+            }
+
+            return rows;
+        }
+
+        private static ResultsTopScoreRowReferences BuildResultsTopScoreRow(
+            Transform parent,
+            int position,
+            ThemePalette palette)
+        {
+            var rowObject = new GameObject(
+                $"Row{position}",
+                typeof(RectTransform),
+                typeof(CanvasRenderer),
+                typeof(Image),
+                typeof(LayoutElement),
+                typeof(HorizontalLayoutGroup));
+            rowObject.transform.SetParent(parent, false);
+
+            LayoutElement rowLayoutElement = rowObject.GetComponent<LayoutElement>();
+            rowLayoutElement.minHeight = 48f;
+            rowLayoutElement.preferredHeight = 48f;
+
+            Image background = rowObject.GetComponent<Image>();
+            background.color = StyleFactory.Panel().Fill;
+            background.raycastTarget = false;
+
+            HorizontalLayoutGroup rowLayout = rowObject.GetComponent<HorizontalLayoutGroup>();
+            rowLayout.padding = new RectOffset(12, 12, 0, 0);
+            rowLayout.spacing = MenuSurfaceLayout.SmallGap;
+            rowLayout.childAlignment = TextAnchor.MiddleCenter;
+            rowLayout.childControlWidth = true;
+            rowLayout.childControlHeight = true;
+            rowLayout.childForceExpandWidth = false;
+            rowLayout.childForceExpandHeight = true;
+
+            TextMeshProUGUI positionText = CreateResultsText(
+                rowObject.transform,
+                "PositionText",
+                $"#{position}",
+                48f,
+                palette.SizeScale.MD,
+                palette.NunitoBold,
+                TextAlignmentOptions.MidlineLeft);
+            positionText.fontStyle = FontStyles.Bold;
+            positionText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureResultsScoreColumn(positionText, 64f, 64f, 0f);
+
+            TextMeshProUGUI scoreText = CreateResultsText(
+                rowObject.transform,
+                "ScoreText",
+                "0",
+                48f,
+                palette.SizeScale.MD,
+                palette.NunitoRegular,
+                TextAlignmentOptions.MidlineLeft);
+            scoreText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureResultsScoreColumn(scoreText, 0f, 0f, 1f);
+
+            TextMeshProUGUI finishedMarkerText = CreateResultsText(
+                rowObject.transform,
+                "FinishedMarkerText",
+                "THIS RUN",
+                48f,
+                palette.SizeScale.SM,
+                palette.NunitoBold,
+                TextAlignmentOptions.MidlineRight);
+            finishedMarkerText.color = palette.NeonCyan;
+            finishedMarkerText.fontStyle = FontStyles.Bold;
+            finishedMarkerText.textWrappingMode = TextWrappingModes.NoWrap;
+            ConfigureResultsScoreColumn(finishedMarkerText, 120f, 120f, 0f);
+            finishedMarkerText.gameObject.SetActive(false);
+
+            rowObject.SetActive(false);
+            return new ResultsTopScoreRowReferences(
+                rowObject,
+                positionText,
+                scoreText,
+                finishedMarkerText);
+        }
+
+        private static void ConfigureResultsScoreColumn(
+            TextMeshProUGUI label,
+            float minimumWidth,
+            float preferredWidth,
+            float flexibleWidth)
+        {
+            LayoutElement layoutElement = label.GetComponent<LayoutElement>();
+            layoutElement.minWidth = minimumWidth;
+            layoutElement.preferredWidth = preferredWidth;
+            layoutElement.flexibleWidth = flexibleWidth;
+        }
+
+        private static void SetResultsTopScoreRowElement(
+            SerializedProperty element,
+            ResultsTopScoreRowReferences row)
+        {
+            element.FindPropertyRelative("Root").objectReferenceValue = row.Root;
+            element.FindPropertyRelative("PositionText").objectReferenceValue = row.PositionText;
+            element.FindPropertyRelative("ScoreText").objectReferenceValue = row.ScoreText;
+            element.FindPropertyRelative("FinishedMarkerText").objectReferenceValue =
+                row.FinishedMarkerText;
         }
 
         private static GlowPanel BuildResultsSectionCard(
