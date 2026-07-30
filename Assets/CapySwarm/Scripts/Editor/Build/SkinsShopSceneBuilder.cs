@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using CapySwarm.Config;
 using TMPro;
 using CapySwarm.Game;
 using CapySwarm.UI;
@@ -17,6 +18,7 @@ namespace CapySwarm.Editor.Build
         private const string ScenePath = "Assets/CapySwarm/Content/Scenes/SkinsShop.unity";
         private const string ArtCatalogPath = "Assets/CapySwarm/Content/Prefabs/ArtCatalog.asset";
         private const float BottomNavHeight = 140f;
+        private const int SkinGridColumns = 2;
 
         [MenuItem("CapySwarm/Rebuild Skins Shop Scene")]
         public static void BuildAllMenu()
@@ -228,6 +230,7 @@ namespace CapySwarm.Editor.Build
 
         private static RectTransform BuildSkinsGrid(Transform contentRt)
         {
+            int rowCount = (Skins.DefaultSkins.Count + SkinGridColumns - 1) / SkinGridColumns;
             var go = new GameObject("SkinsGrid", typeof(RectTransform));
             go.transform.SetParent(contentRt, false);
             var rt = (RectTransform)go.transform;
@@ -235,8 +238,10 @@ namespace CapySwarm.Editor.Build
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
             rt.sizeDelta = new Vector2(
-                2f * MenuSurfaceLayout.SkinCardWidth + MenuSurfaceLayout.SkinGridGap,
-                3f * MenuSurfaceLayout.SkinCardHeight + 2f * MenuSurfaceLayout.SkinGridGap);
+                SkinGridColumns * MenuSurfaceLayout.SkinCardWidth +
+                    (SkinGridColumns - 1) * MenuSurfaceLayout.SkinGridGap,
+                rowCount * MenuSurfaceLayout.SkinCardHeight +
+                    (rowCount - 1) * MenuSurfaceLayout.SkinGridGap);
             rt.anchoredPosition = new Vector2(0f, -220f);
 
             var grid = go.AddComponent<GridLayoutGroup>();
@@ -250,7 +255,7 @@ namespace CapySwarm.Editor.Build
             grid.startAxis = GridLayoutGroup.Axis.Horizontal;
             grid.childAlignment = TextAnchor.UpperCenter;
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 2;
+            grid.constraintCount = SkinGridColumns;
 
             return rt;
         }

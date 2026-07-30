@@ -4,6 +4,7 @@ namespace CapySwarm.Tests
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
+    using CapySwarm.Config;
     using CapySwarm.Game;
 
     [TestFixture]
@@ -95,12 +96,31 @@ namespace CapySwarm.Tests
             // A synthetic 140px-tall single-frame set (no bear/enemy assets needed in EditMode) —
             // proves the derivation SCALES with a taller set rather than being pinned to capybara's
             // measurements.
-            CharacterAnimationSet tallSet = BuildSyntheticTallSet();
+            CharacterAnimationSet tallSet = BuildSyntheticSet(100, 140, 0f);
             var view = BuildHerd(tallSet, LoadPropShadowSprite());
             view.Grow(1);
 
             AssertShadowGroundedComposition(view, "HeroBody/HeroSprite", tallSet);
             AssertShadowGroundedComposition(view, "Follower0", tallSet);
+        }
+
+        [Test]
+        public void AuthoredPlayerFootprintFeedsHerdState_WhileZeroUsesMeasuredCanvas()
+        {
+            CharacterAnimationSet playerSet = BuildSyntheticSet(64, 64, 46f);
+            Assert.AreEqual(46f, SpriteFootprintMath.ResolveFootprintPx(playerSet),
+                "A positive authored footprint must override the fixed presentation canvas.");
+
+            var view = BuildHerd(playerSet);
+            view.Grow(0);
+            float expectedRenderedFootprint =
+                46f * GameConstants.GetCharacterVisualScale(true, false, null);
+            Assert.AreEqual(expectedRenderedFootprint, view.FollowerRenderedFootprintPx, 1e-4f,
+                "HerdState must receive the authored 46px footprint, not the 64px canvas.");
+
+            CharacterAnimationSet measuredSet = BuildSyntheticSet(64, 64, 0f);
+            Assert.AreEqual(64f, SpriteFootprintMath.ResolveFootprintPx(measuredSet),
+                "A zero authored footprint must preserve measured-canvas behavior for enemy sets.");
         }
 
         [Test]
@@ -170,16 +190,19 @@ namespace CapySwarm.Tests
         /// no bear/enemy art needs to be loadable in EditMode to prove the derivation is
         /// species-proportional. Created objects are torn down in TearDown.
         /// </summary>
-        private CharacterAnimationSet BuildSyntheticTallSet()
+        private CharacterAnimationSet BuildSyntheticSet(
+            int width, int height, float authoredFootprintPx)
         {
-            var texture = new Texture2D(100, 140, TextureFormat.RGBA32, false);
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
             _createdObjects.Add(texture);
             var sprite = Sprite.Create(
-                texture, new Rect(0f, 0f, 100f, 140f), new Vector2(0.5f, 0f), CapySwarm.Rendering.ViewScale.PixelsPerUnit);
+                texture, new Rect(0f, 0f, width, height), new Vector2(0.5f, 0f),
+                CapySwarm.Rendering.ViewScale.PixelsPerUnit);
             _createdObjects.Add(sprite);
 
             var set = ScriptableObject.CreateInstance<CharacterAnimationSet>();
             _createdObjects.Add(set);
+            set.AuthoredFootprintPx = authoredFootprintPx;
             set.WalkAnimations = new[] { new DirectionalWalk { Direction = AnimDirection.Down, Frames = new[] { sprite } } };
             return set;
         }
@@ -213,7 +236,7 @@ namespace CapySwarm.Tests
             Assert.AreEqual(expectedTopEdge, shadow.localPosition.y + halfHeight, 1e-4f,
                 $"{segmentPath}: shadow top edge must sit _shadowTuckPx above the feet line (canvas bottom + frame margin).");
 
-            float footprintPx = SpriteFootprintMath.MeasureMaxFootprintPx(set.EnumerateAllSprites());
+            float footprintPx = SpriteFootprintMath.ResolveFootprintPx(set);
             float expectedWidth = footprintPx * view.ShadowOverhang / ppu;
             float actualWidth = shadow.localScale.x * spriteBoundsSize.x;
             Assert.AreEqual(expectedWidth, actualWidth, 1e-4f,

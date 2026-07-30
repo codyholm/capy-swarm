@@ -1,8 +1,24 @@
 using System.Collections.Generic;
 using UnityEngine;
+using CapySwarm.Game;
 
 public static class SpriteFootprintMath
 {
+    /// <summary>
+    /// Resolves the gameplay footprint for an animation set. A positive authored value keeps
+    /// transparent presentation padding from changing formation and shadow geometry; zero preserves
+    /// the measured-canvas behavior used by enemy sets.
+    /// </summary>
+    public static float ResolveFootprintPx(CharacterAnimationSet animationSet)
+    {
+        if (animationSet == null)
+            return 0f;
+
+        return animationSet.AuthoredFootprintPx > 0f
+            ? animationSet.AuthoredFootprintPx
+            : MeasureMaxFootprintPx(animationSet.EnumerateAllSprites());
+    }
+
     public static float MeasureMaxFootprintPx(IEnumerable<Sprite> sprites)
     {
         if (sprites == null)

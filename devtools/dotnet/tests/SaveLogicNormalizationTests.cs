@@ -194,6 +194,37 @@ namespace CapySwarm.Tests
             AssertBool(skins.Where(s => s.Id != "default").All(s => !s.Unlocked)).IsTrue();
         }
 
+        [TestCase]
+        public void ReconcileSkins_OldOwnedIdsStayOwnedAndNewAbsentIdsStayLocked()
+        {
+            string[] existingPaidIds = { "frog", "banana", "party", "sunglasses", "crown" };
+            var skins = SaveLogic.ReconcileSkins(existingPaidIds);
+
+            AssertBool(skins.Where(s => s.Id == "default" || existingPaidIds.Contains(s.Id))
+                .All(s => s.Unlocked)).IsTrue();
+            AssertBool(skins.Where(s =>
+                    s.Id == "fighter_hair" || s.Id == "bee" ||
+                    s.Id == "frog_suit" || s.Id == "astronaut")
+                .All(s => !s.Unlocked)).IsTrue();
+        }
+
+        [TestCase]
+        public void NewSkin_CanBePurchasedAndSelected()
+        {
+            var state = new GamePersistentState
+            {
+                Coins = 600,
+                SelectedSkinId = "default",
+                Skins = SaveLogic.ReconcileSkins(new List<string>())
+            };
+
+            AssertBool(SaveLogic.TryPurchaseSkin(state, "fighter_hair")).IsTrue();
+            AssertInt(state.Coins).IsEqual(0);
+            AssertBool(state.Skins.Single(s => s.Id == "fighter_hair").Unlocked).IsTrue();
+            AssertBool(SaveLogic.TrySelectSkin(state, "fighter_hair")).IsTrue();
+            AssertString(state.SelectedSkinId).IsEqual("fighter_hair");
+        }
+
         // ==================== ReconcileSelectedSkin ====================
 
         [TestCase]

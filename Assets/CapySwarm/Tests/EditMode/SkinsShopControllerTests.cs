@@ -11,6 +11,7 @@ namespace CapySwarm.Tests
     using TMPro;
     using UnityEditor;
     using UnityEngine;
+    using UnityEngine.EventSystems;
     using UnityEngine.UI;
     using static CapySwarm.Testing.Assertions;
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
@@ -53,6 +54,7 @@ namespace CapySwarm.Tests
         private GameObject _confirmModalTemplateGo;
         private GameObject _settingsModalTemplateGo;
         private GameObject _navGo;
+        private GameObject _eventSystemGo;
         private ArtCatalog _testArtCatalog;
         private CharacterAnimationSet _testAnimationSet;
 
@@ -80,6 +82,13 @@ namespace CapySwarm.Tests
             if (_confirmModalTemplateGo != null) UnityEngine.Object.DestroyImmediate(_confirmModalTemplateGo);
             if (_settingsModalTemplateGo != null) UnityEngine.Object.DestroyImmediate(_settingsModalTemplateGo);
             if (_navGo != null) UnityEngine.Object.DestroyImmediate(_navGo);
+            if (_eventSystemGo != null)
+            {
+                EventSystem eventSystem = _eventSystemGo.GetComponent<EventSystem>();
+                if (eventSystem != null)
+                    InvokePrivate(eventSystem, "OnDisable");
+                UnityEngine.Object.DestroyImmediate(_eventSystemGo);
+            }
             if (_testArtCatalog != null) UnityEngine.Object.DestroyImmediate(_testArtCatalog);
             if (_testAnimationSet != null) UnityEngine.Object.DestroyImmediate(_testAnimationSet);
             if (_globalStateGo != null) UnityEngine.Object.DestroyImmediate(_globalStateGo);
@@ -305,6 +314,16 @@ namespace CapySwarm.Tests
         /// handler via reflection for this exact reason.</summary>
         private static void ClickAction(SkinCard card) => InvokePrivate(card, "OnActionClicked");
 
+        private EventSystem CreateEventSystem()
+        {
+            _eventSystemGo = new GameObject("EventSystem");
+            _eventSystemGo.SetActive(false);
+            EventSystem eventSystem = _eventSystemGo.AddComponent<EventSystem>();
+            InvokePrivate(eventSystem, "OnEnable");
+            EventSystem.current = eventSystem;
+            return eventSystem;
+        }
+
         // ==================== card generation ====================
 
         [TestCase]
@@ -315,6 +334,7 @@ namespace CapySwarm.Tests
             var cards = skinsGrid.GetComponentsInChildren<SkinCard>(true);
             var expectedIds = GlobalState.Instance.State.Skins.Select(s => s.Id).ToArray();
 
+            AssertInt(expectedIds.Length).IsEqual(10);
             AssertInt(cards.Length).IsEqual(expectedIds.Length);
             NUnit.Framework.CollectionAssert.AreEquivalent(expectedIds, cards.Select(c => c.CurrentSkinId).ToArray());
         }
@@ -380,17 +400,47 @@ namespace CapySwarm.Tests
         [TestCase]
         public void Navigation_DownFallsAcrossColumnsWhenSameColumnCellsAreDisabled()
         {
-            GlobalState.Instance.AddCoins(300);
-            var (_, _, skinsGrid, _, _, _, _, _) = Build();
-            SkinCard banana = FindCard(skinsGrid, "banana");
-            SkinCard frog = FindCard(skinsGrid, "frog");
+            GlobalState.Instance.AddCoins(1200);
+            var (controller, _, skinsGrid, _, _, _, _, _) = Build();
+            SkinCard crown = FindCard(skinsGrid, "crown");
+            SkinCard frogSuit = FindCard(skinsGrid, "frog_suit");
+            SkinCard astronaut = FindCard(skinsGrid, "astronaut");
+            ActionButton(astronaut).interactable = false;
+            InvokePrivate(controller, "WireExplicitNavigation");
 
-            NUnit.Framework.Assert.IsTrue(ActionButton(banana).interactable);
-            NUnit.Framework.Assert.IsTrue(ActionButton(frog).interactable);
+            NUnit.Framework.Assert.IsTrue(ActionButton(crown).interactable);
+            NUnit.Framework.Assert.IsTrue(ActionButton(frogSuit).interactable);
             NUnit.Framework.Assert.AreSame(
-                ActionButton(frog),
-                ActionButton(banana).navigation.selectOnDown,
+                ActionButton(frogSuit),
+                ActionButton(crown).navigation.selectOnDown,
                 "Down from the right column must fall back to the available control in the next row.");
+        }
+
+        [TestCase]
+        public void Navigation_FinalRowConnectsToBackAndBackReturnsToLastAvailableCard()
+        {
+            GlobalState.Instance.AddCoins(1200);
+            var (_, _, skinsGrid, backButton, _, _, _, _) = Build();
+            Button astronautAction = ActionButton(FindCard(skinsGrid, "astronaut"));
+
+            NUnit.Framework.Assert.IsTrue(astronautAction.interactable);
+            NUnit.Framework.Assert.AreSame(
+                backButton,
+                astronautAction.navigation.selectOnDown,
+                "Down from the final card must move to Back.");
+            NUnit.Framework.Assert.AreSame(
+                astronautAction,
+                backButton.navigation.selectOnUp,
+                "Up from Back must return to the last available card.");
+        }
+
+        [TestCase]
+        public void OnEnable_WhenAllCardActionsAreUnavailable_SelectsBack()
+        {
+            EventSystem eventSystem = CreateEventSystem();
+            var (_, _, _, backButton, _, _, _, _) = Build();
+
+            NUnit.Framework.Assert.AreSame(backButton.gameObject, eventSystem.currentSelectedGameObject);
         }
 
         [TestCase]
@@ -594,6 +644,30 @@ namespace CapySwarm.Tests
             NUnit.Framework.Assert.AreSame(ExpectedPreview("banana"), PreviewImage(refreshedBanana).sprite);
             NUnit.Framework.Assert.AreEqual(Color.white, PreviewImage(refreshedBanana).color);
             NUnit.Framework.Assert.AreEqual(Color.clear, PreviewBacking(refreshedBanana).color);
+        }
+
+        [TestCase]
+        public void RefreshCards_RestoresFocusToRegeneratedPurchasableCard()
+        {
+            EventSystem eventSystem = CreateEventSystem();
+            GlobalState.Instance.AddCoins(1000);
+            var (controller, _, skinsGrid, _, _, _, _, _) = Build();
+            SkinCard bananaCard = FindCard(skinsGrid, "banana");
+            eventSystem.SetSelectedGameObject(ActionButton(bananaCard).gameObject);
+
+            InvokePrivate(controller, "RefreshCards");
+
+            GameObject selectedObject = eventSystem.currentSelectedGameObject;
+            SkinCard selectedCard = selectedObject != null
+                ? selectedObject.GetComponentInParent<SkinCard>()
+                : null;
+            NUnit.Framework.Assert.IsNotNull(selectedCard);
+            NUnit.Framework.Assert.AreEqual("banana", selectedCard.CurrentSkinId);
+            NUnit.Framework.Assert.AreSame(skinsGrid, selectedCard.transform.parent);
+            NUnit.Framework.Assert.AreNotSame(
+                bananaCard,
+                selectedCard,
+                "Focus must move from the replaced card to its regenerated counterpart.");
         }
 
         [TestCase]

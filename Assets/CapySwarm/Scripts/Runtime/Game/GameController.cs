@@ -421,7 +421,12 @@ namespace CapySwarm.Game
             if (_artCatalog == null || _playerHerd == null)
                 return;
 
-            string skinId = GlobalState.Instance != null ? GlobalState.Instance.State.SelectedSkinId : "default";
+            string demoSkinId = DemoMode.IsEnabled() ? DemoMode.GetSkinRaw() : null;
+            string skinId = !string.IsNullOrWhiteSpace(demoSkinId)
+                ? demoSkinId
+                : GlobalState.Instance != null
+                    ? GlobalState.Instance.State.SelectedSkinId
+                    : "default";
             CapySkin skin = Skins.GetSkin(skinId);
             CharacterAnimationSet heroSet = _artCatalog.GetCharacterAnimationSet(skin.SpriteFramesPath);
             if (heroSet == null)

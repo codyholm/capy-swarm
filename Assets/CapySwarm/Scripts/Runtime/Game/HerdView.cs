@@ -793,11 +793,9 @@ namespace CapySwarm.Game
 
         private void MeasureAndApplyFootprints()
         {
-            float heroFootprint = _heroAnimationSet != null
-                ? SpriteFootprintMath.MeasureMaxFootprintPx(_heroAnimationSet.EnumerateAllSprites())
-                : 0f;
+            float heroFootprint = SpriteFootprintMath.ResolveFootprintPx(_heroAnimationSet);
             float followerFootprint = _followerAnimationSet != null
-                ? SpriteFootprintMath.MeasureMaxFootprintPx(_followerAnimationSet.EnumerateAllSprites())
+                ? SpriteFootprintMath.ResolveFootprintPx(_followerAnimationSet)
                 : heroFootprint;
             _state.SetFootprints(heroFootprint, followerFootprint);
 

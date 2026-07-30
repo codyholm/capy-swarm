@@ -1,14 +1,16 @@
 namespace CapySwarm.Game
 {
     /// <summary>
-    /// The character frame import contract: every direction's canvas equals the union of that
-    /// direction's opaque-art bounding boxes, expanded by this margin on all four sides (enforced by
-    /// devtools/art/normalize_character_frames.py + CharacterImportValidatorTests). Single source for
-    /// the value so the validator and the runtime feet/shadow derivation (HerdView) can never drift
-    /// apart.
+    /// Shared character-frame geometry. Player frames use a fixed canvas with a grounded bottom
+    /// margin; enemy frames use the union of each direction's opaque bounds expanded by the same
+    /// margin on every side. Keeping the margin here prevents import validation and runtime
+    /// feet/shadow placement from drifting apart.
     /// </summary>
     public static class CharacterFrameContract
     {
         public const int MarginPx = 2;
+        public const int PlayerCanvasSizePx = 64;
+        public const int PlayerOpaqueBottomExclusivePx = PlayerCanvasSizePx - MarginPx;
+        public const int PlayerGroundRowPx = PlayerOpaqueBottomExclusivePx - 1;
     }
 }

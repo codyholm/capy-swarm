@@ -10,6 +10,21 @@ namespace CapySwarm.Tests
     public class DemoModeAbilityFlagTests
     {
         [TestCase]
+        public void GetSkinRaw_ReturnsRequestedSkinId()
+        {
+            DemoMode.ArgsProvider = new CapyDemoArgsProvider(
+                () => "--demo --demo_skin=frog_suit");
+            try
+            {
+                AssertString(DemoMode.GetSkinRaw()).IsEqual("frog_suit");
+            }
+            finally
+            {
+                DemoMode.ArgsProvider = null;
+            }
+        }
+
+        [TestCase]
         public void TryParseAbilityId_AcceptsCatalogAbilityIds()
         {
             bool parsed = DemoMode.TryParseAbilityId("SnackToss", out var abilityId);

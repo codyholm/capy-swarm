@@ -16,21 +16,33 @@ namespace CapySwarm.Editor.Import
 
         private const string CapyAssetPath = CapyDir + "/CapybaraAnimationSet.asset";
         private const string HedgehogAssetPath = HedgehogDir + "/HedgehogAnimationSet.asset";
+        private const float PlayerAuthoredFootprintPx = 46f;
 
         private const string CatalogPath = "Assets/CapySwarm/Content/Prefabs/Herd/EnemyAnimationCatalog.asset";
 
         private const string SkinsRoot = "Assets/CapySwarm/Content/Art/Characters/Player/Skins";
-        private const string BananaDir = SkinsRoot + "/Banana";
-        private const string CrownDir = SkinsRoot + "/Crown";
-        private const string FrogDir = SkinsRoot + "/Frog";
-        private const string PartyDir = SkinsRoot + "/Party";
-        private const string SunglassesDir = SkinsRoot + "/Sunglasses";
 
-        private const string BananaAssetPath = BananaDir + "/BananaAnimationSet.asset";
-        private const string CrownAssetPath = CrownDir + "/CrownAnimationSet.asset";
-        private const string FrogAssetPath = FrogDir + "/FrogAnimationSet.asset";
-        private const string PartyAssetPath = PartyDir + "/PartyAnimationSet.asset";
-        private const string SunglassesAssetPath = SunglassesDir + "/SunglassesAnimationSet.asset";
+        private sealed class PlayerSkinSpec
+        {
+            public string FolderName;
+            public string Prefix;
+            public float AuthoredFootprintPx;
+            public string Dir => $"{SkinsRoot}/{FolderName}";
+            public string AssetPath => $"{Dir}/{FolderName}AnimationSet.asset";
+        }
+
+        private static readonly PlayerSkinSpec[] PlayerSkinSpecs =
+        {
+            new PlayerSkinSpec { FolderName = "Frog", Prefix = "frog", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+            new PlayerSkinSpec { FolderName = "Banana", Prefix = "banana", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+            new PlayerSkinSpec { FolderName = "Party", Prefix = "party", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+            new PlayerSkinSpec { FolderName = "Sunglasses", Prefix = "sunglasses", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+            new PlayerSkinSpec { FolderName = "FighterHair", Prefix = "fighter_hair", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+            new PlayerSkinSpec { FolderName = "Bee", Prefix = "bee", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+            new PlayerSkinSpec { FolderName = "Crown", Prefix = "crown", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+            new PlayerSkinSpec { FolderName = "FrogSuit", Prefix = "frog_suit", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+            new PlayerSkinSpec { FolderName = "Astronaut", Prefix = "astronaut", AuthoredFootprintPx = PlayerAuthoredFootprintPx },
+        };
 
         private sealed class EnemySpec
         {
@@ -72,7 +84,7 @@ namespace CapySwarm.Editor.Import
             BuildSkins();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("CharacterAnimationSetBuilder: rebuilt Capybara + Hedgehog + 8 enemy species + catalog + 5 player skins.");
+            Debug.Log("CharacterAnimationSetBuilder: rebuilt Capybara + Hedgehog + 8 enemy species + catalog + 9 player skins.");
         }
 
         /// <summary>Headless -executeMethod entry point. Exits the editor with 0 (ok) / 1 (fail).</summary>
@@ -98,7 +110,7 @@ namespace CapySwarm.Editor.Import
                 AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
 
-                Debug.Log("CharacterAnimationSetBuilder: BuildAll complete (Capybara + Hedgehog + 8 enemy species + catalog + 5 player skins).");
+                Debug.Log("CharacterAnimationSetBuilder: BuildAll complete (Capybara + Hedgehog + 8 enemy species + catalog + 9 player skins).");
                 Console.WriteLine("character_anim_builder: OK");
                 exit = 0;
             }
@@ -116,13 +128,18 @@ namespace CapySwarm.Editor.Import
 
         private static void BuildCapybara()
         {
-            BuildFourDirectionPlayerSet(CapyDir, "capybara", CapyAssetPath);
+            BuildFourDirectionPlayerSet(
+                CapyDir,
+                "capybara",
+                CapyAssetPath,
+                PlayerAuthoredFootprintPx);
         }
 
         private static void BuildHedgehog()
         {
             var set = LoadOrCreate(HedgehogAssetPath);
             set.WalkFps = 10f;
+            set.AuthoredFootprintPx = 0f;
             set.IdleFrame = LoadSprite(HedgehogDir, "hedgehog_forward_0"); // idle -> forward_0
             set.WalkAnimations = new[]
             {
@@ -136,6 +153,7 @@ namespace CapySwarm.Editor.Import
         {
             var set = LoadOrCreate(spec.AssetPath);
             set.WalkFps = spec.Fps;
+            set.AuthoredFootprintPx = 0f;
             set.IdleFrame = LoadSprite(spec.Dir, $"{spec.Prefix}_forward_0"); // idle -> forward_0
             set.WalkAnimations = new[]
             {
@@ -190,21 +208,28 @@ namespace CapySwarm.Editor.Import
             EditorUtility.SetDirty(catalog);
         }
 
+        // --- player skins: speed 12, four directions + idle=forward_0 -----------------------------
         private static void BuildSkins()
         {
-            BuildFourDirectionPlayerSet(BananaDir, "banana", BananaAssetPath);
-            BuildFourDirectionPlayerSet(CrownDir, "crown", CrownAssetPath);
-            BuildFourDirectionPlayerSet(FrogDir, "frog", FrogAssetPath);
-            BuildFourDirectionPlayerSet(PartyDir, "party", PartyAssetPath);
-            BuildFourDirectionPlayerSet(SunglassesDir, "sunglasses", SunglassesAssetPath);
+            foreach (var spec in PlayerSkinSpecs)
+                BuildFourDirectionPlayerSet(
+                    spec.Dir,
+                    spec.Prefix,
+                    spec.AssetPath,
+                    spec.AuthoredFootprintPx);
         }
 
         // Shared 4-direction player-character shape (base capybara + every skin): speed 12,
         // walk_down/up/left/right = <baseName>_{forward,back,left,right}_0..6, idle = forward_0.
-        private static void BuildFourDirectionPlayerSet(string dir, string baseName, string assetPath)
+        private static void BuildFourDirectionPlayerSet(
+            string dir,
+            string baseName,
+            string assetPath,
+            float authoredFootprintPx)
         {
             var set = LoadOrCreate(assetPath);
             set.WalkFps = 12f;
+            set.AuthoredFootprintPx = authoredFootprintPx;
             set.IdleFrame = LoadSprite(dir, $"{baseName}_forward_0"); // idle -> forward_0
             set.WalkAnimations = new[]
             {
@@ -264,11 +289,8 @@ namespace CapySwarm.Editor.Import
 
         private static void ForceReimportSkins()
         {
-            ForceReimport(BananaDir);
-            ForceReimport(CrownDir);
-            ForceReimport(FrogDir);
-            ForceReimport(PartyDir);
-            ForceReimport(SunglassesDir);
+            foreach (var spec in PlayerSkinSpecs)
+                ForceReimport(spec.Dir);
         }
 
         private static void EnsureFolder(string folder)

@@ -31,8 +31,12 @@ namespace CapySwarm.Editor.Build
         {
             ["default"] = "Assets/CapySwarm/Content/Art/Characters/Player/Base/CapybaraAnimationSet.asset",
             ["banana"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/Banana/BananaAnimationSet.asset",
+            ["astronaut"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/Astronaut/AstronautAnimationSet.asset",
+            ["bee"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/Bee/BeeAnimationSet.asset",
             ["crown"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/Crown/CrownAnimationSet.asset",
+            ["fighter_hair"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/FighterHair/FighterHairAnimationSet.asset",
             ["frog"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/Frog/FrogAnimationSet.asset",
+            ["frog_suit"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/FrogSuit/FrogSuitAnimationSet.asset",
             ["party"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/Party/PartyAnimationSet.asset",
             ["sunglasses"] = "Assets/CapySwarm/Content/Art/Characters/Player/Skins/Sunglasses/SunglassesAnimationSet.asset",
         };

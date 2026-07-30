@@ -38,6 +38,7 @@ namespace CapySwarm.Game
         private const string OpenAbilityChoiceAtPrefix = "--demo_open_ability_choice_at=";
         private const string RerollBeforePickPrefix = "--demo_reroll_before_pick=";
         private const string CaptureOnAbilityPrefix = "--demo_capture_on_ability=";
+        private const string SkinPrefix = "--demo_skin=";
         private const string FlagSpawnAllEnemies = "--demo_spawn_all_enemies";
         private const string SpawnEnemyPrefix = "--demo_spawn_enemy=";
         private const string SpawnEnemyCountPrefix = "--demo_spawn_enemy_count=";
@@ -256,6 +257,8 @@ namespace CapySwarm.Game
         public static string GetRerollBeforePickRaw() => GetPrefixedValue(RerollBeforePickPrefix);
 
         public static string GetCaptureOnAbilityRaw() => GetPrefixedValue(CaptureOnAbilityPrefix);
+
+        public static string GetSkinRaw() => GetPrefixedValue(SkinPrefix);
 
         public static bool SpawnAllEnemies() => HasFlag(FlagSpawnAllEnemies);
 

@@ -79,6 +79,29 @@ namespace CapySwarm.Tests
         }
 
         [Test]
+        public void StartRound_DemoSkinOverride_ChangesHeroOnly()
+        {
+            DemoMode.ArgsProvider = new CapyDemoArgsProvider(
+                () => "--demo --demo_seed=42 --demo_run_seconds=12 --demo_skin=frog_suit");
+            var controller = FindInScene<GameController>();
+
+            controller.StartRound(ArenaId.Mall, GameMode.Endless);
+
+            CharacterAnimationSet heroSet = GetPrivateField<CharacterAnimationSet>(
+                controller.PlayerHerd,
+                "_heroAnimationSet");
+            CharacterAnimationSet followerSet = GetPrivateField<CharacterAnimationSet>(
+                controller.PlayerHerd,
+                "_followerAnimationSet");
+            Assert.AreEqual(
+                "Assets/CapySwarm/Content/Art/Characters/Player/Skins/FrogSuit/FrogSuitAnimationSet.asset",
+                UnityEditor.AssetDatabase.GetAssetPath(heroSet));
+            Assert.AreEqual(
+                "Assets/CapySwarm/Content/Art/Characters/Player/Base/CapybaraAnimationSet.asset",
+                UnityEditor.AssetDatabase.GetAssetPath(followerSet));
+        }
+
+        [Test]
         public void FixedUpdate_WhenDemoGameOverBeforeDemoTick_EndsRunOnceAndWritesReport()
         {
             string reportPath = TempReportPath("gameover");
@@ -214,6 +237,15 @@ namespace CapySwarm.Tests
             var method = typeof(GameController).GetMethod("FixedUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
             Assert.IsNotNull(method, "GameController.FixedUpdate should exist.");
             method.Invoke(controller, null);
+        }
+
+        private static T GetPrivateField<T>(object target, string fieldName)
+        {
+            FieldInfo field = target.GetType().GetField(
+                fieldName,
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(field, fieldName);
+            return (T)field.GetValue(target);
         }
 
         private T FindInScene<T>() where T : Component

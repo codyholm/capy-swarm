@@ -89,7 +89,7 @@ namespace CapySwarm.Tests
             var catalog = LoadCatalog();
             var defaultSet = ResolveDefaultSet(catalog);
 
-            float defaultRawFootprintPx = SpriteFootprintMath.MeasureMaxFootprintPx(defaultSet.EnumerateAllSprites());
+            float defaultRawFootprintPx = SpriteFootprintMath.ResolveFootprintPx(defaultSet);
             float expectedHeroRenderedPx =
                 defaultRawFootprintPx * GameConstants.GetCharacterVisualScale(true, true, (EnemyType?)null);
 
@@ -103,7 +103,7 @@ namespace CapySwarm.Tests
                 Transform heroRoot = view.transform.Find("HeroBody/HeroSprite");
                 Assert.IsNotNull(heroRoot, $"hero segment root must exist for skin '{skin.Id}'.");
 
-                float rawHeroFootprintPx = SpriteFootprintMath.MeasureMaxFootprintPx(heroSet.EnumerateAllSprites());
+                float rawHeroFootprintPx = SpriteFootprintMath.ResolveFootprintPx(heroSet);
                 float actualRenderedPx = rawHeroFootprintPx * heroRoot.localScale.x;
 
                 Assert.AreEqual(expectedHeroRenderedPx, actualRenderedPx, 0.5f,
