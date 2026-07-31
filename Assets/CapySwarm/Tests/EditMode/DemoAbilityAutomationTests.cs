@@ -94,7 +94,7 @@ namespace CapySwarm.Tests
                 "--demo_force_ability_tier must grant EXACTLY that tier, not increment-by-one.");
             Assert.IsTrue(controller.Context.Abilities.TryGetRuntimeState(AbilityId.SnackToss, out var runtimeState));
             Assert.AreEqual(0f, runtimeState.CooldownRemaining,
-                "a forced ability must be immediately castable (cooldown reset), matching authored ApplyDemoAbilityTier.");
+                "a forced ability must be immediately castable after its cooldown is reset.");
 
             string pickedLine = FindLine(" event=ability_picked ");
             Assert.IsNotNull(pickedLine, "forcing an ability must emit ability_picked telemetry.");

@@ -55,8 +55,7 @@ namespace CapySwarm.Editor.Build
         private const string ShadowSpritePath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
         private const string AbilityLineMaterialPath = "Assets/CapySwarm/Content/Art/Materials/AbilityLine.mat";
 
-        // Terresquall Virtual Joystick Pack's vendored visual pair -- replaces the old
-        // base.png/knob.png custom art.
+        // Shared joystick skin sprites.
         private const string JoystickBaseSpritePath = "Assets/ThirdParty/VirtualJoystick/Skins/Base_Split.png";
         private const string JoystickKnobSpritePath = "Assets/ThirdParty/VirtualJoystick/Skins/ButtonBase_Split.png";
 

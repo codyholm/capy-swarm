@@ -8,6 +8,7 @@ namespace CapySwarm.Testing
     {
         public static Vector2Assert AssertVector2(Vector2 current) => new Vector2Assert(current);
 
+        // Keep Vector2 matching on the type-specific fluent assertion.
         public static Vector2Assert AssertThat(Vector2 current) => new Vector2Assert(current);
     }
 

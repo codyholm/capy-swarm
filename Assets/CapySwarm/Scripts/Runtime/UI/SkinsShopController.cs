@@ -10,6 +10,10 @@ using CapySwarm.Types;
 
 namespace CapySwarm.UI
 {
+    /// <summary>
+    /// Presents the skin catalog, purchase confirmation, equipment state, coin balance, and shop
+    /// navigation.
+    /// </summary>
     [DisallowMultipleComponent]
     public sealed class SkinsShopController : MonoBehaviour
     {

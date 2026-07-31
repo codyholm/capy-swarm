@@ -7,7 +7,7 @@ using UnityEngine;
 namespace CapySwarm.Editor.Import
 {
     /// <summary>
-    /// Generates the three TMP SDF font assets the THEME FOUNDATION needs (KenneyFuture for
+    /// Generates the three TMP SDF font assets used by the interface (KenneyFuture for
     /// buttons/labels/panels, Nunito-Regular/Nunito-Bold for rich text) from the raw
     /// <c>.ttf</c> files already sitting at
     /// <c>Assets/CapySwarm/Content/Fonts/*.ttf</c>. Nunito-SemiBold is imported (a 4th font file that

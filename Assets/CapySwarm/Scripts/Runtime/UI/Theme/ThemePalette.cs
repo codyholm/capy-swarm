@@ -7,6 +7,10 @@ using CapySwarm.Types;
 
 namespace CapySwarm.UI
 {
+    /// <summary>
+    /// Shared gameplay and interface design tokens, including arena accents, gradients, typography,
+    /// panel styles, motion settings, and accessibility variants.
+    /// </summary>
     [CreateAssetMenu(fileName = "ThemePalette", menuName = "Capy Swarm/UI/Theme Palette")]
     public sealed class ThemePalette : ScriptableObject
     {
@@ -37,7 +41,7 @@ namespace CapySwarm.UI
         public Color ShieldCyan = ColorHex.Parse("00DDDD");
         public Color ObstacleGray = ColorHex.Parse("666666");
 
-        // ==================== Semantic UI light-theme fallback tokens (legacy, see class doc) ====================
+        // ==================== Semantic UI light-theme fallback tokens ====================
         [Header("Semantic UI (legacy light-theme fallback — superseded by Arcade tokens below)")]
         public Color Primary = ColorHex.Parse("8B4513");
         public Color Secondary = ColorHex.Parse("4488FF");

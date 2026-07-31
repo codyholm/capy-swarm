@@ -5,6 +5,7 @@ using CapySwarm.Config;
 
 namespace CapySwarm.Game
 {
+    /// <summary>Mutable simulation state and formation movement for one capybara herd.</summary>
     public sealed class HerdState
     {
         public const int PathHistoryMax = 500;

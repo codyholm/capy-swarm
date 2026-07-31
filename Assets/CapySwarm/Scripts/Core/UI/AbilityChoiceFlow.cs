@@ -1,5 +1,6 @@
 namespace CapySwarm.UI
 {
+    /// <summary>Pure timing decisions for ability-card reveal and deterministic auto-selection.</summary>
     public static class AbilityChoiceFlow
     {
         public const int AutoPickIndex = 0;
@@ -15,7 +16,7 @@ namespace CapySwarm.UI
             => (isDemoMode && !openedInteractively) ? DemoAutoPickSeconds : interactiveAutoPickSeconds;
 
         /// <summary>Whether card <paramref name="cardIndex"/> should be revealed yet, given the
-        /// overlay's unscaled-time entrance clock (Unity-only polish — see class doc).</summary>
+        /// overlay's unscaled-time entrance clock.</summary>
         public static bool IsCardRevealed(int cardIndex, float elapsedUnscaledSeconds, float staggerSeconds)
             => elapsedUnscaledSeconds >= cardIndex * staggerSeconds;
     }

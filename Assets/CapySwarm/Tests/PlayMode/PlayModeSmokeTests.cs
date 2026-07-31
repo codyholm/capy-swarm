@@ -71,7 +71,7 @@ namespace CapySwarm.Tests
             var arenas = Object.FindObjectsByType<ArenaDefinition>(FindObjectsSortMode.None);
             Assert.AreEqual(1, arenas.Length,
                 "exactly one arena instance after restart (no stacking — LoadArena frees the previous " +
-                "via DestroyImmediate before loading the next, matching immediate scene teardown).");
+                "via DestroyImmediate before loading the next scene.");
             LogAssert.NoUnexpectedReceived();
 
             // Cleanup: unload the additive Game scene so it doesn't leak into the next test.

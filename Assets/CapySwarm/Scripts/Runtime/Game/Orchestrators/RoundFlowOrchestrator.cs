@@ -82,7 +82,7 @@ namespace CapySwarm.Game.Orchestrators
             state.FinalScore = score;
 
             // Persistence/progression seam. Null-tolerant - PlayMode/EditMode harnesses
-            // and the demo current design construct a RoundFlowOrchestrator without a live GlobalState in the
+            // and the demo lab construct a RoundFlowOrchestrator without a live GlobalState in the
             // scene, and must stay green with no persistence side effects. The warning
             // surfaces the no-GlobalState case instead of silently skipping persistence -
             // the ?. contract for harness scenes is intentional and stays, but a real gameplay scene

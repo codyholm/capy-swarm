@@ -6,7 +6,7 @@ namespace CapySwarm.Game
     [DisallowMultipleComponent]
     public sealed class ArenaObstacle : MonoBehaviour
     {
-        [Tooltip("Cosmetic obstacle taxonomy (never read by gameplay; mirrors the authored prop kind).")]
+        [Tooltip("Cosmetic obstacle taxonomy; gameplay does not read this value.")]
         [SerializeField] private ObstacleType _type = ObstacleType.Plant;
 
         [Tooltip("Collision radius in WORLD UNITS. If <= 0, derived from the attached CircleCollider2D.")]

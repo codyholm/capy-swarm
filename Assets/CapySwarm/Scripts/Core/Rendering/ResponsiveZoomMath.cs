@@ -15,6 +15,10 @@ namespace CapySwarm.Rendering
         }
     }
 
+    /// <summary>
+    /// Computes design-space visibility and a bounded camera zoom for portrait screens with varying
+    /// aspect ratios.
+    /// </summary>
     public static class ResponsiveZoomMath
     {
         public const float DesignWidth = 1080f;

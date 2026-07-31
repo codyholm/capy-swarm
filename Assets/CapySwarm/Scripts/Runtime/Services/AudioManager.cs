@@ -34,6 +34,10 @@ namespace CapySwarm.Services
         public AudioClip Clip;
     }
 
+    /// <summary>
+    /// Persistent audio service with mixer-backed mute state, background music, and a reusable
+    /// pool of one-shot sound-effect sources.
+    /// </summary>
     [DisallowMultipleComponent]
     public sealed class AudioManager : MonoBehaviour
     {

@@ -9,6 +9,7 @@ using CapySwarm.Types;
 
 namespace CapySwarm.UI
 {
+    /// <summary>Renders one arena's preview, difficulty, best score, lock state, and play action.</summary>
     [DisallowMultipleComponent]
     public sealed class ArenaCard : MonoBehaviour
     {

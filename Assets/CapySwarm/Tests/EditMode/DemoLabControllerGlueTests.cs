@@ -94,7 +94,7 @@ namespace CapySwarm.Tests
         {
             _controller.StartRound(ArenaId.Mall, GameMode.Arcade);
             Assert.IsFalse(_controller.RequestDemoAbilityGrant(AbilityId.SnackToss, 2),
-                "CanUseDemoLab must reject Arcade mode (authored: Mode == GameMode.Endless only).");
+                "CanUseDemoLab must reject Arcade mode; only Endless is supported.");
         }
 
         // ==================== Reset Cooldowns ====================

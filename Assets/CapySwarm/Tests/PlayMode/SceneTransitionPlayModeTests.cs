@@ -130,7 +130,7 @@ namespace CapySwarm.Tests
             yield return new WaitForSecondsRealtime(SceneTransition.FadeOutDuration + 0.1f);
             Assert.IsTrue(callbackInvoked, "the load callback should have fired once fade-out completed.");
             Assert.GreaterOrEqual(callbackFiredAtOverlayAlpha, 0.95f,
-                "the callback fires once the overlay is (near) fully opaque, i.e. strictly after fade-out — matches authored fade-out -> ChangeScene -> fade-in order.");
+                "the callback must fire once the overlay is nearly opaque, strictly after fade-out.");
 
             yield return new WaitForSecondsRealtime(SceneTransition.FadeInDuration + 0.1f);
             Assert.AreEqual(0f, overlay.color.a, 0.05f, "TransitionTo should end with the overlay faded back to transparent (fade-in ran after the callback).");

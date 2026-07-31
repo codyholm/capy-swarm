@@ -22,7 +22,7 @@
     <Compile Include="../../Assets/CapySwarm/Scripts/Core/**/*.cs" />
 
     <!-- Assertion helpers shared with the Unity EditMode tests. -->
-    <Compile Include="../../Assets/CapySwarm/Tests/EditMode/TestAssertions.cs" Link="Shim/TestAssertions.cs" />
+    <Compile Include="../../Assets/CapySwarm/Tests/EditMode/TestAssertions.cs" Link="Testing/TestAssertions.cs" />
 
     <!-- Tier 0 test cases. -->
     <Compile Include="tests/**/*.cs" />

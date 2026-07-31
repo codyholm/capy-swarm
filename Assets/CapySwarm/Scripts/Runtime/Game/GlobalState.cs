@@ -7,6 +7,10 @@ using CapySwarm.UI;
 
 namespace CapySwarm.Game
 {
+    /// <summary>
+    /// Owns persistent player state, current arena and mode selection, round-result progression,
+    /// and the events that keep menu presentation synchronized with those values.
+    /// </summary>
     [DisallowMultipleComponent]
     public sealed class GlobalState : MonoBehaviour, IDevFlags
     {

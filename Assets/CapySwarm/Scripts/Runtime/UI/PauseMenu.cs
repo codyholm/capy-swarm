@@ -9,6 +9,7 @@ using CapySwarm.Services;
 
 namespace CapySwarm.UI
 {
+    /// <summary>Coordinates pause state, nested settings, resume, and return-to-menu navigation.</summary>
     [DisallowMultipleComponent]
     public sealed class PauseMenu : MonoBehaviour
     {

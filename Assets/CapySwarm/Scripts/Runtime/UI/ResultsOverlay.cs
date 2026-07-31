@@ -17,6 +17,9 @@ namespace CapySwarm.UI
         public TextMeshProUGUI FinishedMarkerText;
     }
 
+    /// <summary>
+    /// Presents the completed-round score, ranking, rewards, progression, and replay or exit actions.
+    /// </summary>
     [DisallowMultipleComponent]
     public sealed class ResultsOverlay : MonoBehaviour
     {

@@ -1,9 +1,9 @@
-
 using System;
 using NUnit.Framework;
 
 namespace CapySwarm.Testing
 {
+    /// <summary>Project-wide fluent assertion entry points backed by NUnit.</summary>
     public static partial class Assertions
     {
         public static BoolAssert AssertBool(bool current) => new BoolAssert(current);
@@ -13,10 +13,14 @@ namespace CapySwarm.Testing
         public static ObjectAssert AssertThat(object current) => new ObjectAssert(current);
         public static ExceptionAssert AssertThrown(Action action) => new ExceptionAssert(action);
 
+        // Exact overloads preserve type-specific fluent matchers instead of routing values through
+        // ObjectAssert.
         public static NumberAssert<int> AssertThat(int current) => new NumberAssert<int>(current);
         public static NumberAssert<float> AssertThat(float current) => new NumberAssert<float>(current);
         public static BoolAssert AssertThat(bool current) => new BoolAssert(current);
 
+        // ICollection<T> keeps collection matching from taking precedence over string/object
+        // overloads.
         public static CollectionAssert<T> AssertThat<T>(System.Collections.Generic.ICollection<T> current) => new CollectionAssert<T>(current);
     }
 
@@ -31,6 +35,7 @@ namespace CapySwarm.Testing
         public BoolAssert IsEqual(bool expected) { Assert.AreEqual(expected, _current); return this; }
         public BoolAssert IsNotEqual(bool expected) { Assert.AreNotEqual(expected, _current); return this; }
 
+        // Assertions run before this compatibility call, so the chain remains a pass-through.
         public BoolAssert OverrideFailureMessage(string message) => this;
     }
 
@@ -48,12 +53,14 @@ namespace CapySwarm.Testing
         public NumberAssert<T> IsLessEqual(T expected) { Assert.That(_current, Is.LessThanOrEqualTo(expected)); return this; }
         public NumberAssert<T> IsZero() { Assert.That(_current, Is.EqualTo(default(T))); return this; }
 
+        // Inclusive on both ends.
         public NumberAssert<T> IsBetween(T from, T to)
         {
             Assert.That(_current, Is.GreaterThanOrEqualTo(from).And.LessThanOrEqualTo(to));
             return this;
         }
 
+        // Assertions run before this compatibility call, so NUnit reports the failure message.
         public NumberAssert<T> OverrideFailureMessage(string message) => this;
     }
 

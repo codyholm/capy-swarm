@@ -285,7 +285,7 @@ namespace CapySwarm.Tests
             var pickup = _pool.Acquire(PickupType.Food, PickupSource.Ambient, Vector2.zero);
 
             CollectionAssert.Contains(validNames, pickup.Icon.sprite.texture.name,
-                "Food's rolled icon must be one of the four real authored-sourced variant textures.");
+                "Food's rolled icon must be one of the four authored variant textures.");
         }
 
         [Test]

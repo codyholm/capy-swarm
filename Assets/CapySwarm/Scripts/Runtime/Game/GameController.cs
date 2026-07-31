@@ -11,6 +11,10 @@ using CapySwarm.UI;
 
 namespace CapySwarm.Game
 {
+    /// <summary>
+    /// Owns round startup and the fixed gameplay update order, delegating input, spawning,
+    /// collisions, abilities, bots, goals, HUD, and round flow to focused orchestrators.
+    /// </summary>
     [DefaultExecutionOrder(100)]
     [DisallowMultipleComponent]
     public sealed class GameController : MonoBehaviour
@@ -65,7 +69,7 @@ namespace CapySwarm.Game
 
         [Header("Defeat Burst")]
         [Tooltip("Pooled one-shot particle burst played at a bot's LeaderPosition on defeat (battle or " +
-                 "ability-caused) -- shared behavior: GameController.Collisions.cs's SpawnDefeatBurst. " +
+                 "ability-caused). " +
                  "Optional: if unassigned, SpawnDefeatBurst below no-ops and no burst plays (same " +
                  "silent-degrade convention as _solidWhiteSprite's arena-fill-background layer).")]
         [SerializeField] private GameObject _defeatBurstPrefab;
@@ -1109,7 +1113,7 @@ namespace CapySwarm.Game
 
         // ==================== DemoLab panel visibility ====================
 
-        /// <summary>This predicate was extracted ahead of GameController's implementation — do NOT
+        /// <summary>This predicate is shared by runtime and tests; do not
         /// reimplement it. The DemoLab panel calls this to decide its visibility.</summary>
         public bool ShouldShowDemoLabPanel()
         {

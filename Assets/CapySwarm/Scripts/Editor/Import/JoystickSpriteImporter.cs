@@ -5,8 +5,15 @@ namespace CapySwarm.Editor.Import
 {
     public sealed class JoystickSpriteImporter : AssetPostprocessor
     {
-        public const string JoystickArtRoot = "Assets/CapySwarm/Content/Art/UI/Joystick/";
+        public const string JoystickArtRoot = "Assets/ThirdParty/VirtualJoystick/Skins/";
         public const float JoystickPixelsPerUnit = CapySwarm.Rendering.ViewScale.PixelsPerUnit;
+
+        // Existing textures only re-run this postprocessor in warm Libraries when its version
+        // changes. Bump this after changing the governed root or preset.
+        public override uint GetVersion()
+        {
+            return 1;
+        }
 
         private void OnPreprocessTexture()
         {

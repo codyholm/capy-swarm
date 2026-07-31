@@ -8,6 +8,7 @@ using CapySwarm.Types;
 
 namespace CapySwarm.UI
 {
+    /// <summary>Coordinates arena browsing, progression state, mode selection, and navigation.</summary>
     [DisallowMultipleComponent]
     public sealed class ArenaSelectController : MonoBehaviour
     {

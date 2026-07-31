@@ -16,13 +16,11 @@ namespace CapySwarm.Game
         [SerializeField] private SpriteRenderer _shadow;
         [SerializeField] private SpriteRenderer _glow;
 
-        [Tooltip("Food-only: variant icons GameRng-selects among on every Acquire (authored " +
-                 "ambient Food factory + PickupIconFactory.GetFoodVariantIcon intent, though " +
-                 "real authored never actually shows the variety). Left empty " +
-                 "on the Coin/Shield/Energy prefabs.")]
+        [Tooltip("Food-only: variant icons selected on every acquisition. Left empty on the " +
+                 "Coin, Shield, and Energy prefabs.")]
         [SerializeField] private Sprite[] _foodVariantIcons = Array.Empty<Sprite>();
 
-        [Header("Glow pulse (default speed 2.0, amount 0.2)")]
+        [Header("Glow pulse")]
         [SerializeField] private float _glowPulseSpeed = 2.0f;
         [SerializeField] private float _glowPulseAmount = 0.2f;
 

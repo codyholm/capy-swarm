@@ -7,6 +7,7 @@ using CapySwarm.Rendering;
 
 namespace CapySwarm.Editor.Build
 {
+    /// <summary>Builds the pooled one-shot defeat particle prefab and its material.</summary>
     public static class DefeatBurstPrefabBuilder
     {
         private const float PPU = ViewScale.PixelsPerUnit;

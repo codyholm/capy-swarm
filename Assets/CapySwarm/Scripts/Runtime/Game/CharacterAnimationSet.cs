@@ -23,8 +23,7 @@ namespace CapySwarm.Game
     [CreateAssetMenu(fileName = "CharacterAnimationSet", menuName = "CapySwarm/Character Animation Set")]
     public sealed class CharacterAnimationSet : ScriptableObject
     {
-        [Tooltip("Walk playback speed (frames/sec), mirroring the authored SpriteFrames 'speed'. All " +
-                 "walk animations share one fps; idle is a single non-looping frame.")]
+        [Tooltip("Walk playback speed in frames per second. All walk animations share one rate.")]
         public float WalkFps = 12f;
 
         [Min(0f)]
@@ -32,7 +31,7 @@ namespace CapySwarm.Game
                  "shadow sizing from transparent presentation padding; zero measures the sprite canvases.")]
         public float AuthoredFootprintPx;
 
-        [Tooltip("Single idle frame (authored 'idle' animation, loop=false).")]
+        [Tooltip("Single non-looping idle frame.")]
         public Sprite IdleFrame;
 
         [Tooltip("Per-direction walk cycles. Player=4 dirs; side-facing enemies=Left/Right only.")]

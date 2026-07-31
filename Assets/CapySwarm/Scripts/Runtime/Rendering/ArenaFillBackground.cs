@@ -8,6 +8,7 @@ namespace CapySwarm.Rendering
     // Mode teardown -- without this attribute, Unity doesn't invoke OnDestroy at all outside Play Mode
     // (same reason GlowPanel.cs carries it for its own OnDestroy cleanup).
     [ExecuteAlways]
+    /// <summary>Builds a camera-filling arena backdrop from shared colors and tiled sprites.</summary>
     public sealed class ArenaFillBackground : MonoBehaviour
     {
         private const float PPU = ViewScale.PixelsPerUnit;

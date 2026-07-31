@@ -8,6 +8,10 @@ using Newtonsoft.Json.Linq;
 
 namespace CapySwarm.Services
 {
+    /// <summary>
+    /// Serializes persistent game state as versioned JSON and restores it with defensive field
+    /// readers, invariant normalization, and corrupt-file backup behavior.
+    /// </summary>
     public static class SaveService
     {
         private static readonly Action<string> NoOpErrorAction = _ => { };

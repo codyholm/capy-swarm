@@ -48,7 +48,7 @@ namespace CapySwarm.Tests
             ctx.State.ElapsedTime = 2.5f;
             collisions.OnPlayerObstacleBumped(ctx, obstacle);
             Assert.AreEqual(size0 - 2 * GameConstants.ObstacleCollisionPenalty, herd.TotalSize,
-                "Stay tick after ObstacleHitCooldown re-damages (sustained contact, mirroring authored MoveAndSlide)");
+                "Sustained contact must damage again after ObstacleHitCooldown.");
         }
 
         // ==================== helpers ====================

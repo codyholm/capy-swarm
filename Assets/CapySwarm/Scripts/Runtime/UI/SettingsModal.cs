@@ -8,6 +8,10 @@ using CapySwarm.Types;
 
 namespace CapySwarm.UI
 {
+    /// <summary>
+    /// Binds audio, haptics, motion, and joystick controls to persistent settings. Continuous
+    /// joystick-size changes are previewed immediately and persisted when the interaction ends.
+    /// </summary>
     [DisallowMultipleComponent]
     public sealed class SettingsModal : MonoBehaviour
     {

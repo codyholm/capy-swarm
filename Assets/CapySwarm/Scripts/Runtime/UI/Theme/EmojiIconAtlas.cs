@@ -3,33 +3,9 @@ using System.Collections.Generic;
 namespace CapySwarm.UI
 {
     /// <summary>
-    /// Canonical emoji-char → TMP sprite-name table — the data half of the theme foundation's emoji
-    /// solution. Originally drawn straight from live data-model
-    /// fields including <c>Achievement.Emoji</c>
-    /// (<c>Assets/CapySwarm/Scripts/Runtime/Game/AchievementsHelper.cs</c>), and <c>CapySkin.Emoji</c>
-    /// (<c>Assets/CapySwarm/Scripts/Runtime/Config/Skins.cs</c>).
-    ///
-    /// SCREEN COPY: extended to catalogue screen-copy emoji that fall outside the "data model
-    /// only" scope above — <c>SkinsShopController</c>'s title-leading 👗, and every page header/inline
-    /// glyph in <c>TutorialOverlay</c>'s copy (❓🕹️🍎🎮💚, plus ⚔️/🛡️ which were already here from
-    /// the achievement set). Screen copy has to render the same glyphs the game always showed, so this
-    /// table is the single catalogue for every emoji this codebase shows anywhere, data-model or
-    /// screen copy alike.
-    ///
-    /// RULE: emoji glyphs in UI copy are replaced by icon Images (sprite assets), never TMP emoji
-    /// fallback fonts. A TMP Sprite Asset (<see cref="ThemePalette.EmojiSpriteAsset"/>) IS such an
-    /// icon image — it substitutes `<sprite name="...">` inline
-    /// image tags for the raw emoji character rather than asking LiberationSans SDF (or any fallback
-    /// font asset) to render the glyph, which is the actual root cause of the missing-glyph
-    /// tofu/warnings. See <see cref="EmojiTextUtil"/> for the
-    /// string-substitution side and <c>CapySwarm.Editor.Import.EmojiSpriteAssetGenerator</c> for the
-    /// atlas/asset build.
-    ///
-    /// ART SCOPE NOTE: the 24 icons the generator now bakes are meaningful procedural pictograms
-    /// (recognizable per-icon silhouettes drawn from primitives), not final illustrated art. Swapping
-    /// in hand-illustrated art later is still a texture-only change: re-run
-    /// <c>EmojiSpriteAssetGenerator</c> (or replace its output) against the same sprite names below
-    /// and nothing else in the UI layer needs to change.
+    /// Canonical emoji-character to TMP sprite-name table. UI copy is sanitized into inline sprite
+    /// tags so presentation does not depend on platform emoji fonts. See <see cref="EmojiTextUtil"/>
+    /// for substitution and <c>CapySwarm.Editor.Import.EmojiSpriteAssetGenerator</c> for atlas creation.
     /// </summary>
     public static class EmojiIconAtlas
     {
@@ -46,12 +22,11 @@ namespace CapySwarm.UI
         }
 
         /// <summary>
-        /// Every emoji literal authored in the data model OR in screen copy this codebase shows, in
+        /// Every emoji literal authored in the data model or screen copy, in
         /// the exact C# string form used at each call site (several are multi-codepoint sequences —
         /// base glyph + U+FE0F variation selector-16 — which is why lookups are exact-string, not
-        /// single-Unicode-scalar). The historical medal, diamond, star, and crown keys remain stable
-        /// atlas entries for asset-key compatibility even though rank metadata no longer consumes
-        /// them. 👑 is intentionally listed once and is still used by the Royal Crown skin.
+        /// single-Unicode-scalar). Stable sprite names keep generated atlases interchangeable.
+        /// The crown entry is shared with the Royal Crown skin.
         /// </summary>
         public static readonly Entry[] Entries =
         {
