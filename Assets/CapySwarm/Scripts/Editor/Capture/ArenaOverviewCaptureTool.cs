@@ -9,8 +9,8 @@ namespace CapySwarm.Editor.Capture
     /// <summary>
     /// Renders each arena prefab full-frame -- floor + every prop, straight from the prefab with no
     /// ArenaLoader and no gameplay -- to a square PNG for overview comparison against the reference
-    /// arena layouts. The intended use is verifying the build-time layout stretch actually spreads
-    /// props across the whole floor instead of clustering them near spawn; it renders the prefab's own
+    /// arena layouts. The intended use is verifying direct authored positions spread props across the
+    /// whole floor instead of clustering them near spawn; it renders the prefab's own
     /// content (the single source of truth for obstacle/decor positions), independent of the runtime
     /// arena-load path.
     ///

@@ -4,11 +4,17 @@ using UnityEngine;
 
 namespace CapySwarm.Editor.Build
 {
+    /// <summary>
+    /// Bakes the shared arena prop shadow and solid-white sprites into
+    /// <c>Assets/CapySwarm/Content/Art/Arenas/Shared</c>. Each operation is idempotent, so arena builders can invoke it
+    /// without depending on build order. Pickup glow assets remain owned by <c>PickupAssetBuilder</c>.
+    /// </summary>
     internal static class ArenaSharedAssets
     {
         public const string ShadowPath = "Assets/CapySwarm/Content/Art/Arenas/Shared/prop_shadow.png";
         public const string SolidWhitePath = "Assets/CapySwarm/Content/Art/Arenas/Shared/solid_white.png";
 
+        /// <summary>Bakes the shared soft-ellipse prop shadow once. No-op once it exists.</summary>
         public static void EnsureShadowSprite()
         {
             if (AssetDatabase.LoadAssetAtPath<Sprite>(ShadowPath) != null)
@@ -40,7 +46,7 @@ namespace CapySwarm.Editor.Build
         }
 
         /// <summary>Bakes a single 1x1 white pixel, shared by any flat-color decor prop (Ohio's
-        /// StreetLight Post/Light; NightMarket's flat-color background; reusable by later arenas).
+        /// StreetLight Post/Light and NightMarket's flat-color background).
         /// No-op once it exists.</summary>
         public static void EnsureSolidWhiteSprite()
         {

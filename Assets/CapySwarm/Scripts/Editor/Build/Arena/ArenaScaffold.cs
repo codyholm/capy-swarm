@@ -9,10 +9,8 @@ using UnityEngine;
 
 namespace CapySwarm.Editor.Build
 {
-    // Collider shape for an obstacle prop's THE blocking collider (see OhioArenaPrefabBuilder's class
-    // doc "COLLISION SHAPE" for why rect props get an exact-size BoxCollider2D instead of an
-    // approximating circle). File-scope so every arena builder shares one definition instead of
-    // repeating the same three-value private enum.
+    // Selects the obstacle prop's blocking collider. Box props use their authored dimensions;
+    // circular props use their authored radius.
     internal enum ColliderShape { None, Circle, Box }
 
     internal enum BackgroundKind { Tiled, Flat }
@@ -45,24 +43,29 @@ namespace CapySwarm.Editor.Build
             => new BackgroundSpec(BackgroundKind.Flat, null, default, color);
     }
 
+    /// <summary>
+    /// One distinct authored prop type used by an arena. <see cref="Type"/> is nullable because decor
+    /// entries never have one (only <see cref="IsObstacle"/> gates the read); <see cref="CustomVisual"/>
+    /// is set only by props whose visual isn't a plain sprite (e.g. Ohio's StreetLight, drawn from two
+    /// tinted rects instead of a texture).
+    /// </summary>
     internal sealed class ArenaPropSpec
     {
         public string Key;
         public string TexturePath;      // full asset path; null => no sprite child (decor or CustomVisual)
-        public float authoredSpriteScale;
+        public float SpriteScale;
         public ColliderShape Shape;     // None => decor, no collider/obstacle
-        public Vector2 BoxSizePx;
+        public Vector2 BoxSizePx;       // authored box-collider size (px); Box only
         public float ColliderRadiusPx;  // Circle: THE collider radius. Box: ArenaObstacle's
                                          // config/spawn-clearance-only radius (half the longer rect
-                                         // dimension) -- see OhioArenaPrefabBuilder's class doc
-                                         // "COLLISION SHAPE".
+                                         // dimension) used by ArenaObstacle for spawn clearance.
         public ObstacleType? Type;      // null for decor; always set when IsObstacle
         public Vector2 ShadowScale;
         public Vector2 ShadowOffsetPx;
         public float ShadowAlpha;
         public bool HasGlow;
         public Color GlowColor;
-        public float GlowNodeScale;
+        public float GlowNodeScale;     // authored glow-node scale; the engine applies the
                                          // shared GlowRadius ratio (24/32) on top of this.
         public float PulseSpeed;
         public float PulseAmount;
@@ -74,30 +77,35 @@ namespace CapySwarm.Editor.Build
         public bool IsObstacle => Shape != ColliderShape.None;
     }
 
+    /// <summary>One placed instance of an <see cref="ArenaPropSpec"/> in centered arena-local Unity
+    /// units (+X right, +Y up), with an optional signed Unity Z rotation in degrees.</summary>
     internal sealed class ArenaPropInstance
     {
         public string TypeKey;
         public string Name;
-        public Vector2 authoredPos;
-        public float RotationRadians;
+        public Vector2 PositionUnits;
+        public float RotationDegrees;
 
-        public ArenaPropInstance(string typeKey, string name, float x, float y, float rotationRadians = 0f)
+        public ArenaPropInstance(string typeKey, string name, float positionXUnits, float positionYUnits,
+            float rotationDegrees = 0f)
         {
             TypeKey = typeKey;
             Name = name;
-            authoredPos = new Vector2(x, y);
-            RotationRadians = rotationRadians;
+            PositionUnits = new Vector2(positionXUnits, positionYUnits);
+            RotationDegrees = rotationDegrees;
         }
     }
 
+    /// <summary>
+    /// One arena's authored identity, background, and prop tables.
+    /// <see cref="PropTypes"/> and <see cref="Instances"/> default to empty so a props-free arena
+    /// (SpriteShowcase) needs neither set.
+    /// </summary>
     internal sealed class ArenaSpec
     {
         public ArenaId Id;
         public string Name;                // arena root GameObject name; also used in log text
-        public string Marker;              // headless Console.WriteLine marker prefix, as authored per arena
-        public Vector2 authoredCenter;
-        public float MaxStretch;
-        public float MinSpawnClearancePx;  // 0 => the spawn-safety pass is skipped entirely
+        public string Marker;              // authored headless Console.WriteLine marker prefix
         public BackgroundSpec Background;
         public string PropPrefabDir;       // null/empty when the arena has no props (SpriteShowcase)
         public string ArenaPrefabPath;
@@ -105,6 +113,22 @@ namespace CapySwarm.Editor.Build
         public ArenaPropInstance[] Instances = Array.Empty<ArenaPropInstance>();
     }
 
+    /// <summary>
+    /// Shared arena-agnostic pipeline for folder setup, art reimport, background construction,
+    /// prop-prefab construction (sprite/custom
+    /// visual, shadow, glow, collider, <see cref="ArenaObstacle"/> metadata), direct instance placement,
+    /// and the upsert-safe <see cref="ArenaRegistry"/> write. Each
+    /// arena builder (<see cref="ArenaPrefabBuilder"/> for Mall, <see cref="OhioArenaPrefabBuilder"/>,
+    /// <see cref="NightMarketArenaPrefabBuilder"/>, <see cref="PoolPartyArenaPrefabBuilder"/>,
+    /// <see cref="VolcanoValleyArenaPrefabBuilder"/>, <see cref="BackroomsArenaPrefabBuilder"/>,
+    /// <see cref="SpriteShowcaseArenaPrefabBuilder"/>) supplies its per-arena content through an
+    /// <see cref="ArenaSpec"/> and delegates its two stable entry points here, so a cross-arena
+    /// mechanism change is one edit instead of seven.
+    ///
+    /// Construction order: prop prefab is visual (sprite or
+    /// <see cref="ArenaPropSpec.CustomVisual"/>) -> shadow -> glow -> collider + <see cref="ArenaObstacle"/>
+    /// -> save; arena prefab is <see cref="ArenaDefinition"/> -> background -> instances.
+    /// </summary>
     internal static class ArenaScaffold
     {
         private const float PPU = ViewScale.PixelsPerUnit;
@@ -115,10 +139,14 @@ namespace CapySwarm.Editor.Build
 
         private const string RegistryPath = "Assets/CapySwarm/Content/Prefabs/Arenas/ArenaRegistry.asset";
 
+        // Floor tiling (Mall/Ohio, the two Tiled backgrounds): render each 64px source tile at
+        // FloorTargetTileUnits world units so the Tiled mesh stays far under the 65k-vertex limit (a
+        // naive 96-PPU tile would repeat ~152x and blow past it) -- full-bounds, crisp, deliberate
+        // full-bounds tiled-floor authoring choice.
         private const float FloorTargetTileUnits = 2.6666667f;
         private const float TiledSourceTilePx = 64f;
 
-        // Glow-ring combined scale = authored node scale x (GlowRadius 24 / texture size 32). Every
+        // Glow combined scale = authored node scale x (GlowRadius 24 / texture size 32). Every
         // glow prop across every arena authors GlowRadius=24, so this ratio is a shared constant even
         // though the node scale itself varies per prop (VolcanoValley) or is uniform (NightMarket).
         private const float GlowRadiusRatio = 24f / 32f;
@@ -202,7 +230,7 @@ namespace CapySwarm.Editor.Build
                 {
                     var spriteGo = new GameObject("Sprite");
                     spriteGo.transform.SetParent(root.transform, false);
-                    spriteGo.transform.localScale = new Vector3(type.authoredSpriteScale, type.authoredSpriteScale, 1f);
+                    spriteGo.transform.localScale = new Vector3(type.SpriteScale, type.SpriteScale, 1f);
                     var sr = spriteGo.AddComponent<SpriteRenderer>();
                     sr.sprite = LoadSprite(type.TexturePath);
                     sr.sortingOrder = 0;
@@ -215,6 +243,11 @@ namespace CapySwarm.Editor.Build
 
                 if (type.IsObstacle)
                 {
+                    // The authored blocking collider:
+                    // box props use their authored BoxCollider2D dimensions; circle props
+                    // keep a CircleCollider2D. The collider is present regardless of whether the prop has a Glow
+                    // child (VolcanoValley's LavaPoolLarge/LavaRiver both do -- glow and collider are
+                    // independent).
                     switch (type.Shape)
                     {
                         case ColliderShape.Box:
@@ -255,7 +288,7 @@ namespace CapySwarm.Editor.Build
             var shadowGo = new GameObject("Shadow");
             shadowGo.transform.SetParent(parent, false);
             shadowGo.transform.localScale = new Vector3(type.ShadowScale.x, type.ShadowScale.y, 1f);
-            shadowGo.transform.localPosition = PixelOffsetToWorld(type.ShadowOffsetPx);
+            shadowGo.transform.localPosition = PixelOffsetToLocalUnits(type.ShadowOffsetPx);
             var shadowSr = shadowGo.AddComponent<SpriteRenderer>();
             shadowSr.sprite = LoadSprite(ArenaSharedAssets.ShadowPath);
             shadowSr.color = new Color(0f, 0f, 0f, type.ShadowAlpha);
@@ -275,7 +308,7 @@ namespace CapySwarm.Editor.Build
             var glowSr = glowGo.AddComponent<SpriteRenderer>();
             glowSr.sprite = LoadSprite(GlowPath);
             glowSr.color = type.GlowColor;
-            glowSr.sortingOrder = -1;
+            glowSr.sortingOrder = -1; // Authored behind the prop icon.
 
             var pulse = glowGo.AddComponent<GlowPulse>();
             var so = new SerializedObject(pulse);
@@ -297,14 +330,9 @@ namespace CapySwarm.Editor.Build
 
                 BuildBackground(spec.Background, arena.transform, def.WorldBounds);
 
-                // Props spread outward from the authored layout center to fill the arena. Skipped
-                // entirely when the spec has no instances (SpriteShowcase) -- that arena's prefab never
-                // had a Props child at all, so adding an always-empty one here would be a structural
-                // change, not the behavior-neutral move this scaffold is meant to be.
+                // Specs without instances intentionally omit the Props child.
                 if (spec.Instances.Length > 0)
                 {
-                    Vector2 stretch = AuthoredCoordinateConverter.ComputeStretch(spec.authoredCenter, def.WorldBounds.width * PPU, spec.MaxStretch);
-
                     var props = new GameObject("Props");
                     props.transform.SetParent(arena.transform, false);
                     foreach (var inst in spec.Instances)
@@ -315,17 +343,10 @@ namespace CapySwarm.Editor.Build
                         var go = (GameObject)PrefabUtility.InstantiatePrefab(propPrefab, props.transform);
                         go.name = inst.Name;
 
-                        Vector3 local = AuthoredCoordinateConverter.PosToUnityStretched(inst.authoredPos, spec.authoredCenter, stretch, PPU);
-                        if (spec.MinSpawnClearancePx > 0f)
-                        {
-                            var obstacle = go.GetComponent<ArenaObstacle>();
-                            if (obstacle != null)
-                                local = AuthoredCoordinateConverter.ApplySpawnSafety(local, obstacle.Radius * PPU, spec.MinSpawnClearancePx, PPU);
-                        }
-                        go.transform.localPosition = local;
+                        go.transform.localPosition = new Vector3(inst.PositionUnits.x, inst.PositionUnits.y, 0f);
 
-                        if (inst.RotationRadians != 0f)
-                            go.transform.localRotation = Quaternion.Euler(0f, 0f, AuthoredCoordinateConverter.RotationToUnityDegrees(inst.RotationRadians));
+                        if (inst.RotationDegrees != 0f)
+                            go.transform.localRotation = Quaternion.Euler(0f, 0f, inst.RotationDegrees);
                     }
                 }
 
@@ -374,8 +395,7 @@ namespace CapySwarm.Editor.Build
             }
         }
 
-        // Upserts one arena's entry WITHOUT touching any other arena's registration (every prior
-        // builder's own copy of this method already guaranteed that; this is the one definition site now).
+        // Upserts one arena's entry without touching any other arena registration.
         private static void UpsertRegistry(ArenaId id, GameObject prefab)
         {
             var registry = AssetDatabase.LoadAssetAtPath<ArenaRegistry>(RegistryPath);
@@ -415,6 +435,7 @@ namespace CapySwarm.Editor.Build
         //  Shared helpers
         // ======================================================================================
 
+        // Ohio's street light uses two solid rectangles instead of a sprite. Internal so an arena's own CustomVisual delegate can call it from its own file.
         internal static void AddSolidRect(Transform parent, string name, Sprite whiteSprite, Color color,
             Vector2 sizePx, Vector2 centerOffsetPx, int sortingOrder)
         {
@@ -423,7 +444,7 @@ namespace CapySwarm.Editor.Build
             // The shared sprite is a single native pixel imported at the arena PPU, so scaling by the
             // RAW pixel size converts it to exactly sizePx/PPU world units.
             go.transform.localScale = new Vector3(sizePx.x, sizePx.y, 1f);
-            go.transform.localPosition = PixelOffsetToWorld(centerOffsetPx);
+            go.transform.localPosition = PixelOffsetToLocalUnits(centerOffsetPx);
 
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = whiteSprite;
@@ -493,7 +514,8 @@ namespace CapySwarm.Editor.Build
             AssetDatabase.CreateFolder(parent, leaf);
         }
 
-        private static Vector3 PixelOffsetToWorld(Vector2 offsetPx)
-            => AuthoredCoordinateConverter.OffsetToUnity(offsetPx, PPU);
+        // Prop-internal pixel offsets use their source art's +Y-down frame; Unity local units use +Y up.
+        private static Vector3 PixelOffsetToLocalUnits(Vector2 offsetPx)
+            => new Vector3(offsetPx.x / PPU, -offsetPx.y / PPU, 0f);
     }
 }
