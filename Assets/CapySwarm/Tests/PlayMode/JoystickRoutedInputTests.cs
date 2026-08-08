@@ -614,40 +614,39 @@ namespace CapySwarm.Tests
 
         // ==================== 2b. Native processed analog boundary + size matrix ====================
 
-        [UnityTest]
-        public IEnumerator NativeProcessedAnalog_FixedSmall_PreservesBoundaryAndMagnitude()
+        private sealed class NativeProcessedAnalogCase
         {
-            yield return VerifyNativeProcessedAnalogRoute(VirtualJoystickMode.Fixed, 0.75f);
+            private readonly string _name;
+
+            public NativeProcessedAnalogCase(VirtualJoystickMode mode, float size, string name)
+            {
+                Mode = mode;
+                Size = size;
+                _name = name;
+            }
+
+            public VirtualJoystickMode Mode { get; }
+            public float Size { get; }
+
+            public override string ToString() => _name;
         }
 
-        [UnityTest]
-        public IEnumerator NativeProcessedAnalog_FixedMedium_PreservesBoundaryAndMagnitude()
+        private static readonly NativeProcessedAnalogCase[] NativeProcessedAnalogCases =
         {
-            yield return VerifyNativeProcessedAnalogRoute(VirtualJoystickMode.Fixed, 1f);
-        }
+            new NativeProcessedAnalogCase(VirtualJoystickMode.Fixed, 0.75f, "FixedSmall_0.75"),
+            new NativeProcessedAnalogCase(VirtualJoystickMode.Fixed, 1f, "FixedMedium_1.0"),
+            new NativeProcessedAnalogCase(VirtualJoystickMode.Fixed, 1.25f, "FixedLarge_1.25"),
+            new NativeProcessedAnalogCase(VirtualJoystickMode.Dynamic, 0.75f, "DynamicSmall_0.75"),
+            new NativeProcessedAnalogCase(VirtualJoystickMode.Dynamic, 1f, "DynamicMedium_1.0"),
+            new NativeProcessedAnalogCase(VirtualJoystickMode.Dynamic, 1.25f, "DynamicLarge_1.25"),
+        };
 
         [UnityTest]
-        public IEnumerator NativeProcessedAnalog_FixedLarge_PreservesBoundaryAndMagnitude()
+        public IEnumerator NativeProcessedAnalog_PreservesBoundaryAndMagnitude(
+            [ValueSource(nameof(NativeProcessedAnalogCases))] object value)
         {
-            yield return VerifyNativeProcessedAnalogRoute(VirtualJoystickMode.Fixed, 1.25f);
-        }
-
-        [UnityTest]
-        public IEnumerator NativeProcessedAnalog_DynamicSmall_PreservesBoundaryAndMagnitude()
-        {
-            yield return VerifyNativeProcessedAnalogRoute(VirtualJoystickMode.Dynamic, 0.75f);
-        }
-
-        [UnityTest]
-        public IEnumerator NativeProcessedAnalog_DynamicMedium_PreservesBoundaryAndMagnitude()
-        {
-            yield return VerifyNativeProcessedAnalogRoute(VirtualJoystickMode.Dynamic, 1f);
-        }
-
-        [UnityTest]
-        public IEnumerator NativeProcessedAnalog_DynamicLarge_PreservesBoundaryAndMagnitude()
-        {
-            yield return VerifyNativeProcessedAnalogRoute(VirtualJoystickMode.Dynamic, 1.25f);
+            var testCase = (NativeProcessedAnalogCase)value;
+            yield return VerifyNativeProcessedAnalogRoute(testCase.Mode, testCase.Size);
         }
 
         private IEnumerator VerifyNativeProcessedAnalogRoute(VirtualJoystickMode mode, float size)
