@@ -137,6 +137,9 @@ Packages/packages-lock.json linguist-generated
 *.tiff                  lfs
 *.webp                  lfs
 
+# Keep repository presentation images directly renderable on GitHub.
+docs/images/**          -filter -diff -merge binary
+
 # Compressed Archive
 *.7z                    lfs
 *.bz2                   lfs

@@ -81,35 +81,35 @@ namespace CapySwarm.Editor.Build
         // ======================================================================================
         private static readonly ArenaPropInstance[] Instances =
         {
-            // === Stalls (9 obstacle instances) ===
-            new ArenaPropInstance("Gate", "Gate1", 0f, 33.3333321f),
-            new ArenaPropInstance("FoodStall", "FoodStall1", -38.7597656f, 12.5f, -2.864789f),
-            new ArenaPropInstance("FoodStallAlt", "FoodStallAlt1", -38.7597656f, -4.1666665f),
-            new ArenaPropInstance("FoodStall", "FoodStall2", 38.3642578f, 10.416667f, 2.864789f),
-            new ArenaPropInstance("FoodStallAlt2", "FoodStallAlt2_1", 38.3642578f, -8.333333f),
-            new ArenaPropInstance("FoodStallAlt", "FoodStallAlt1_2", -30.8496094f, -29.166666f, -5.729578f),
-            new ArenaPropInstance("FoodCart", "FoodCart1", 30.4541016f, 25f, 4.5836625f),
-            new ArenaPropInstance("TakoyakiGrill", "TakoyakiGrill1", -20.9619141f, -16.666666f),
-            new ArenaPropInstance("DumplingSteamer", "DumplingSteamer1", 20.5664062f, -20.833334f),
+            // === North gate and staggered lantern-street vendors (9 obstacle instances) ===
+            new ArenaPropInstance("Gate", "Gate1", 0f, 40f),
+            new ArenaPropInstance("FoodStall", "FoodStall1", -31f, 25f, -3f),
+            new ArenaPropInstance("FoodStallAlt", "FoodStallAlt1", -32f, 13f),
+            new ArenaPropInstance("FoodStall", "FoodStall2", 30f, 9f, 3f),
+            new ArenaPropInstance("FoodStallAlt2", "FoodStallAlt2_1", 31f, -5f),
+            new ArenaPropInstance("FoodStallAlt", "FoodStallAlt1_2", -29f, -22f, -6f),
+            new ArenaPropInstance("FoodCart", "FoodCart1", 0f, -40f, 5f),
+            new ArenaPropInstance("TakoyakiGrill", "TakoyakiGrill1", -18f, -9f),
+            new ArenaPropInstance("DumplingSteamer", "DumplingSteamer1", 17f, -18f),
 
-            // === Lighting (7 decor instances) ===
-            new ArenaPropInstance("StreetLamp", "StreetLamp1", -1.1865234f, 20.833334f),
-            new ArenaPropInstance("StreetLamp", "StreetLamp2", -1.1865234f, -20.833334f),
-            new ArenaPropInstance("Lantern", "Lantern1", -22.9394531f, 27.083334f),
-            new ArenaPropInstance("Lantern", "Lantern2", 21.5551758f, 27.083334f),
-            new ArenaPropInstance("Lantern", "Lantern3", -40.7373047f, -18.75f),
-            new ArenaPropInstance("LanternAlt", "LanternAlt1", 40.3417969f, 31.25f),
-            new ArenaPropInstance("LanternAlt", "LanternAlt2", -42.7148438f, 27.083334f),
+            // === Lantern route lighting (7 decor instances) ===
+            new ArenaPropInstance("StreetLamp", "StreetLamp1", -8f, 21f),
+            new ArenaPropInstance("StreetLamp", "StreetLamp2", 10f, -20f),
+            new ArenaPropInstance("Lantern", "Lantern1", -22f, 31f),
+            new ArenaPropInstance("Lantern", "Lantern2", 20f, 24f),
+            new ArenaPropInstance("Lantern", "Lantern3", -23f, -12f),
+            new ArenaPropInstance("LanternAlt", "LanternAlt1", 24f, 4f),
+            new ArenaPropInstance("LanternAlt", "LanternAlt2", -9f, -30f),
 
-            // === Decorations (8 instances: 4 obstacle Barrel/CrateStack, 4 decor RamenBowl/Banner) ===
-            new ArenaPropInstance("Barrel", "Barrel1", 30.4541016f, -29.166666f),
-            new ArenaPropInstance("Barrel", "Barrel2", -44.6923828f, 4.1666665f),
-            new ArenaPropInstance("CrateStack", "CrateStack1", 42.3193359f, -26.041666f, -8.594367f),
-            new ArenaPropInstance("CrateStack", "CrateStack2", -44.6923828f, -29.166666f),
-            new ArenaPropInstance("RamenBowl", "RamenBowl1", -11.0742188f, 5.2083335f),
-            new ArenaPropInstance("RamenBowl", "RamenBowl2", 13.6450195f, -5.2083335f),
-            new ArenaPropInstance("Banner", "Banner1", -16.0180664f, 33.3333321f),
-            new ArenaPropInstance("Banner", "Banner2", 16.6113281f, 33.3333321f),
+            // === Back-of-stall storage and street details (4 obstacle, 4 decor instances) ===
+            new ArenaPropInstance("Barrel", "Barrel1", 38f, -9f),
+            new ArenaPropInstance("Barrel", "Barrel2", -40f, 19f),
+            new ArenaPropInstance("CrateStack", "CrateStack1", 40f, -20f, -9f),
+            new ArenaPropInstance("CrateStack", "CrateStack2", -40f, -30f),
+            new ArenaPropInstance("RamenBowl", "RamenBowl1", -11f, 7f),
+            new ArenaPropInstance("RamenBowl", "RamenBowl2", 12f, -9f),
+            new ArenaPropInstance("Banner", "Banner1", -13f, 39f),
+            new ArenaPropInstance("Banner", "Banner2", 14f, 39f),
         };
 
         private static ArenaSpec Spec => new ArenaSpec

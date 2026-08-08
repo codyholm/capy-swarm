@@ -66,36 +66,35 @@ namespace CapySwarm.Editor.Build
         // ======================================================================================
         private static readonly ArenaPropInstance[] Instances =
         {
-            // === PoolArea (4 obstacle instances) ===
-            new ArenaPropInstance("FlamingoFloat", "FlamingoFloat", -3.1640625f, 5.2083335f, -8.594367f),
-            new ArenaPropInstance("DuckFloat", "DuckFloat", 4.7460938f, 3.125f, 5.729578f),
-            new ArenaPropInstance("DivingBoard", "DivingBoard", -45.6811523f, 2.0833333f),
-            new ArenaPropInstance("PoolLadder", "PoolLadder", 44.296875f, 0f),
+            // === Central swim channel (4 obstacle instances) ===
+            new ArenaPropInstance("FlamingoFloat", "FlamingoFloat", -15f, 5f, -12f),
+            new ArenaPropInstance("DuckFloat", "DuckFloat", 15f, -5f, 10f),
+            new ArenaPropInstance("DivingBoard", "DivingBoard", -45f, 3f),
+            new ArenaPropInstance("PoolLadder", "PoolLadder", 44f, -3f),
 
-            // === Lounging (12 instances: 10 obstacle [TikiBar x2, Lounger x2, LoungerAlt x2,
-            // Umbrella x3, Cooler x1] + 2 decor [SideTable x2]) ===
-            new ArenaPropInstance("TikiBar", "TikiBar1", -32.8271484f, 0f),
-            new ArenaPropInstance("TikiBar", "TikiBar2", 33.4204102f, -2.0833333f, -17.1887341f),
-            new ArenaPropInstance("Lounger", "Lounger1", -30.8496094f, 22.916666f),
-            new ArenaPropInstance("Lounger", "Lounger2", 28.4765625f, 20.833334f, 11.459156f),
-            new ArenaPropInstance("LoungerAlt", "LoungerAlt1", -28.8720703f, -26.041666f, -8.594367f),
-            new ArenaPropInstance("LoungerAlt", "LoungerAlt2", 26.4990234f, -22.916666f),
-            new ArenaPropInstance("Umbrella", "Umbrella1", -30.8496094f, 25f),
-            new ArenaPropInstance("Umbrella", "Umbrella2", 28.4765625f, 22.916666f),
-            new ArenaPropInstance("Umbrella", "Umbrella3", -1.1865234f, -31.25f),
-            new ArenaPropInstance("SideTable", "SideTable1", -27.8833008f, 22.916666f),
-            new ArenaPropInstance("SideTable", "SideTable2", 23.5327148f, 20.833334f),
-            new ArenaPropInstance("Cooler", "Cooler", -32.8271484f, 17.708334f),
+            // === Diagonal resort destinations and lounge clusters (12 instances) ===
+            new ArenaPropInstance("TikiBar", "TikiBar1", -35f, -25f),
+            new ArenaPropInstance("TikiBar", "TikiBar2", 35f, 26f, -15f),
+            new ArenaPropInstance("Lounger", "Lounger1", -34f, 27f, -8f),
+            new ArenaPropInstance("Lounger", "Lounger2", 31f, -27f, 12f),
+            new ArenaPropInstance("LoungerAlt", "LoungerAlt1", -25f, 23f, 8f),
+            new ArenaPropInstance("LoungerAlt", "LoungerAlt2", 24f, -22f, -5f),
+            new ArenaPropInstance("Umbrella", "Umbrella1", -31f, 32f),
+            new ArenaPropInstance("Umbrella", "Umbrella2", 31f, -32f),
+            new ArenaPropInstance("Umbrella", "Umbrella3", -39f, -20f),
+            new ArenaPropInstance("SideTable", "SideTable1", -28f, 27f),
+            new ArenaPropInstance("SideTable", "SideTable2", 28f, -26f),
+            new ArenaPropInstance("Cooler", "Cooler", -39f, 25f),
 
-            // === Decorations grouping (8 instances: BeachBall x3, PalmTreeTall x2, PalmTreePotted x3) ===
-            new ArenaPropInstance("PalmTreeTall", "PalmTall1", -40.7373047f, 31.25f),
-            new ArenaPropInstance("PalmTreeTall", "PalmTall2", 40.3417969f, -31.25f),
-            new ArenaPropInstance("PalmTreePotted", "PalmPotted1", -20.9619141f, 26.041666f),
-            new ArenaPropInstance("PalmTreePotted", "PalmPotted2", 18.5888672f, 27.083334f),
-            new ArenaPropInstance("PalmTreePotted", "PalmPotted3", -0.1977539f, -25f),
-            new ArenaPropInstance("BeachBallBlue", "BeachBallBlue", -16.0180664f, 10.416667f),
-            new ArenaPropInstance("BeachBallRed", "BeachBallRed", 13.6450195f, 8.333333f, -22.9183121f),
-            new ArenaPropInstance("BeachBallYellow", "BeachBallYellow", -1.1865234f, -12.5f, 17.1887341f),
+            // === Courtyard framing and swim-channel play cues (8 decor instances) ===
+            new ArenaPropInstance("PalmTreeTall", "PalmTall1", -44f, 38f),
+            new ArenaPropInstance("PalmTreeTall", "PalmTall2", 44f, -38f),
+            new ArenaPropInstance("PalmTreePotted", "PalmPotted1", -19f, 33f),
+            new ArenaPropInstance("PalmTreePotted", "PalmPotted2", 18f, -33f),
+            new ArenaPropInstance("PalmTreePotted", "PalmPotted3", -42f, -29f),
+            new ArenaPropInstance("BeachBallBlue", "BeachBallBlue", -9f, 12f),
+            new ArenaPropInstance("BeachBallRed", "BeachBallRed", 10f, 10f, -22f),
+            new ArenaPropInstance("BeachBallYellow", "BeachBallYellow", 0f, -15f, 17f),
         };
 
         private static ArenaSpec Spec => new ArenaSpec
