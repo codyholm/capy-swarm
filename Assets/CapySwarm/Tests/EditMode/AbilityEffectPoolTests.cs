@@ -129,13 +129,10 @@ namespace CapySwarm.Tests
         [Test]
         public void ContainerDestroyed_AfterASelfReleasedInstance_ThenAcquireOnAFreshContainer_ReturnsALiveInstance_NoThrow()
         {
-            // This reproduces the round-boundary failure: a DefeatBurst-style instance
-            // self-releases (Release simulates AbilityEffectLifetime's timeout) INTO _inactive, still
-            // parented under the container. The FIXED order is ResetForNewRound (forget the pool's own
-            // bookkeeping) BEFORE the container gets destroyed -- the OLD order (ReleaseAll AFTER
-            // destroy) left that self-released instance's now-destroyed reference stuck in _inactive
-            // forever, so the very next Acquire rented it out and threw MissingReferenceException on
-            // SetPositionAndRotation. This pins the fixed order stays fixed.
+            // This reproduces the round-boundary failure: a DefeatBurst-style instance self-releases
+            // into _inactive while it is still parented under the container. ResetForNewRound must
+            // clear the pool's bookkeeping before the container is destroyed; otherwise the next
+            // Acquire can rent a destroyed reference and throw MissingReferenceException.
             var pool = new AbilityEffectPool();
             pool.SetContainer(_container.transform);
 
