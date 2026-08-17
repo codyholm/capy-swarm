@@ -59,7 +59,8 @@ namespace CapySwarm.Game
                     GameConstants.EndlessMaxSpeedMultiplier);
                 state.LastSpeedIncreaseTime = nextThreshold;
                 _applyBotSpeedMultiplier();
-                _diagnostic($"Endless: Speed increased to {state.CurrentSpeedMultiplier:P0} at t={elapsed:F0}s");
+                _diagnostic(System.FormattableString.Invariant(
+                    $"Endless: Speed increased to {state.CurrentSpeedMultiplier * 100f:F0}% at t={elapsed:F0}s"));
             }
 
             while (elapsed - state.LastPressureRampTime >= GameConstants.EndlessPressureRampInterval)

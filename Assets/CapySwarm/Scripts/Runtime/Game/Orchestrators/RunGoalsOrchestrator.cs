@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CapySwarm.Game;
 using CapySwarm.Types;
 
 namespace CapySwarm.Game.Orchestrators
@@ -58,6 +59,18 @@ namespace CapySwarm.Game.Orchestrators
             {
                 ctx.State.CoinsCollected += RunGoals.CompletionCoinBonus;
                 CapyTestLog.GoalCompleted(frame, t, goal.Id, goal.Target, RunGoals.CompletionCoinBonus);
+                if (DemoReport.IsEnabled)
+                {
+                    DemoReport.AddBalanceEvent(
+                        frame,
+                        t,
+                        "goal_completed",
+                        new Dictionary<string, object>
+                        {
+                            ["goal_id"] = goal.Id,
+                            ["bonus"] = RunGoals.CompletionCoinBonus,
+                        });
+                }
             }
         }
     }

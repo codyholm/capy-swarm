@@ -1,6 +1,7 @@
 namespace CapySwarm.Tests
 {
     using static CapySwarm.Testing.Assertions;
+    using NUnitAssert = NUnit.Framework.Assert;
     using TestSuite = NUnit.Framework.TestFixtureAttribute;
     using TestCase = NUnit.Framework.TestCaseAttribute;
 
@@ -68,6 +69,7 @@ namespace CapySwarm.Tests
         [TestCase]
         public void FoodGrowth_IsOnePerFood()
         {
+            AssertFloat(GameConstants.FoodSpawnRatePerSecond).IsEqual(3f);
             AssertInt(GameConstants.FoodPerSegment).IsEqual(1);
             AssertInt(GameConstants.FoodGrowthAmount).IsEqual(1);
         }
@@ -86,7 +88,7 @@ namespace CapySwarm.Tests
             AssertFloat(GameConstants.AmbientReplacementProtectedRangePx).IsEqual(1400f);
             AssertInt(GameConstants.AmbientCoinMaxCount).IsEqual(100);
             AssertFloat(GameConstants.AmbientCoinSpawnIntervalSeconds).IsEqual(4f);
-            AssertInt(GameConstants.AmbientCoinRequestCount).IsEqual(2);
+            AssertInt(GameConstants.AmbientCoinRequestCount).IsEqual(1);
             AssertInt(GameConstants.ShieldMaxCount).IsEqual(3);
             AssertFloat(GameConstants.ShieldSpawnInterval).IsEqual(20f);
             AssertFloat(GameConstants.RewardCoinExpiryMinimumAgeSeconds).IsEqual(60f);
@@ -125,6 +127,15 @@ namespace CapySwarm.Tests
             // Two steps beyond.
             int tNext2 = GameConstants.GetBattleAbilityScoreThreshold(lastIndex + 2);
             AssertInt(tNext2).IsEqual(last + (2 * GameConstants.BattleAbilityScoreThresholdStepAfterCurve));
+        }
+
+        [TestCase]
+        public void BattleAbilityThresholdCurve_MatchesMediumCandidate()
+        {
+            var expected = new[] { 100, 280, 520, 750, 1010, 1300, 1620, 1970, 2350, 2760 };
+
+            NUnitAssert.AreEqual(expected, GameConstants.BattleAbilityScoreThresholdCurve);
+            AssertInt(GameConstants.BattleAbilityScoreThresholdStepAfterCurve).IsEqual(450);
         }
 
         [TestCase]

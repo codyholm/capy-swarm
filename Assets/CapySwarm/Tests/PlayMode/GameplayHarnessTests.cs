@@ -41,13 +41,17 @@ namespace CapySwarm.Tests
 
             string reportPath = GameplayHarnessSupport.GetReportPathOrFail(rawArgs);
             int runSeconds = GameplayHarnessSupport.GetRunSeconds(rawArgs);
+            bool allowEarlyEnd = GameplayHarnessSupport.AllowEarlyEnd(rawArgs);
 
             var result = new GameplayHarnessSupport.HarnessRunResult();
             yield return GameplayHarnessSupport.RunSeededDemoOnce(rawArgs, runSeconds, reportPath, result);
 
             Assert.IsTrue(File.Exists(reportPath), $"demo report should exist at {reportPath}");
-            GameplayHarnessSupport.AssertReportJsonParses(result.ReportJson, reportPath);
-            GameplayHarnessSupport.AssertRunReachedRequestedDuration(result.ReportJson, reportPath);
+            GameplayHarnessSupport.AssertRunReport(
+                result.ReportJson,
+                rawArgs,
+                reportPath,
+                allowEarlyEnd);
         }
 
         [UnityTest]
@@ -213,6 +217,80 @@ namespace CapySwarm.Tests
         }
 
         [Test]
+        public void EarlyEndFlag_ParsesOnlyTheExplicitHarnessToken()
+        {
+            Assert.IsTrue(GameplayHarnessSupport.AllowEarlyEnd("--demo --demo_allow_early_end"));
+            Assert.IsFalse(GameplayHarnessSupport.AllowEarlyEnd("--demo --demo_no_screenshots"));
+        }
+
+        [Test]
+        public void RunCompletionValidator_AcceptsGameOverOnlyWithCompleteSummary()
+        {
+            string report = BuildRunReportFixture(
+                runSeconds: 50,
+                reachedSeconds: 12,
+                endReason: "game_over",
+                includeFinalSummary: true);
+
+            Assert.DoesNotThrow(() => GameplayHarnessSupport.AssertRunReachedRequestedDuration(
+                report, "fixture", allowEarlyEnd: true));
+            Assert.Throws<AssertionException>(() => GameplayHarnessSupport.AssertRunReachedRequestedDuration(
+                report, "fixture", allowEarlyEnd: false));
+        }
+
+        [Test]
+        public void RunReportValidator_AllowEarlyEnd_AcceptsDurationCompleteWithoutGameOverMetadata()
+        {
+            string report = BuildRunReportFixture(
+                runSeconds: 12,
+                reachedSeconds: 12f,
+                endReason: "duration");
+            string args = "--demo --demo_arena=mall --demo_mode=endless --demo_seed=42 --demo_allow_early_end";
+
+            Assert.DoesNotThrow(() => GameplayHarnessSupport.AssertRunReport(
+                report, args, "fixture", allowEarlyEnd: true));
+        }
+
+        [Test]
+        public void RunCompletionValidator_RejectsGameOverMissingSummaryOrFailures()
+        {
+            string missingSummary = BuildRunReportFixture(
+                runSeconds: 50,
+                reachedSeconds: 12,
+                endReason: "game_over",
+                includeFinalSummary: false);
+            Assert.Throws<AssertionException>(() => GameplayHarnessSupport.AssertRunReachedRequestedDuration(
+                missingSummary, "fixture", allowEarlyEnd: true));
+
+            string withFailures = BuildRunReportFixture(
+                runSeconds: 50,
+                reachedSeconds: 12,
+                endReason: "game_over",
+                includeFinalSummary: true,
+                assertionFailures: 1);
+            Assert.Throws<AssertionException>(() => GameplayHarnessSupport.AssertRunReachedRequestedDuration(
+                withFailures, "fixture", allowEarlyEnd: true));
+        }
+
+        [Test]
+        public void EarlyEndMetadataValidator_RejectsWrongModeOrSeed()
+        {
+            string report = BuildRunReportFixture(
+                runSeconds: 50,
+                reachedSeconds: 12,
+                endReason: "game_over",
+                includeFinalSummary: true);
+            string validArgs = "--demo --demo_arena=mall --demo_mode=endless --demo_seed=42 --demo_allow_early_end";
+            Assert.DoesNotThrow(() => GameplayHarnessSupport.AssertEarlyEndMetadata(report, validArgs, "fixture"));
+
+            string wrongMode = "--demo --demo_arena=mall --demo_mode=arcade --demo_seed=42 --demo_allow_early_end";
+            Assert.Throws<AssertionException>(() => GameplayHarnessSupport.AssertEarlyEndMetadata(report, wrongMode, "fixture"));
+
+            string wrongSeed = "--demo --demo_arena=mall --demo_mode=endless --demo_seed=7 --demo_allow_early_end";
+            Assert.Throws<AssertionException>(() => GameplayHarnessSupport.AssertEarlyEndMetadata(report, wrongSeed, "fixture"));
+        }
+
+        [Test]
         public void RunCompletionValidator_RejectsShortfallJustPastTolerance()
         {
             float reachedSeconds = 12f - (1.5f / 60f);
@@ -256,7 +334,13 @@ namespace CapySwarm.Tests
             Assert.DoesNotThrow(() => GameplayHarnessSupport.AssertRunReachedRequestedDuration(report, "fixture"));
         }
 
-        private static string BuildRunReportFixture(int runSeconds, float reachedSeconds, bool includeSnapshots = true)
+        private static string BuildRunReportFixture(
+            int runSeconds,
+            float reachedSeconds,
+            bool includeSnapshots = true,
+            string endReason = "duration",
+            bool includeFinalSummary = false,
+            int assertionFailures = 0)
         {
             var snapshots = new List<Dictionary<string, object>>();
             if (includeSnapshots)
@@ -277,13 +361,38 @@ namespace CapySwarm.Tests
                 });
             }
 
-            return JsonSerializer.Serialize(new Dictionary<string, object>
+            var report = new Dictionary<string, object>
             {
                 ["version"] = 1,
                 ["run_seconds"] = runSeconds,
                 ["fixed_fps"] = 60,
                 ["snapshots"] = snapshots,
-            });
+                ["end_reason"] = endReason,
+                ["assertion_failures"] = assertionFailures,
+                ["arena"] = "mall",
+                ["mode"] = "endless",
+                ["seed"] = 42,
+            };
+            if (includeFinalSummary)
+            {
+                report["final_summary"] = new Dictionary<string, object>
+                {
+                    ["elapsed_seconds"] = reachedSeconds,
+                    ["player_size"] = 3,
+                    ["max_herd_size"] = 3,
+                    ["bot_count"] = 3,
+                    ["bots_defeated"] = 0,
+                    ["score"] = 0,
+                    ["lives_remaining"] = 2,
+                    ["coin_pickups_collected"] = 0,
+                    ["coins_collected"] = 0,
+                    ["abilities_chosen"] = 0,
+                    ["pressure_level"] = 0,
+                    ["energy_spawn_rate_level"] = 0,
+                    ["speed_multiplier"] = 1f,
+                };
+            }
+            return JsonSerializer.Serialize(report);
         }
 
         private static string BuildPickupProofReducerFixture(
@@ -683,6 +792,18 @@ namespace CapySwarm.Tests
             return enabled;
         }
 
+        public static bool AllowEarlyEnd(string rawArgs)
+        {
+            string[] args = rawArgs?.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                ?? Array.Empty<string>();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--demo_allow_early_end")
+                    return true;
+            }
+            return false;
+        }
+
         public static void AssertReportJsonParses(string json, string path)
         {
             Assert.IsFalse(string.IsNullOrWhiteSpace(json), $"demo report should contain JSON: {path}");
@@ -692,6 +813,28 @@ namespace CapySwarm.Tests
                 Assert.AreEqual(JsonValueKind.Object, doc.RootElement.ValueKind);
                 Assert.IsTrue(doc.RootElement.TryGetProperty("version", out _), "report JSON should carry schema version.");
                 Assert.IsTrue(doc.RootElement.TryGetProperty("snapshots", out _), "report JSON should carry snapshots.");
+            }
+        }
+
+        public static void AssertRunReport(
+            string json,
+            string rawArgs,
+            string path,
+            bool allowEarlyEnd)
+        {
+            AssertReportJsonParses(json, path);
+            if (allowEarlyEnd && IsGameOverReport(json))
+                AssertEarlyEndMetadata(json, rawArgs, path);
+            AssertRunReachedRequestedDuration(json, path, allowEarlyEnd);
+        }
+
+        private static bool IsGameOverReport(string json)
+        {
+            using (JsonDocument doc = JsonDocument.Parse(json))
+            {
+                return doc.RootElement.TryGetProperty("end_reason", out JsonElement endReason) &&
+                    endReason.ValueKind == JsonValueKind.String &&
+                    endReason.GetString() == "game_over";
             }
         }
 
@@ -708,11 +851,32 @@ namespace CapySwarm.Tests
         /// that is about 0.017s, roughly 0.14% of the shortest documented 12-second run -- far
         /// too small to hide a materially truncated run.
         /// </summary>
-        public static void AssertRunReachedRequestedDuration(string json, string path)
+        public static void AssertRunReachedRequestedDuration(
+            string json,
+            string path,
+            bool allowEarlyEnd = false)
         {
             using (JsonDocument doc = JsonDocument.Parse(json))
             {
                 JsonElement root = doc.RootElement;
+
+                string endReason = root.TryGetProperty("end_reason", out JsonElement endReasonElement)
+                    ? endReasonElement.GetString()
+                    : null;
+                if (allowEarlyEnd && endReason == "game_over")
+                {
+                    Assert.IsTrue(root.TryGetProperty("final_summary", out JsonElement summary),
+                        $"game-over report must carry final_summary: {path}");
+                    Assert.AreEqual(JsonValueKind.Object, summary.ValueKind,
+                        $"game-over report final_summary must be an object: {path}");
+                    Assert.IsTrue(root.TryGetProperty("assertion_failures", out JsonElement failures),
+                        $"game-over report must carry assertion_failures: {path}");
+                    Assert.AreEqual(0, failures.GetInt32(),
+                        $"game-over report must carry zero assertion failures: {path}");
+                    return;
+                }
+                Assert.AreNotEqual("game_over", endReason,
+                    $"demo run ended in game_over without an explicit early-end allowance: {path}");
 
                 Assert.IsTrue(root.TryGetProperty("run_seconds", out JsonElement runSecondsElement),
                     $"demo report should carry run_seconds: {path}");
@@ -750,6 +914,69 @@ namespace CapySwarm.Tests
                     $"but its last snapshot only reached {maxTSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s " +
                     $"(short by {shortfall.ToString("0.###", CultureInfo.InvariantCulture)}s, " +
                     $"tolerance {tolerance.ToString("0.###", CultureInfo.InvariantCulture)}s at {fixedFps} fps).");
+            }
+        }
+
+        public static void AssertEarlyEndMetadata(string json, string rawArgs, string path)
+        {
+            using (JsonDocument doc = JsonDocument.Parse(json))
+            {
+                JsonElement root = doc.RootElement;
+                Assert.IsTrue(root.TryGetProperty("end_reason", out JsonElement reasonElement),
+                    $"early-end report should carry end_reason: {path}");
+                Assert.AreEqual("game_over", reasonElement.GetString(),
+                    $"--allow-early-end is only valid for a measured game_over report: {path}");
+
+                Assert.IsTrue(root.TryGetProperty("final_summary", out JsonElement summary),
+                    $"early-end report should carry final_summary: {path}");
+                Assert.AreEqual(JsonValueKind.Object, summary.ValueKind,
+                    $"early-end final_summary should be an object: {path}");
+
+                Assert.IsTrue(root.TryGetProperty("assertion_failures", out JsonElement failures),
+                    $"early-end report should carry assertion_failures: {path}");
+                Assert.AreEqual(0, failures.GetInt32(),
+                    $"early-end report should carry zero assertion failures: {path}");
+
+                string[] requiredSummaryFields =
+                {
+                    "elapsed_seconds", "player_size", "max_herd_size", "bot_count", "bots_defeated",
+                    "score", "lives_remaining", "coin_pickups_collected", "coins_collected",
+                    "abilities_chosen", "pressure_level", "energy_spawn_rate_level", "speed_multiplier",
+                };
+                for (int i = 0; i < requiredSummaryFields.Length; i++)
+                {
+                    Assert.IsTrue(summary.TryGetProperty(requiredSummaryFields[i], out _),
+                        $"early-end final_summary missing {requiredSummaryFields[i]}: {path}");
+                }
+
+                DemoMode.ArgsProvider = new CapyDemoArgsProvider(() => rawArgs);
+                ArenaId? expectedArena = DemoMode.GetArenaOverride();
+                GameMode? expectedMode = DemoMode.GetModeOverride();
+                int? expectedSeed = DemoMode.GetSeed();
+                DemoMode.ArgsProvider = null;
+
+                Assert.IsTrue(expectedMode.HasValue && expectedMode.Value == GameMode.Endless,
+                    "--allow-early-end is only valid for Battle (endless) runs.");
+                if (expectedArena.HasValue)
+                {
+                    Assert.IsTrue(root.TryGetProperty("arena", out JsonElement arenaElement));
+                    Assert.AreEqual(expectedArena.Value.ToString().ToLowerInvariant(), arenaElement.GetString(),
+                        $"early-end report arena metadata does not match the requested arena: {path}");
+                }
+                if (expectedMode.HasValue)
+                {
+                    Assert.IsTrue(root.TryGetProperty("mode", out JsonElement modeElement));
+                    Assert.AreEqual(expectedMode.Value.ToString().ToLowerInvariant(), modeElement.GetString(),
+                        $"early-end report mode metadata does not match the requested mode: {path}");
+                }
+
+                Assert.IsTrue(root.TryGetProperty("seed", out JsonElement seedElement));
+                if (expectedSeed.HasValue)
+                    Assert.AreEqual(expectedSeed.Value, seedElement.GetInt32(),
+                        $"early-end report seed metadata does not match the requested seed: {path}");
+                else
+                    Assert.AreEqual("none", seedElement.GetString(),
+                        $"early-end report should mark an unspecified seed as none: {path}");
             }
         }
 
@@ -1224,6 +1451,7 @@ namespace CapySwarm.Tests
             ClearCollectionField("_snapshots");
             ClearCollectionField("_abilityPicks");
             ClearCollectionField("_abilityEvents");
+            ClearCollectionField("_balanceEvents");
             ClearCollectionField("_pickupEvents");
             ClearCollectionField("_failures");
         }

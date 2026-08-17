@@ -52,8 +52,8 @@ namespace CapySwarm.Tests
 
         [TestCase(PickupStreamId.Food, GameMode.Arcade, true, 3, 1f, 1)]
         [TestCase(PickupStreamId.Food, GameMode.Endless, true, 3, 1f, 1)]
-        [TestCase(PickupStreamId.AmbientCoin, GameMode.Arcade, true, 100, 4f, 2)]
-        [TestCase(PickupStreamId.AmbientCoin, GameMode.Endless, true, 100, 4f, 2)]
+        [TestCase(PickupStreamId.AmbientCoin, GameMode.Arcade, true, 100, 4f, 1)]
+        [TestCase(PickupStreamId.AmbientCoin, GameMode.Endless, true, 100, 4f, 1)]
         [TestCase(PickupStreamId.Shield, GameMode.Arcade, true, 3, 20f, 1)]
         [TestCase(PickupStreamId.Shield, GameMode.Endless, true, 3, 20f, 1)]
         [TestCase(PickupStreamId.Energy, GameMode.Arcade, false, 8, 8f, 1)]
@@ -105,7 +105,7 @@ namespace CapySwarm.Tests
         }
 
         [TestCase(PickupStreamId.Food, GameMode.Arcade, 1)]
-        [TestCase(PickupStreamId.AmbientCoin, GameMode.Arcade, 2)]
+        [TestCase(PickupStreamId.AmbientCoin, GameMode.Arcade, 1)]
         [TestCase(PickupStreamId.Shield, GameMode.Arcade, 1)]
         [TestCase(PickupStreamId.Energy, GameMode.Endless, 1)]
         public void DueUnderCap_SpawnsConfiguredQuantity(
@@ -323,12 +323,12 @@ namespace CapySwarm.Tests
         }
 
         [Test]
-        public void AmbientCoinOpportunity_UsesCapacityThenReplacementAndCommitsBothUnits()
+        public void AmbientCoinOpportunity_UsesCapacityThenReplacementAndCommitsOneUnit()
         {
             GameContext ctx = CreateContext(GameMode.Arcade);
             PickupStreamDefinition coin = ctx.GetPickupStreamDefinition(PickupStreamId.AmbientCoin);
             Pickup eligible = null;
-            for (int i = 0; i < coin.Cap - 1; i++)
+            for (int i = 0; i < coin.Cap; i++)
             {
                 Pickup pickup = AcquireAmbient(PickupType.Coin, new Vector2(100f, 100f), 20f);
                 if (i == 0)
@@ -345,25 +345,25 @@ namespace CapySwarm.Tests
             Assert.AreEqual(0, ctx.PickupStreams.GetPending(PickupStreamId.AmbientCoin));
             Assert.AreEqual(0f, eligible.AgeSeconds);
             Assert.AreEqual(1, ctx.ReplacementPolicyInvocationCount,
-                "After the first requested unit fills capacity, the second uses one replacement pass.");
+                "A requested unit at capacity uses one replacement pass.");
         }
 
         [Test]
-        public void PendingFrames_DoNotScanAndNextBoundaryCoalescesAtRequestCount()
+        public void PendingFrames_DoNotScanAndNextBoundaryUsesSingleRequest()
         {
             GameContext ctx = CreateContext(GameMode.Arcade);
             PickupStreamDefinition coin = ctx.GetPickupStreamDefinition(PickupStreamId.AmbientCoin);
             FillStreamToCap(ctx, coin, includeEligible: false);
 
             _orchestrator.UpdateSpawning(ctx, 4f);
-            Assert.AreEqual(2, ctx.PickupStreams.GetPending(PickupStreamId.AmbientCoin));
+            Assert.AreEqual(1, ctx.PickupStreams.GetPending(PickupStreamId.AmbientCoin));
             Assert.AreEqual(1, ctx.ReplacementPolicyInvocationCount);
 
             _orchestrator.UpdateSpawning(ctx, 2f);
             Assert.AreEqual(1, ctx.ReplacementPolicyInvocationCount);
 
             _orchestrator.UpdateSpawning(ctx, 2f);
-            Assert.AreEqual(2, ctx.PickupStreams.GetPending(PickupStreamId.AmbientCoin));
+            Assert.AreEqual(1, ctx.PickupStreams.GetPending(PickupStreamId.AmbientCoin));
             Assert.AreEqual(2, ctx.ReplacementPolicyInvocationCount);
         }
 
@@ -387,12 +387,12 @@ namespace CapySwarm.Tests
             int normalSpawned = (int)attempt["normal_spawned"];
             int replaced = (int)attempt["replaced"];
             int pendingAfter = (int)attempt["pending_after"];
-            Assert.AreEqual(2, (int)attempt["pending_before"]);
-            Assert.AreEqual(2, (int)attempt["new_request"]);
-            Assert.AreEqual(2, attempted);
+            Assert.AreEqual(1, (int)attempt["pending_before"]);
+            Assert.AreEqual(1, (int)attempt["new_request"]);
+            Assert.AreEqual(1, attempted);
             Assert.AreEqual(0, normalSpawned);
             Assert.AreEqual(1, replaced);
-            Assert.AreEqual(1, pendingAfter);
+            Assert.AreEqual(0, pendingAfter);
             Assert.AreEqual(attempted, normalSpawned + replaced + pendingAfter);
             Assert.AreEqual("none", attempt["normal_positions"]);
             Assert.AreNotEqual("none", attempt["replacement_positions"]);

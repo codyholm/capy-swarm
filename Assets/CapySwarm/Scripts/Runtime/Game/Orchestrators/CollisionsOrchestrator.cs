@@ -41,7 +41,7 @@ namespace CapySwarm.Game.Orchestrators
         // ==================== FRAME STEP 10: player collisions ====================
         public void CheckPlayerCollisions(GameContext ctx)
         {
-            if (ctx?.PlayerHerd == null || ctx.State == null) return;
+            if (ctx?.PlayerHerd == null || ctx.State == null || ctx.State.IsGameOver) return;
 
             // Cache player segment positions once per frame for all collision checks.
             ctx.PlayerHerd.GetSegmentPositions(ctx.PlayerSegments);
@@ -58,6 +58,9 @@ namespace CapySwarm.Game.Orchestrators
 
             if (!ctx.UsePhysicsObstacles)
                 CheckObstacleCollisions(ctx, playerPos, leaderRadius);
+
+            if (ctx.State.IsGameOver)
+                return;
 
             CheckBotBattles(ctx, playerPos);
         }
@@ -110,6 +113,18 @@ namespace CapySwarm.Game.Orchestrators
             }
 
             CapyTestLog.Pickup("food", source, ctx.PlayerHerd.TotalSize);
+            if (source != "player" && DemoReport.IsEnabled)
+            {
+                DemoReport.AddBalanceEvent(
+                    ctx.DemoFrameCount,
+                    state.ElapsedTime,
+                    "ability_food_tick",
+                    new Dictionary<string, object>
+                    {
+                        ["source"] = source,
+                        ["resulting_herd_size"] = ctx.PlayerHerd.TotalSize,
+                    });
+            }
         }
 
         private void CheckCoinCollisions(GameContext ctx, float pickupRadius)
@@ -227,10 +242,23 @@ namespace CapySwarm.Game.Orchestrators
                     if (state.Mode == GameMode.Endless && ctx.PlayerHerd.TotalSize <= 1)
                     {
                         state.LivesRemaining--;
+                        AddLifeLostEvent(ctx, "obstacle");
                         if (state.LivesRemaining > 0)
                         {
                             Vector2 safe = SpawnHelper.FindSafeSpawnNearCenter(state.ArenaConfig, 40f, 30f);
                             ctx.PlayerHerd.SetLeaderPosition(safe);
+                        }
+                        else
+                        {
+                            // Physics contacts arrive inside a Rigidbody2D callback, where ending
+                            // the round would re-enter UI, persistence, audio, and movement work.
+                            // LivesRemaining == 0 is finalized by frame step 6 on the next fixed
+                            // update. Polled obstacles are already inside the frame loop and can
+                            // finish immediately so no later simulation work runs this step.
+                            ApplyPlayerObstacleKnockback(ctx, obstaclePosPx);
+                            if (!ctx.UsePhysicsObstacles)
+                                InvokeEndRound(ctx);
+                            return;
                         }
                     }
                 }
@@ -306,6 +334,9 @@ namespace CapySwarm.Game.Orchestrators
                             if (state.Mode == GameMode.Endless)
                             {
                                 state.LivesRemaining--;
+                                AddLifeLostEvent(ctx, "battle");
+                                AddBattleResolvedEvent(ctx, bot, playerSizeBefore, botSizeBefore, playerDelta, botDelta);
+                                DemoReport.Inc("total_battles");
                                 if (state.LivesRemaining > 0)
                                 {
                                     Vector2 safe = SpawnHelper.FindSafeSpawnNearCenter(state.ArenaConfig, 40f, 30f);
@@ -314,6 +345,11 @@ namespace CapySwarm.Game.Orchestrators
                                 }
                             }
 
+                            if (state.Mode != GameMode.Endless)
+                            {
+                                AddBattleResolvedEvent(ctx, bot, playerSizeBefore, botSizeBefore, playerDelta, botDelta);
+                                DemoReport.Inc("total_battles");
+                            }
                             InvokeEndRound(ctx);
                             return;
                         }
@@ -341,6 +377,7 @@ namespace CapySwarm.Game.Orchestrators
                 string battleResult = playerDelta > 0 ? "player_won" : (botDelta > 0 ? "bot_won" : "draw");
                 CapyTestLog.Battle(playerSizeBefore, ctx.PlayerHerd.TotalSize, botSizeBefore, bot.TotalSize, battleResult);
                 DemoReport.Inc("total_battles");
+                AddBattleResolvedEvent(ctx, bot, playerSizeBefore, botSizeBefore, playerDelta, botDelta);
 
                 if (BattleHelper.IsDefeated(bot.TotalSize))
                     HandleBotDefeated(ctx, bot, botSizeBefore);
@@ -415,6 +452,8 @@ namespace CapySwarm.Game.Orchestrators
         // ==================== FRAME STEP 10b: bots eat food ====================
         public void CheckBotFoodCollisions(GameContext ctx)
         {
+            if (ctx?.State == null || ctx.State.IsGameOver) return;
+
             var bots = ctx.BotManager?.Bots;
             if (bots == null || bots.Count == 0) return;
 
@@ -500,16 +539,19 @@ namespace CapySwarm.Game.Orchestrators
             var state = ctx.State;
             bool absorbed = false;
             bool refreshAfterAbsorb = false;
+            string provider = null;
 
             if (state.HasActiveShield)
             {
                 state.HasActiveShield = false;
                 absorbed = true;
                 refreshAfterAbsorb = true;
+                provider = "pickup_shield";
             }
             else if (ctx.Abilities?.TryConsumeBubbleGuardCharge() ?? false)
             {
                 absorbed = true;
+                provider = "bubble_guard";
             }
 
             if (!absorbed)
@@ -520,7 +562,67 @@ namespace CapySwarm.Game.Orchestrators
 
             if (refreshAfterAbsorb)
                 RefreshShieldVisual(ctx);
+            if (DemoReport.IsEnabled)
+            {
+                DemoReport.AddBalanceEvent(
+                    ctx.DemoFrameCount,
+                    state.ElapsedTime,
+                    "incoming_hit_absorbed",
+                    new Dictionary<string, object>
+                    {
+                        ["cause"] = source,
+                        ["provider"] = provider,
+                    });
+            }
             return true;
+        }
+
+        private static void AddLifeLostEvent(GameContext ctx, string cause)
+        {
+            if (!DemoReport.IsEnabled || ctx?.State == null)
+                return;
+
+            DemoReport.AddBalanceEvent(
+                ctx.DemoFrameCount,
+                ctx.State.ElapsedTime,
+                "life_lost",
+                new Dictionary<string, object>
+                {
+                    ["cause"] = cause,
+                    ["remaining_lives"] = ctx.State.LivesRemaining,
+                });
+        }
+
+        private static void AddBattleResolvedEvent(
+            GameContext ctx,
+            HerdView bot,
+            int playerSizeBefore,
+            int botSizeBefore,
+            int playerDelta,
+            int botDelta)
+        {
+            if (!DemoReport.IsEnabled || ctx?.State == null || bot == null)
+                return;
+
+            int playerSizeAfter = ctx.PlayerHerd != null
+                ? ctx.PlayerHerd.TotalSize
+                : playerSizeBefore + playerDelta;
+            string result = playerDelta > 0 ? "player_won" : (botDelta > 0 ? "bot_won" : "draw");
+            DemoReport.AddBalanceEvent(
+                ctx.DemoFrameCount,
+                ctx.State.ElapsedTime,
+                "battle_resolved",
+                new Dictionary<string, object>
+                {
+                    ["player_size_before"] = playerSizeBefore,
+                    ["player_size_after"] = playerSizeAfter,
+                    ["bot_size_before"] = botSizeBefore,
+                    ["bot_size_after"] = bot.TotalSize,
+                    ["result"] = result,
+                    ["enemy_type"] = bot.EnemyType.HasValue
+                        ? bot.EnemyType.Value.ToString().ToLowerInvariant()
+                        : "unknown",
+                });
         }
 
         /// <summary><c>internal static</c> so AbilitiesOrchestrator's

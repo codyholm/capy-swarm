@@ -33,9 +33,18 @@ namespace CapySwarm.Game.Orchestrators
 
             int finalPlayerSize = ctx.PlayerHerd != null ? ctx.PlayerHerd.TotalSize : 0;
             int finalBotCount = ctx.BotManager != null ? ctx.BotManager.Count : 0;
+            bool endedEarly = ctx.State != null &&
+                ctx.State.IsGameOver &&
+                ctx.State.ElapsedTime < ctx.DemoRunSeconds;
+            string endReason = endedEarly ? "game_over" : "duration";
 
             EmitSnapshot(ctx);
-            DemoReport.Write(finalPlayerSize, finalBotCount);
+            Dictionary<string, object> finalSummary = null;
+            if (DemoReport.IsEnabled)
+            {
+                finalSummary = BuildFinalSummary(ctx, finalPlayerSize, finalBotCount);
+            }
+            DemoReport.Write(finalPlayerSize, finalBotCount, endReason, finalSummary);
 
             if (DemoReport.IsEnabled)
                 CapyTestLog.Report(DemoReport.Path, "json");
@@ -69,6 +78,15 @@ namespace CapySwarm.Game.Orchestrators
             int pressureLevel = ctx.State != null ? ctx.State.PressureLevel : 0;
             int energySpawnRateLevel = ctx.State != null ? ctx.State.EnergySpawnRateLevel : 0;
             float speedMultiplier = ctx.State != null ? ctx.State.CurrentSpeedMultiplier : 1.0f;
+            int livesRemaining = ctx.State != null ? ctx.State.LivesRemaining : 0;
+            int maxHerdSize = ctx.State != null ? ctx.State.MaxHerdSize : playerSize;
+            int botsDefeated = ctx.State != null ? ctx.State.BotsDefeated : 0;
+            int coinPickupsCollected = ctx.State != null ? ctx.State.CoinPickupsCollected : 0;
+            int coinsCollected = ctx.State != null ? ctx.State.CoinsCollected : 0;
+            int foodActive = ctx.ActiveCount(PickupType.Food);
+            int coinActive = ctx.ActiveCount(PickupType.Coin);
+            int shieldActive = ctx.ActiveCount(PickupType.Shield);
+            int energyActive = ctx.ActiveCount(PickupType.Energy);
 
             object botMetrics = null;
             if (ctx.BotManager != null && ctx.BotManager.Bots.Count > 0)
@@ -107,7 +125,44 @@ namespace CapySwarm.Game.Orchestrators
                 pressureLevel,
                 energySpawnRateLevel,
                 speedMultiplier,
-                botMetrics: botMetrics);
+                botMetrics: botMetrics,
+                livesRemaining: livesRemaining,
+                maxHerdSize: maxHerdSize,
+                botsDefeated: botsDefeated,
+                coinPickupsCollected: coinPickupsCollected,
+                coinsCollected: coinsCollected,
+                foodActive: foodActive,
+                coinActive: coinActive,
+                shieldActive: shieldActive,
+                energyActive: energyActive);
+        }
+
+        private static Dictionary<string, object> BuildFinalSummary(
+            GameContext ctx,
+            int finalPlayerSize,
+            int finalBotCount)
+        {
+            int maxHerdSize = ctx.State != null ? ctx.State.MaxHerdSize : finalPlayerSize;
+            int botsDefeated = ctx.State != null ? ctx.State.BotsDefeated : 0;
+            int score = ctx.State != null && ctx.State.FinalScore.HasValue
+                ? ctx.State.FinalScore.Value
+                : GameConstants.CalculateScore(maxHerdSize, botsDefeated);
+            return new Dictionary<string, object>
+            {
+                ["elapsed_seconds"] = ctx.State != null ? ctx.State.ElapsedTime : 0f,
+                ["player_size"] = finalPlayerSize,
+                ["max_herd_size"] = maxHerdSize,
+                ["bot_count"] = finalBotCount,
+                ["bots_defeated"] = botsDefeated,
+                ["score"] = score,
+                ["lives_remaining"] = ctx.State != null ? ctx.State.LivesRemaining : 0,
+                ["coin_pickups_collected"] = ctx.State != null ? ctx.State.CoinPickupsCollected : 0,
+                ["coins_collected"] = ctx.State != null ? ctx.State.CoinsCollected : 0,
+                ["abilities_chosen"] = ctx.State != null ? ctx.State.AbilitiesChosen : 0,
+                ["pressure_level"] = ctx.State != null ? ctx.State.PressureLevel : 0,
+                ["energy_spawn_rate_level"] = ctx.State != null ? ctx.State.EnergySpawnRateLevel : 0,
+                ["speed_multiplier"] = ctx.State != null ? ctx.State.CurrentSpeedMultiplier : 1f,
+            };
         }
     }
 }

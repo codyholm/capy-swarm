@@ -18,7 +18,7 @@ namespace CapySwarm.Tests
     /// ability_rerolled/ability_picked). Follows the
     /// AbilitiesOrchestratorWiringTests pattern: load the real Game scene, drive real FixedUpdate
     /// frames, assert observable effects (the "silent no-op" trap these tests keep guarding
-    /// against — a missed wire-up here would show as "score crosses 60, nothing happens").
+    /// against — a missed wire-up here would show as "score crosses the live threshold, nothing happens").
     /// </summary>
     [TestFixture]
     public sealed class AbilityChoiceOverlayFlowTests
@@ -71,12 +71,19 @@ namespace CapySwarm.Tests
                 yield return SceneManager.UnloadSceneAsync(gameScene);
         }
 
-        /// <summary>Forces the live battle score past the round's first threshold (60) without waiting
-        /// for real gameplay — GetCurrentBattleScore reads MaxHerdSize/BotsDefeated live (no cached
-        /// RoundState.BattleScore field exists).</summary>
-        private void ForceScoreAboveFirstThreshold()
+        /// <summary>Forces the live battle score to the round's current threshold without waiting
+        /// for real gameplay. The herd-size component is derived after accounting for any current
+        /// bot-defeat score, so this fixture follows the configured threshold curve.</summary>
+        private void ForceScoreAboveCurrentThreshold()
         {
-            _ctx.State.MaxHerdSize = 10; // 10 * ScoreHerdSizeMultiplier(10) = 100 >= NextAbilityScoreThreshold(60)
+            int requiredScore = _ctx.State.NextAbilityScoreThreshold -
+                (_ctx.State.BotsDefeated * GameConstants.ScoreBotDefeatedMultiplier);
+            if (requiredScore < 0)
+                requiredScore = 0;
+
+            int requiredHerdSize = (requiredScore + GameConstants.ScoreHerdSizeMultiplier - 1) /
+                GameConstants.ScoreHerdSizeMultiplier;
+            _ctx.State.MaxHerdSize = requiredHerdSize < 1 ? 1 : requiredHerdSize;
         }
 
         // ==================== threshold trigger + pause ====================
@@ -84,7 +91,7 @@ namespace CapySwarm.Tests
         [UnityTest]
         public IEnumerator ThresholdCrossing_OpensOverlayPausesRoundAndRollsThreeChoices()
         {
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             Assert.IsTrue(_controller.IsPaused, "crossing the threshold must pause the round.");
@@ -99,7 +106,7 @@ namespace CapySwarm.Tests
         {
             int eventsBefore = DemoReport.GetCounter("ability_events");
 
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             Assert.AreEqual(eventsBefore + 2, DemoReport.GetCounter("ability_events"),
@@ -111,7 +118,7 @@ namespace CapySwarm.Tests
         [UnityTest]
         public IEnumerator ThresholdCrossing_DoesNotReopenWhileAlreadyChoosing()
         {
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             var firstChoices = new List<AbilityId>(_controller.Abilities.CurrentChoices);
@@ -127,7 +134,7 @@ namespace CapySwarm.Tests
         [UnityTest]
         public IEnumerator PickAbility_ClosesOverlayResumesRoundAndAppliesTier()
         {
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             AbilityId picked = _controller.Abilities.CurrentChoices[0];
@@ -145,7 +152,7 @@ namespace CapySwarm.Tests
         [UnityTest]
         public IEnumerator PickAbility_EmitsAbilityPickedTelemetryAndDemoReportPick()
         {
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             AbilityId picked = _controller.Abilities.CurrentChoices[0];
@@ -175,7 +182,7 @@ namespace CapySwarm.Tests
         [UnityTest]
         public IEnumerator AutoPick_AfterTwentyUnscaledSeconds_DeterministicallyPicksFirstCard()
         {
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             AbilityId firstCard = _controller.AbilityOverlay.CurrentChoices[0];
@@ -194,7 +201,7 @@ namespace CapySwarm.Tests
         [UnityTest]
         public IEnumerator AutoPick_BeforeTheDeadline_DoesNotFire()
         {
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             _controller.AbilityOverlay.TickUnscaled(GameConstants.BattleAbilityAutoPickSeconds - 1f);
@@ -213,7 +220,7 @@ namespace CapySwarm.Tests
             // the only production caller that passes DevWithReroll — see
             // AbilitiesOrchestrator.CurrentOptions's doc comment); open one directly here rather than
             // driving it through DemoLab.
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             bool opened = _controller.Abilities.TryOpenChoiceIfThresholdReached(_ctx, AbilityChoiceOverlayOptions.DevWithReroll);
             Assert.IsTrue(opened);
             // Calling the orchestrator directly (rather than waiting for a FixedUpdate threshold cross)
@@ -245,7 +252,7 @@ namespace CapySwarm.Tests
             _ctx.Abilities.ResetFromState(_ctx.State);
             Assert.IsTrue(_ctx.Abilities.TryGetRuntimeState(AbilityId.SnackToss, out _));
 
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
             Assert.IsTrue(_controller.IsPaused, "the real threshold trigger must pause the round, not just SetPaused tests.");
 
@@ -293,7 +300,7 @@ namespace CapySwarm.Tests
             int thresholdBefore = _ctx.State.NextAbilityScoreThreshold;
             int eventsBefore = DemoReport.GetCounter("ability_events");
 
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             Assert.Greater(_ctx.State.NextAbilityScoreThreshold, thresholdBefore,
@@ -316,7 +323,7 @@ namespace CapySwarm.Tests
             // IsGameOver mid-frame, exactly like production.
             Assert.AreEqual(GameMode.Endless, _ctx.State.Mode, "test assumes the scene's default Endless round.");
             _ctx.State.LivesRemaining = 0;
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
 
             yield return new WaitForFixedUpdate();
 
@@ -329,7 +336,7 @@ namespace CapySwarm.Tests
         public IEnumerator ThresholdCrossing_InArcadeMode_DoesNotOpenOverlay()
         {
             _ctx.State.Mode = GameMode.Arcade;
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
 
             yield return new WaitForFixedUpdate();
 
@@ -344,7 +351,7 @@ namespace CapySwarm.Tests
             var pauseMenu = Object.FindFirstObjectByType<PauseMenu>();
             Assert.IsNotNull(pauseMenu, "the scene must contain a PauseMenu.");
 
-            ForceScoreAboveFirstThreshold();
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
             Assert.IsTrue(_controller.Abilities.IsChoosingAbility, "test setup assumption: a choice must be open.");
             Assert.IsTrue(_controller.IsPaused);

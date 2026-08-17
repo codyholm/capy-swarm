@@ -135,7 +135,7 @@ namespace CapySwarm.Game.Orchestrators
                 arena.MaxFoodCount,
                 SpawnController.GetFoodSpawnIntervalSeconds(
                     arena.FoodSpawnRatePerSecond,
-                    arena.Tuning?.FoodSpawnRateMultiplier ?? 1f),
+                    arena.Tuning?.ResolveFoodSpawnRateMultiplier(State.Mode) ?? 1f),
                 1,
                 GameConstants.AmbientReplacementMinimumAgeSeconds,
                 GameConstants.AmbientReplacementProtectedRangePx);

@@ -221,6 +221,55 @@ namespace CapySwarm.Tests
         }
 
         [Test]
+        public void InitialAndRespawnBots_UseArenaInclusiveStartingSizeRange()
+        {
+            var manager = BuildManager((clearance, avoid, avoidRadius, margin) => new Vector2(500f, 600f));
+            RoundState state = BuildEndlessState();
+            state.ArenaConfig.Tuning = new ArenaTuning
+            {
+                EndlessBotStartingSizeMinOverride = 5,
+                EndlessBotStartingSizeMaxOverride = 5,
+            };
+
+            manager.SpawnInitialBots(state, Vector2.zero, 1f);
+
+            Assert.AreEqual(GameConstants.EndlessInitialBotCount, manager.Count);
+            for (int i = 0; i < manager.Count; i++)
+                Assert.AreEqual(5, manager.Bots[i].TotalSize, $"initial bot {i}");
+
+            HerdView bot = manager.Bots[0];
+            bot.Grow(3);
+            manager.RespawnBot(bot, Vector2.zero);
+
+            Assert.AreEqual(5, bot.TotalSize, "respawn must use the same authored inclusive range");
+        }
+
+        [Test]
+        public void ArcadeBots_IgnoreEndlessStartingSizeOverridesForInitialAndRespawn()
+        {
+            var manager = BuildManager((clearance, avoid, avoidRadius, margin) => new Vector2(500f, 600f));
+            RoundState state = BuildEndlessState();
+            state.Mode = GameMode.Arcade;
+            state.ArenaConfig.Tuning = new ArenaTuning
+            {
+                EndlessBotStartingSizeMinOverride = 1,
+                EndlessBotStartingSizeMaxOverride = 1,
+            };
+
+            manager.SpawnInitialBots(state, Vector2.zero, 1f);
+
+            Assert.AreEqual(GameConstants.ArcadeBaseBotCount, manager.Count);
+            for (int i = 0; i < manager.Count; i++)
+                AssertGlobalStartingSize(manager.Bots[i].TotalSize, $"initial Arcade bot {i}");
+
+            HerdView bot = manager.Bots[0];
+            bot.Grow(10);
+            manager.RespawnBot(bot, Vector2.zero);
+
+            AssertGlobalStartingSize(bot.TotalSize, "respawned Arcade bot");
+        }
+
+        [Test]
         public void RespawnBot_ActivatesWhenPlacementFails()
         {
             var manager = BuildManager(NullSpawn);
@@ -359,6 +408,12 @@ namespace CapySwarm.Tests
                 Assert.IsTrue(bots[i].Visible, $"bot {i} must be visible immediately on activation");
                 Assert.IsTrue(bots[i].IsSpawnProtected, $"bot {i} must receive the common protection window");
             }
+        }
+
+        private static void AssertGlobalStartingSize(int size, string label)
+        {
+            Assert.GreaterOrEqual(size, GameConstants.BotStartingSizeMin, $"{label} below global minimum");
+            Assert.LessOrEqual(size, GameConstants.BotStartingSizeMax, $"{label} above global maximum");
         }
     }
 }

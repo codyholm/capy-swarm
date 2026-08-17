@@ -325,7 +325,11 @@ namespace CapySwarm.Tests
         public IEnumerator DamageBotHerd_NonLethalDamageShrinksBotWithoutDefeat()
         {
             var bots = _ctx.BotManager.Bots;
-            var bot = bots[0]; // GameConstants.BotStartingSizeMin=3, so -1 damage never defeats a fresh bot.
+            var bot = bots[0];
+            int nonLethalSize = GameConstants.HerdMinimumSize + 2;
+            while (bot.TotalSize < nonLethalSize)
+                bot.Grow();
+
             var snapshot = _context.GetBotSnapshots()[0];
             int sizeBefore = bot.TotalSize;
 

@@ -1,6 +1,7 @@
 namespace CapySwarm.Tests
 {
     using System.Collections.Generic;
+    using System.Reflection;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
@@ -160,6 +161,23 @@ namespace CapySwarm.Tests
         }
 
         [Test]
+        public void AbilityFoodTick_EmitsSourceAndResultingHerdSize()
+        {
+            var ctx = BuildContext(out HerdView herd, out _);
+            DemoReport.Enable("memory://ability-food-balance.json");
+            DemoReport.Begin("mall", "endless", seed: 1, runSeconds: 1);
+
+            new CollisionsOrchestrator().ApplyPlayerFoodTick(
+                ctx, herd.LeaderPosition, source: "picnic_patch");
+
+            var events = GetBalanceEvents();
+            Assert.AreEqual(1, events.Count);
+            Assert.AreEqual("ability_food_tick", events[0]["event"]);
+            Assert.AreEqual("picnic_patch", events[0]["source"]);
+            Assert.AreEqual(herd.TotalSize, events[0]["resulting_herd_size"]);
+        }
+
+        [Test]
         public void ProtectedBot_FoodOverlapStillConsumesAndGrowsBot()
         {
             var ctx = BuildContext(out _, out PickupPool pool);
@@ -266,6 +284,13 @@ namespace CapySwarm.Tests
                 if (CollisionHelper.IsWithinRadius(segments[i], point, radius))
                     return true;
             return false;
+        }
+
+        private static List<Dictionary<string, object>> GetBalanceEvents()
+        {
+            FieldInfo field = typeof(DemoReport).GetField(
+                "_balanceEvents", BindingFlags.NonPublic | BindingFlags.Static);
+            return (List<Dictionary<string, object>>)field.GetValue(null);
         }
     }
 }

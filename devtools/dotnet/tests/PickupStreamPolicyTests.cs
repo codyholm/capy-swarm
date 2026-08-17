@@ -50,18 +50,18 @@ namespace CapySwarm.Tests
         }
 
         [Test]
-        public void AmbientCoin_RequestsExactlyTwoAtEachFourSecondBoundaryWithoutCatchUp()
+        public void AmbientCoin_RequestsExactlyOneAtEachFourSecondBoundaryWithoutCatchUp()
         {
             var scheduler = new PickupStreamScheduler();
 
             Assert.That(scheduler.TryBeginOpportunity(AmbientCoin, 3.999f, out _), Is.False);
             Assert.That(scheduler.TryBeginOpportunity(AmbientCoin, 0.001f, out int first), Is.True);
-            Assert.That(first, Is.EqualTo(2));
-            scheduler.ResolveUnits(PickupStreamId.AmbientCoin, 2);
+            Assert.That(first, Is.EqualTo(1));
+            scheduler.ResolveUnits(PickupStreamId.AmbientCoin, 1);
 
             Assert.That(scheduler.TryBeginOpportunity(AmbientCoin, 12.5f, out int second), Is.True);
-            Assert.That(second, Is.EqualTo(2));
-            scheduler.ResolveUnits(PickupStreamId.AmbientCoin, 2);
+            Assert.That(second, Is.EqualTo(1));
+            scheduler.ResolveUnits(PickupStreamId.AmbientCoin, 1);
             Assert.That(scheduler.TryBeginOpportunity(AmbientCoin, 0f, out _), Is.False);
         }
 
@@ -69,13 +69,14 @@ namespace CapySwarm.Tests
         public void Pending_CoalescesByMaximumAndPartialResolutionCommits()
         {
             var scheduler = new PickupStreamScheduler();
+            PickupStreamDefinition twoUnitStream = Create(requestCount: 2);
 
-            Assert.That(scheduler.TryBeginOpportunity(AmbientCoin, 4f, out int first), Is.True);
+            Assert.That(scheduler.TryBeginOpportunity(twoUnitStream, 4f, out int first), Is.True);
             Assert.That(first, Is.EqualTo(2));
             scheduler.ResolveUnits(PickupStreamId.AmbientCoin, 1);
             Assert.That(scheduler.GetPending(PickupStreamId.AmbientCoin), Is.EqualTo(1));
 
-            Assert.That(scheduler.TryBeginOpportunity(AmbientCoin, 4f, out int retry), Is.True);
+            Assert.That(scheduler.TryBeginOpportunity(twoUnitStream, 4f, out int retry), Is.True);
             Assert.That(retry, Is.EqualTo(2));
             Assert.That(scheduler.GetPending(PickupStreamId.AmbientCoin), Is.EqualTo(2));
             Assert.Throws<ArgumentOutOfRangeException>(() => scheduler.ResolveUnits(PickupStreamId.AmbientCoin, 3));
@@ -98,7 +99,7 @@ namespace CapySwarm.Tests
                 Assert.That(scheduler.TryBeginOpportunity(definition, definition.CadenceSeconds, out _), Is.True);
 
             Assert.That(scheduler.GetPending(PickupStreamId.Food), Is.EqualTo(1));
-            Assert.That(scheduler.GetPending(PickupStreamId.AmbientCoin), Is.EqualTo(2));
+            Assert.That(scheduler.GetPending(PickupStreamId.AmbientCoin), Is.EqualTo(1));
             Assert.That(scheduler.GetPending(PickupStreamId.Shield), Is.EqualTo(1));
             Assert.That(scheduler.GetPending(PickupStreamId.Energy), Is.EqualTo(1));
 

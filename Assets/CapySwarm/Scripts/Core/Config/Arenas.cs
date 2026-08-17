@@ -24,7 +24,7 @@ namespace CapySwarm.Config
                 Difficulty = ArenaDifficulty.Easy,
                 RecommendedMode = ArenaRecommendedMode.Both,
                 BackgroundColorHex = "E8E8E8",
-                FoodSpawnRatePerSecond = 4f,
+                FoodSpawnRatePerSecond = GameConstants.FoodSpawnRatePerSecond,
                 MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
@@ -34,7 +34,17 @@ namespace CapySwarm.Config
                     "POV: the mall security cant stop the capy herd",
                     "POV: when the capybaras take over the shopping center"
                 },
-                Tuning = new ArenaTuning { },
+                Tuning = new ArenaTuning
+                {
+                    FoodSpawnRateMultiplier = 1.00f,
+                    BotSpeedMultiplier = 1.00f,
+                    EndlessFoodSpawnRateMultiplierOverride = 1.10f,
+                    EndlessBotSpeedMultiplierOverride = 0.95f,
+                    EndlessBotSpawnIntervalOverride = 75f,
+                    EndlessMaxBotCountOverride = 8,
+                    EndlessBotStartingSizeMinOverride = 2,
+                    EndlessBotStartingSizeMaxOverride = 5,
+                },
                 PrerequisiteArenaId = null,
                 UnlockThreshold = null
             },
@@ -47,7 +57,7 @@ namespace CapySwarm.Config
                 Difficulty = ArenaDifficulty.Normal,
                 RecommendedMode = ArenaRecommendedMode.Both,
                 BackgroundColorHex = "4A4A4A",
-                FoodSpawnRatePerSecond = 4f,
+                FoodSpawnRatePerSecond = GameConstants.FoodSpawnRatePerSecond,
                 MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
@@ -57,7 +67,17 @@ namespace CapySwarm.Config
                     "POV: the capybaras escaped to Ohio",
                     "POV: when the Ohio capybaras form a gang"
                 },
-                Tuning = new ArenaTuning { },
+                Tuning = new ArenaTuning
+                {
+                    FoodSpawnRateMultiplier = 1.00f,
+                    BotSpeedMultiplier = 1.00f,
+                    EndlessFoodSpawnRateMultiplierOverride = 1.00f,
+                    EndlessBotSpeedMultiplierOverride = 1.00f,
+                    EndlessBotSpawnIntervalOverride = 65f,
+                    EndlessMaxBotCountOverride = 9,
+                    EndlessBotStartingSizeMinOverride = 3,
+                    EndlessBotStartingSizeMaxOverride = 6,
+                },
                 PrerequisiteArenaId = ArenaId.Mall,
                 UnlockThreshold = 200
             },
@@ -71,7 +91,7 @@ namespace CapySwarm.Config
                 RecommendedMode = ArenaRecommendedMode.Arcade,
                 UnlockThreshold = 300,
                 BackgroundColorHex = "35b6ff",
-                FoodSpawnRatePerSecond = 4f,
+                FoodSpawnRatePerSecond = GameConstants.FoodSpawnRatePerSecond,
                 MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
@@ -81,7 +101,17 @@ namespace CapySwarm.Config
                     "POV: When capybara cannonballs take over",
                     "POV: Summer ended but the capy party rages on"
                 },
-                Tuning = new ArenaTuning { FoodSpawnRateMultiplier = 1.2f },
+                Tuning = new ArenaTuning
+                {
+                    FoodSpawnRateMultiplier = 1.20f,
+                    BotSpeedMultiplier = 1.00f,
+                    EndlessFoodSpawnRateMultiplierOverride = 1.10f,
+                    EndlessBotSpeedMultiplierOverride = 1.00f,
+                    EndlessBotSpawnIntervalOverride = 60f,
+                    EndlessMaxBotCountOverride = 9,
+                    EndlessBotStartingSizeMinOverride = 3,
+                    EndlessBotStartingSizeMaxOverride = 7,
+                },
                 PrerequisiteArenaId = ArenaId.Ohio
             },
 
@@ -94,7 +124,7 @@ namespace CapySwarm.Config
                 RecommendedMode = ArenaRecommendedMode.Endless,
                 UnlockThreshold = 400,
                 BackgroundColorHex = "e2d46b",
-                FoodSpawnRatePerSecond = 4f,
+                FoodSpawnRatePerSecond = GameConstants.FoodSpawnRatePerSecond,
                 MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
@@ -104,7 +134,17 @@ namespace CapySwarm.Config
                     "POV: The backrooms have never seen capybaras",
                     "POV: This is not a happy place, but the buffet is endless"
                 },
-                Tuning = new ArenaTuning { FoodSpawnRateMultiplier = 0.9f, BotSpeedMultiplier = 1.1f },
+                Tuning = new ArenaTuning
+                {
+                    FoodSpawnRateMultiplier = 0.90f,
+                    BotSpeedMultiplier = 1.10f,
+                    EndlessFoodSpawnRateMultiplierOverride = 0.95f,
+                    EndlessBotSpeedMultiplierOverride = 1.05f,
+                    EndlessBotSpawnIntervalOverride = 55f,
+                    EndlessMaxBotCountOverride = 10,
+                    EndlessBotStartingSizeMinOverride = 4,
+                    EndlessBotStartingSizeMaxOverride = 8,
+                },
                 PrerequisiteArenaId = ArenaId.PoolParty
             },
 
@@ -117,7 +157,7 @@ namespace CapySwarm.Config
                 RecommendedMode = ArenaRecommendedMode.Arcade,
                 UnlockThreshold = 500,
                 BackgroundColorHex = "1a1a2e",
-                FoodSpawnRatePerSecond = 4f,
+                FoodSpawnRatePerSecond = GameConstants.FoodSpawnRatePerSecond,
                 MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
@@ -127,7 +167,17 @@ namespace CapySwarm.Config
                     "POV: When capybaras discover street food",
                     "POV: A peaceful evening turned into a capy convention"
                 },
-                Tuning = new ArenaTuning { FoodSpawnRateMultiplier = 1.1f },
+                Tuning = new ArenaTuning
+                {
+                    FoodSpawnRateMultiplier = 1.10f,
+                    BotSpeedMultiplier = 1.00f,
+                    EndlessFoodSpawnRateMultiplierOverride = 1.05f,
+                    EndlessBotSpeedMultiplierOverride = 1.05f,
+                    EndlessBotSpawnIntervalOverride = 55f,
+                    EndlessMaxBotCountOverride = 10,
+                    EndlessBotStartingSizeMinOverride = 4,
+                    EndlessBotStartingSizeMaxOverride = 8,
+                },
                 PrerequisiteArenaId = ArenaId.Backrooms
             },
 
@@ -140,7 +190,7 @@ namespace CapySwarm.Config
                 RecommendedMode = ArenaRecommendedMode.Endless,
                 UnlockThreshold = 600,
                 BackgroundColorHex = "3d2817",
-                FoodSpawnRatePerSecond = 4f,
+                FoodSpawnRatePerSecond = GameConstants.FoodSpawnRatePerSecond,
                 MaxFoodCount = 60,
                 PovTemplates = new[]
                 {
@@ -150,7 +200,17 @@ namespace CapySwarm.Config
                     "POV: Capybaras fear nothing, especially not volcanoes",
                     "POV: Welcome to the most dangerous capy dinner party"
                 },
-                Tuning = new ArenaTuning { FoodSpawnRateMultiplier = 0.9f, BotSpeedMultiplier = 1.1f },
+                Tuning = new ArenaTuning
+                {
+                    FoodSpawnRateMultiplier = 0.90f,
+                    BotSpeedMultiplier = 1.10f,
+                    EndlessFoodSpawnRateMultiplierOverride = 0.90f,
+                    EndlessBotSpeedMultiplierOverride = 1.10f,
+                    EndlessBotSpawnIntervalOverride = 50f,
+                    EndlessMaxBotCountOverride = 10,
+                    EndlessBotStartingSizeMinOverride = 5,
+                    EndlessBotStartingSizeMaxOverride = 9,
+                },
                 PrerequisiteArenaId = ArenaId.NightMarket
             },
 

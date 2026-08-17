@@ -104,7 +104,7 @@ namespace CapySwarm.Tests
                     AbilityChoiceSystem.Apply(_ctx.State, other);
             }
 
-            _ctx.State.MaxHerdSize = 10; // crosses the first battle-ability score threshold (60)
+            ForceScoreAboveCurrentThreshold();
             yield return new WaitForFixedUpdate();
 
             Assert.IsTrue(_controller.AbilityOverlay.IsVisible, "setup sanity: the overlay must be open.");
@@ -118,6 +118,18 @@ namespace CapySwarm.Tests
             Assert.IsTrue(card.Frame.gameObject.activeSelf, "a 2->3 evolution pick must show the tinted frame.");
             StringAssert.StartsWith("Snack Volley\n", card.Label.text, "the evolution card must lead with the stage name.");
             StringAssert.Contains("EVOLVE: Snack Volley", card.Label.text);
+        }
+
+        private void ForceScoreAboveCurrentThreshold()
+        {
+            int requiredScore = _ctx.State.NextAbilityScoreThreshold -
+                (_ctx.State.BotsDefeated * GameConstants.ScoreBotDefeatedMultiplier);
+            if (requiredScore < 0)
+                requiredScore = 0;
+
+            int requiredHerdSize = (requiredScore + GameConstants.ScoreHerdSizeMultiplier - 1) /
+                GameConstants.ScoreHerdSizeMultiplier;
+            _ctx.State.MaxHerdSize = requiredHerdSize < 1 ? 1 : requiredHerdSize;
         }
 
         private static AbilityCardView GetCard(AbilityChoiceOverlayController overlay, int index)

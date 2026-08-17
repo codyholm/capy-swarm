@@ -20,6 +20,8 @@ namespace CapySwarm.Game
         // ==================== STATE ====================
         private readonly List<HerdView> _bots = new List<HerdView>();
         private Rect _boundsUnits = ArenaDefinition.DefaultWorldBoundsUnits;
+        private static readonly ArenaTuning DefaultArenaTuning = new ArenaTuning();
+        private ArenaTuning _activeArenaTuning = DefaultArenaTuning;
 
         // ==================== PROPERTIES ====================
         public int Count => _bots.Count;
@@ -51,9 +53,26 @@ namespace CapySwarm.Game
             return enemyTypes[index];
         }
 
+        private void SetActiveArenaTuning(RoundState state)
+        {
+            _activeArenaTuning = state?.Mode == GameMode.Endless
+                ? state.ArenaConfig?.Tuning ?? DefaultArenaTuning
+                : DefaultArenaTuning;
+        }
+
+        private int RollStartingSize()
+        {
+            var range = _activeArenaTuning.ResolveEndlessBotStartingSizeRange(
+                GameConstants.BotStartingSizeMin,
+                GameConstants.BotStartingSizeMax);
+            return Mathf.Max(1, GameRng.RangeInclusive(range.Min, range.Max));
+        }
+
         public void SpawnInitialBots(RoundState state, Vector2 playerPos, float arenaBotSpeedMultiplier)
         {
             if (_botScene == null || _container == null) return;
+
+            SetActiveArenaTuning(state);
 
             int arenaIndex = (int)state.ArenaId;
             int botCount = GetInitialBotCountForState(state);
@@ -99,6 +118,8 @@ namespace CapySwarm.Game
             if (_botScene == null || _container == null) return;
             if (state?.ArenaConfig == null) return;
 
+            SetActiveArenaTuning(state);
+
             var bounds = new Rect(0, 0, state.ArenaConfig.Width, state.ArenaConfig.Height);
             int spawnCount = Math.Max(1, count);
 
@@ -112,6 +133,8 @@ namespace CapySwarm.Game
         {
             if (_botScene == null || _container == null) return;
             if (state?.ArenaConfig == null) return;
+
+            SetActiveArenaTuning(state);
 
             var enemyTypes = state.ArenaConfig.EnemyTypes;
             if (enemyTypes == null || enemyTypes.Length == 0)
@@ -182,8 +205,7 @@ namespace CapySwarm.Game
             if (enemyType.HasValue)
                 bot.SetEnemyType(enemyType.Value);
 
-            int targetSize = GameRng.RangeInclusive(GameConstants.BotStartingSizeMin, GameConstants.BotStartingSizeMax + 1);
-            targetSize = Mathf.Max(1, targetSize);
+            int targetSize = RollStartingSize();
 
             bot.SetBounds(_boundsUnits, BotBoundsMarginUnits);
             bot.SetMoveSpeedPx(GameConstants.BotSpeed * GameConstants.BaseEnemySpeedMultiplier * speedMultiplier * arenaBotSpeedMultiplier);
@@ -201,6 +223,8 @@ namespace CapySwarm.Game
         {
             if (_botScene == null || _container == null) return;
 
+            SetActiveArenaTuning(state);
+
             var avoidPoints = new List<Vector2> { playerPos };
             var pos = _getSpawnPoint(50f, avoidPoints, 150f, 150f);
 
@@ -214,6 +238,8 @@ namespace CapySwarm.Game
         {
             if (_botScene == null || _container == null) return;
             if (state?.ArenaConfig?.EnemyTypes == null || state.ArenaConfig.EnemyTypes.Length == 0) return;
+
+            SetActiveArenaTuning(state);
 
             var bounds = new Rect(0, 0, state.ArenaConfig.Width, state.ArenaConfig.Height);
             var enemyTypes = state.ArenaConfig.EnemyTypes;
@@ -242,7 +268,7 @@ namespace CapySwarm.Game
             if (pos.HasValue)
             {
                 bot.SetLeaderPosition(pos.Value);
-                int targetSize = GameRng.RangeInclusive(GameConstants.BotStartingSizeMin, GameConstants.BotStartingSizeMax + 1);
+                int targetSize = RollStartingSize();
 
                 // Shrink if too big (e.g., defeated bot was larger than target).
                 while (bot.TotalSize > targetSize && bot.FollowerCount > 0)

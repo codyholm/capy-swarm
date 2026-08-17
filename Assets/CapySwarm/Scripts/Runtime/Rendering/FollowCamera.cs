@@ -1,4 +1,5 @@
 using UnityEngine;
+using CapySwarm.Game;
 
 namespace CapySwarm.Rendering
 {
@@ -16,8 +17,18 @@ namespace CapySwarm.Rendering
         [SerializeField] private float _referenceOrthographicSize = ResponsiveZoomMath.ReferenceOrthographicSize;
 
         private Camera _camera;
+        private Rect _arenaBounds = ArenaDefinition.DefaultWorldBoundsUnits;
 
         public Camera Camera => _camera;
+
+        /// <summary>Sets the authored arena bounds used to keep the visible viewport on the arena.</summary>
+        public void SetBounds(Rect bounds)
+        {
+            _arenaBounds = bounds.width > 0f && bounds.height > 0f
+                ? bounds
+                : ArenaDefinition.DefaultWorldBoundsUnits;
+            ClampCurrentPosition();
+        }
 
         private void Awake()
         {
@@ -37,7 +48,18 @@ namespace CapySwarm.Rendering
         private void SnapToTarget()
         {
             Vector3 t = _target.position;
-            transform.position = new Vector3(t.x, t.y, transform.position.z);
+            if (_camera == null)
+            {
+                transform.position = new Vector3(t.x, t.y, transform.position.z);
+                return;
+            }
+
+            Vector2 clamped = ClampCenterToBounds(
+                _arenaBounds,
+                new Vector2(t.x, t.y),
+                _camera.orthographicSize,
+                _camera.aspect);
+            transform.position = new Vector3(clamped.x, clamped.y, transform.position.z);
         }
 
         private void LateUpdate()
@@ -52,13 +74,23 @@ namespace CapySwarm.Rendering
 
             if (_instantFollow)
             {
-                transform.position = new Vector3(target.x, target.y, current.z);
+                Vector2 clamped = ClampCenterToBounds(
+                    _arenaBounds,
+                    new Vector2(target.x, target.y),
+                    _camera.orthographicSize,
+                    _camera.aspect);
+                transform.position = new Vector3(clamped.x, clamped.y, current.z);
                 return;
             }
 
             float t = Mathf.Clamp01(_smoothSpeed * Time.deltaTime);
             Vector3 lerped = Vector3.Lerp(current, new Vector3(target.x, target.y, current.z), t);
-            transform.position = new Vector3(lerped.x, lerped.y, current.z);
+            Vector2 clampedLerped = ClampCenterToBounds(
+                _arenaBounds,
+                new Vector2(lerped.x, lerped.y),
+                _camera.orthographicSize,
+                _camera.aspect);
+            transform.position = new Vector3(clampedLerped.x, clampedLerped.y, current.z);
         }
 
         private void ApplyResponsiveZoom()
@@ -70,7 +102,8 @@ namespace CapySwarm.Rendering
         /// Capture seam: applies the responsive zoom for an EXPLICIT viewport size instead of the live
         /// <c>Screen</c>, letting the demo capture path frame a shot at the design-res mobile viewport
         /// rather than batchmode's small landscape game-view Screen. The next <see cref="LateUpdate"/>
-        /// re-applies the Screen-derived zoom, so callers need no restore step.
+        /// re-applies the Screen-derived zoom; capture callers that render synchronously should use
+        /// <see cref="PrepareCaptureViewport"/>/<see cref="RestoreProductionViewport"/> instead.
         /// </summary>
         public void ApplyResponsiveZoom(float screenWidth, float screenHeight)
         {
@@ -80,6 +113,67 @@ namespace CapySwarm.Rendering
             ResponsiveZoomResult result = ResponsiveZoomMath.Compute(screenWidth, screenHeight);
             float visibleHeightFactor = result.VisibleHeight / ResponsiveZoomMath.DesignHeight;
             _camera.orthographicSize = _referenceOrthographicSize * visibleHeightFactor / result.Zoom;
+        }
+
+        /// <summary>
+        /// Prepares this camera for an explicit capture viewport. The capture aspect must be applied
+        /// before clamping so the visible portrait rectangle stays inside the arena.
+        /// </summary>
+        public void PrepareCaptureViewport(float screenWidth, float screenHeight)
+        {
+            if (_camera == null)
+                return;
+
+            if (screenWidth > 0f && screenHeight > 0f)
+                _camera.aspect = screenWidth / screenHeight;
+            ApplyResponsiveZoom(screenWidth, screenHeight);
+            ClampCurrentPosition();
+        }
+
+        /// <summary>Restores the production Screen-derived framing after an explicit capture.</summary>
+        public void RestoreProductionViewport()
+        {
+            if (_camera == null)
+                return;
+
+            _camera.ResetAspect();
+            ApplyResponsiveZoom();
+            ClampCurrentPosition();
+        }
+
+        internal static Vector2 ClampCenterToBounds(
+            Rect bounds,
+            Vector2 desiredCenter,
+            float orthographicSize,
+            float aspect)
+        {
+            if (float.IsNaN(orthographicSize) || float.IsInfinity(orthographicSize) || orthographicSize < 0f ||
+                float.IsNaN(aspect) || float.IsInfinity(aspect) || aspect < 0f)
+                return bounds.center;
+
+            float halfHeight = orthographicSize;
+            float halfWidth = orthographicSize * aspect;
+            float x = ClampAxis(desiredCenter.x, bounds.xMin + halfWidth, bounds.xMax - halfWidth, bounds.center.x);
+            float y = ClampAxis(desiredCenter.y, bounds.yMin + halfHeight, bounds.yMax - halfHeight, bounds.center.y);
+            return new Vector2(x, y);
+        }
+
+        private static float ClampAxis(float value, float min, float max, float fallback)
+        {
+            return min <= max ? Mathf.Clamp(value, min, max) : fallback;
+        }
+
+        private void ClampCurrentPosition()
+        {
+            if (_camera == null)
+                return;
+
+            Vector2 clamped = ClampCenterToBounds(
+                _arenaBounds,
+                transform.position,
+                _camera.orthographicSize,
+                _camera.aspect);
+            transform.position = new Vector3(clamped.x, clamped.y, transform.position.z);
         }
     }
 }

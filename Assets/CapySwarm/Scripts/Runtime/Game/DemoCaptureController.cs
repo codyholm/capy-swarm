@@ -38,7 +38,7 @@ namespace CapySwarm.Game
         /// <summary>
         /// Initialize the capture controller with output settings.
         /// </summary>
-        /// <param name="captureDir">Absolute path or path relative to the Unity Assets directory</param>
+        /// <param name="captureDir">Directory path (can be res://, user://, or absolute)</param>
         /// <param name="everyFrames">Capture every N frames (minimum 1)</param>
         /// <param name="count">Total number of frames to capture</param>
         public void Initialize(string captureDir, int everyFrames, int count)
@@ -193,16 +193,6 @@ namespace CapySwarm.Game
                     return;
                 }
 
-                // Mobile-first framing: render the capture at the design-resolution portrait viewport
-                // instead of batchmode's small landscape Screen. Applying the responsive zoom for those
-                // same dimensions makes a design-aspect shot read zoom=1 and the authored
-                // ReferenceOrthographicSize (the framing a design phone shows), not the Screen-derived
-                // zoom clamp. The FollowCamera shares this GameObject (GameController captures
-                // _camera.Camera); its next LateUpdate re-applies the Screen-derived zoom, so the
-                // override needs no restore here.
-                viewport.GetComponent<FollowCamera>()?.ApplyResponsiveZoom(
-                    ResponsiveZoomMath.DesignWidth, ResponsiveZoomMath.DesignHeight);
-
                 if (!TryCaptureCameraToPng(viewport, capturePath, (int)ResponsiveZoomMath.DesignWidth, (int)ResponsiveZoomMath.DesignHeight))
                 {
                     WarnUnsupportedOnce("no pixel data (renderer may not support captures, e.g. -nographics)");
@@ -281,6 +271,8 @@ namespace CapySwarm.Game
             RenderTexture previousTarget = camera.targetTexture;
             Texture2D frame = null;
             bool aspectOverridden = false;
+            FollowCamera followCamera = null;
+            bool followCameraPrepared = false;
 
             try
             {
@@ -290,6 +282,14 @@ namespace CapySwarm.Game
                 {
                     camera.aspect = (float)width / height;
                     aspectOverridden = true;
+                    followCamera = camera.GetComponent<FollowCamera>();
+                    if (followCamera != null)
+                    {
+                        // The target and explicit aspect must exist before FollowCamera clamps:
+                        // Unity derives a targetless camera's aspect from Screen instead.
+                        followCamera.PrepareCaptureViewport(width, height);
+                        followCameraPrepared = true;
+                    }
                 }
                 // ScreenSpaceCamera canvases derive their rect from the target camera. The capture
                 // target/aspect were assigned synchronously above, so force responsive layout to
@@ -318,6 +318,8 @@ namespace CapySwarm.Game
                 // this method overrode it.
                 if (aspectOverridden)
                     camera.ResetAspect();
+                if (followCameraPrepared)
+                    followCamera.RestoreProductionViewport();
                 RenderTexture.active = previousActive;
                 if (renderTexture != null)
                     RenderTexture.ReleaseTemporary(renderTexture);
@@ -337,7 +339,7 @@ namespace CapySwarm.Game
 
         /// <summary>
         /// Resolves a capture directory path to an absolute filesystem path.
-        /// Relative paths are resolved beneath the Unity Assets directory.
+        /// Handles res://, user://, and relative paths.
         /// </summary>
         internal static string ResolveCaptureDirectory(string requestedDir)
         {
@@ -345,6 +347,11 @@ namespace CapySwarm.Game
                 return null;
 
             string dir = requestedDir.Trim();
+
+            if (dir.StartsWith("res://", StringComparison.Ordinal))
+                return Path.Combine(Application.dataPath, dir.Substring("res://".Length));
+            if (dir.StartsWith("user://", StringComparison.Ordinal))
+                return Path.Combine(Application.persistentDataPath, dir.Substring("user://".Length));
 
             if (Path.IsPathRooted(dir))
                 return dir;

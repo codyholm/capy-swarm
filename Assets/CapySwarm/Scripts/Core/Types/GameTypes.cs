@@ -129,10 +129,51 @@ namespace CapySwarm.Types
     {
         private float? _endlessBotSpawnIntervalOverride;
 
+        // The generic values are the legacy/shared values used by Arcade. Endless may opt into
+        // a separate candidate without changing the hidden mode's historical behavior.
         public float FoodSpawnRateMultiplier { get; set; } = 1f;
         public float BotSpeedMultiplier { get; set; } = 1f;
+        public float? EndlessFoodSpawnRateMultiplierOverride { get; set; }
+        public float? EndlessBotSpeedMultiplierOverride { get; set; }
         public int? ArcadeBotCountOverride { get; set; }
         public int? EndlessMaxBotCountOverride { get; set; }
+        public int? EndlessBotStartingSizeMinOverride { get; set; }
+        public int? EndlessBotStartingSizeMaxOverride { get; set; }
+
+        public float ResolveFoodSpawnRateMultiplier(GameMode mode)
+        {
+            return mode == GameMode.Endless
+                ? EndlessFoodSpawnRateMultiplierOverride ?? FoodSpawnRateMultiplier
+                : FoodSpawnRateMultiplier;
+        }
+
+        public float ResolveBotSpeedMultiplier(GameMode mode)
+        {
+            return mode == GameMode.Endless
+                ? EndlessBotSpeedMultiplierOverride ?? BotSpeedMultiplier
+                : BotSpeedMultiplier;
+        }
+
+        /// <summary>
+        /// Resolves the inclusive Battle bot starting-size range from a paired arena override or
+        /// the supplied global defaults. Both override fields must be authored together.
+        /// </summary>
+        public (int Min, int Max) ResolveEndlessBotStartingSizeRange(int defaultMin, int defaultMax)
+        {
+            bool hasMin = EndlessBotStartingSizeMinOverride.HasValue;
+            bool hasMax = EndlessBotStartingSizeMaxOverride.HasValue;
+            if (hasMin != hasMax)
+                throw new InvalidOperationException("Endless bot starting-size overrides must be authored as a pair.");
+
+            int min = hasMin ? EndlessBotStartingSizeMinOverride.Value : defaultMin;
+            int max = hasMax ? EndlessBotStartingSizeMaxOverride.Value : defaultMax;
+            if (min < 1)
+                throw new InvalidOperationException("Endless bot starting-size minimum must be at least 1.");
+            if (max < min)
+                throw new InvalidOperationException("Endless bot starting-size maximum must be at least the minimum.");
+
+            return (min, max);
+        }
 
         /// <summary>Optional endless bot-spawn cadence in seconds; null uses the global interval.
         /// Authored values must be finite and positive.</summary>

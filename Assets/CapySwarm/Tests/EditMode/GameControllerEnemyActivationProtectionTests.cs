@@ -88,6 +88,32 @@ namespace CapySwarm.Tests
         }
 
         [Test]
+        public void StartRound_ArcadeUsesLegacyArenaFoodAndBotSpeedMultipliers()
+        {
+            _controller.StartRound(ArenaId.Mall, GameMode.Arcade);
+            GameContext ctx = _controller.Context;
+
+            Assert.AreEqual(1f, ctx.ArenaBotSpeedMultiplier, 0.0001f);
+            Assert.AreEqual(
+                SpawnController.GetFoodSpawnIntervalSeconds(GameConstants.FoodSpawnRatePerSecond, 1f),
+                ctx.GetPickupStreamDefinition(PickupStreamId.Food).CadenceSeconds,
+                0.0001f);
+        }
+
+        [Test]
+        public void StartRound_EndlessUsesCandidateArenaFoodAndBotSpeedMultipliers()
+        {
+            _controller.StartRound(ArenaId.Mall, GameMode.Endless);
+            GameContext ctx = _controller.Context;
+
+            Assert.AreEqual(0.95f, ctx.ArenaBotSpeedMultiplier, 0.0001f);
+            Assert.AreEqual(
+                SpawnController.GetFoodSpawnIntervalSeconds(GameConstants.FoodSpawnRatePerSecond, 1.10f),
+                ctx.GetPickupStreamDefinition(PickupStreamId.Food).CadenceSeconds,
+                0.0001f);
+        }
+
+        [Test]
         public void StartRound_DemoFlagAndForcedTargetsUseSpawnBotAtActivationFunnel()
         {
             DemoMode.ArgsProvider = new CapyDemoArgsProvider(
@@ -110,7 +136,9 @@ namespace CapySwarm.Tests
             GameContext ctx = _controller.Context;
             ctx.BotManager.TickSpawnProtections(GameConstants.EnemyActivationProtectionSeconds);
             int previousCount = ctx.BotManager.Count;
-            ctx.State.ElapsedTime = GameConstants.EndlessBotSpawnInterval;
+            float spawnInterval = ctx.State.ArenaConfig?.Tuning?.EndlessBotSpawnIntervalOverride
+                ?? GameConstants.EndlessBotSpawnInterval;
+            ctx.State.ElapsedTime = spawnInterval;
 
             InvokeFixedUpdate(_controller);
 

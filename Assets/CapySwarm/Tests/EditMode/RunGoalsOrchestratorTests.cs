@@ -3,6 +3,7 @@ namespace CapySwarm.Tests
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Reflection;
     using NUnit.Framework;
     using CapySwarm.Config;
     using CapySwarm.Game;
@@ -45,6 +46,7 @@ namespace CapySwarm.Tests
             CapyTestLog.PrintAction = _ => { };
             DemoRng.Reset();
             DemoRng.ResetDelegates();
+            DemoReport.Enable(null);
         }
 
         private static GameContext BuildContext(GameMode mode = GameMode.Endless, ArenaId arenaId = ArenaId.Mall)
@@ -236,6 +238,8 @@ namespace CapySwarm.Tests
             var ctx = BuildContext(GameMode.Endless);
             var orchestrator = new RunGoalsOrchestrator();
             orchestrator.SelectFor(ctx);
+            DemoReport.Enable("memory://goal-balance.json");
+            DemoReport.Begin("mall", "endless", seed: SelectionSeed, runSeconds: 12);
             lines.Clear(); // isolate from the 3 goal_selected lines above
 
             RunGoal completingGoal = PrepareExactlyOneGoalForCompletion(ctx, orchestrator.ActiveGoals);
@@ -254,6 +258,11 @@ namespace CapySwarm.Tests
             StringAssert.Contains("frame=42", lines[0]);
             StringAssert.Contains($"bonus={RunGoals.CompletionCoinBonus}", lines[0]);
             Assert.AreEqual(1, orchestrator.ActiveGoals.Count(g => g.Completed));
+            var balanceEvents = GetBalanceEvents();
+            Assert.AreEqual(1, balanceEvents.Count);
+            Assert.AreEqual("goal_completed", balanceEvents[0]["event"]);
+            Assert.AreEqual(completingGoal.Id, balanceEvents[0]["goal_id"]);
+            Assert.AreEqual(RunGoals.CompletionCoinBonus, balanceEvents[0]["bonus"]);
 
             lines.Clear();
             foreach (var other in orchestrator.ActiveGoals.Where(g => !ReferenceEquals(g, completingGoal)))
@@ -402,6 +411,13 @@ namespace CapySwarm.Tests
             var orchestrator = new RunGoalsOrchestrator();
 
             Assert.DoesNotThrow(() => orchestrator.Tick(new GameContext()));
+        }
+
+        private static List<Dictionary<string, object>> GetBalanceEvents()
+        {
+            FieldInfo field = typeof(DemoReport).GetField(
+                "_balanceEvents", BindingFlags.NonPublic | BindingFlags.Static);
+            return (List<Dictionary<string, object>>)field.GetValue(null);
         }
     }
 }

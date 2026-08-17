@@ -238,7 +238,7 @@ public static class GameConstants
     public const float BotWanderTimeMax = 7f;
 
     // ==================== FOOD SYSTEM ====================
-    public const float FoodSpawnRatePerSecond = 4f;   // Food spawns per second
+    public const float FoodSpawnRatePerSecond = 3f;   // Food spawns per second
 
     // ==================== SPAWN / AMBIENT DISTRIBUTION TUNING ====================
     /// <summary>Minimum pickup age before distant ambient supply may be replaced.</summary>
@@ -262,7 +262,7 @@ public static class GameConstants
     public const float CoinSpawnRatio = 0.5f;         // Multiply bot size by this ratio
     public const int AmbientCoinMaxCount = 100;
     public const float AmbientCoinSpawnIntervalSeconds = 4f;
-    public const int AmbientCoinRequestCount = 2;
+    public const int AmbientCoinRequestCount = 1;
 
     public const float RewardCoinExpiryMinimumAgeSeconds = 60f;
     public const float RewardCoinExpiryProtectedRangePx = 1400f;
@@ -283,27 +283,26 @@ public static class GameConstants
     // ==================== BATTLE ABILITIES (ENDLESS) ====================
     // Battle mode is represented as GameMode.Endless internally.
     // Abilities are triggered when the Battle score crosses a threshold.
-    // We use an explicit early-game curve for faster "juice" up front, then a steady step.
+    // Live InputSystem calibration keeps the opening choice within the pacing target while later
+    // thresholds widen steadily to avoid rapid choice bursts as the herd grows.
     // Index is "abilities already chosen" (0 => first ability).
     public static readonly int[] BattleAbilityScoreThresholdCurve =
     {
-        // Targets (approx): first ability ~12.5s (deterministic mall endless seed=42), then a steady early cadence.
-        // Score = (maxHerdSize*10) + (botsDefeated*20).
-        // NOTE: tuned against deterministic Endless run (mall seed=42) so first pick lands earlier.
-        60,   // 1st ability
-        110,  // 2nd
-        170,  // 3rd
-        240,  // 4th
-        320,  // 5th
-        410,  // 6th
-        510,  // 7th
-        620,  // 8th
-        740,  // 9th
-        870,  // 10th
+        // Score = (maxHerdSize * 10) + (botsDefeated * 20).
+        100,  // 1st ability (zero-defeat herd size 10)
+        280,  // 2nd (28)
+        520,  // 3rd (52)
+        750,  // 4th (75)
+        1010, // 5th (101)
+        1300, // 6th (130)
+        1620, // 7th (162)
+        1970, // 8th (197)
+        2350, // 9th (235)
+        2760, // 10th (276)
     };
 
-    // After the curve, thresholds continue increasing at a steady rate.
-    public const int BattleAbilityScoreThresholdStepAfterCurve = 200;
+    // After the curve, thresholds continue increasing at the candidate's steady tail step.
+    public const int BattleAbilityScoreThresholdStepAfterCurve = 450;
 
     public const int BattleAbilityChoicesCount = 3;
     public const float BattleAbilityAutoPickSeconds = 20f;

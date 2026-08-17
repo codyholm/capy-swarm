@@ -252,10 +252,14 @@ namespace CapySwarm.Game
             _botAI.UpdateBotAI(_ctx);                   // 4  bot AI
             _botAI.ProcessPendingBotRespawns(_ctx);     // 5  pending respawns
             _roundFlow.CheckGameConditions(_ctx);       // 6  win/loss
+            if (StopAfterRoundEnd())
+                return;
             _spawning.UpdateSpawning(_ctx, dt);         // 7  spawning
             _spawning.UpdateShield(_ctx);               // 8  shield timer
             _ctx.Difficulty?.Update(_ctx.State);        // 9  difficulty (endless scaling)
             _collisions.CheckPlayerCollisions(_ctx);    // 10 player collisions (food→…→battle)
+            if (StopAfterRoundEnd())
+                return;
             _collisions.CheckBotFoodCollisions(_ctx);   // 10b bots eat food
             _abilities.Tick(_ctx, dt);                  // 11 abilities
             // 11b ability choice threshold reached: pause + show the overlay. Guarded on
@@ -272,6 +276,22 @@ namespace CapySwarm.Game
             if (!_ctx.State.IsGameOver && !_abilities.IsChoosingAbility)
                 _demoAbilities.Tick(_ctx, _abilities);
             TickDemoCapture();                         // 12c demo screenshot capture
+        }
+
+        /// <summary>
+        /// Ends the fixed-step immediately after a loss is observed. Collision and condition
+        /// checks can finalize a round in the middle of this method; no later spawn, pickup, or
+        /// ability work may mutate the state captured by <see cref="RoundFlowOrchestrator.EndRound"/>
+        /// before the demo report is written.
+        /// </summary>
+        private bool StopAfterRoundEnd()
+        {
+            if (_ctx?.State == null || !_ctx.State.IsGameOver)
+                return false;
+
+            if (_ctx.DemoModeEnabled)
+                DemoOrchestrator.EndRun(_ctx);
+            return true;
         }
 
         /// <summary>Opens the ability choice overlay: pauses, hides the pause menu (see
@@ -314,7 +334,7 @@ namespace CapySwarm.Game
             _ctx.State = _roundFlow.BuildRoundState(loaded, arenaId, mode);
             _ctx.ConfigurePickupStreams();
             EnsureArenaFillBackground(arenaId, boundsUnits, loaded.Instance);
-            _ctx.ArenaBotSpeedMultiplier = _ctx.State.ArenaConfig.Tuning?.BotSpeedMultiplier ?? 1f;
+            _ctx.ArenaBotSpeedMultiplier = _ctx.State.ArenaConfig.Tuning?.ResolveBotSpeedMultiplier(_ctx.State.Mode) ?? 1f;
             _ctx.UsePhysicsObstacles = loaded.Obstacles.Count > 0;
             _ctx.ObstacleRects = SpawnHelper.GetObstacleRects(_ctx.State.ArenaConfig);
             _ctx.FoodEatenThisRound = 0;
@@ -398,7 +418,10 @@ namespace CapySwarm.Game
 
             // --- camera ---
             if (_camera != null)
+            {
+                _camera.SetBounds(boundsUnits);
                 _camera.SetTarget(_playerHerd.HeroTransform);
+            }
 
             if (AudioManager.Instance != null) AudioManager.Instance.PlayBackgroundMusic();
 

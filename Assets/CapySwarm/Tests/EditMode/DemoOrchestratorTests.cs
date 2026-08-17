@@ -4,6 +4,7 @@ namespace CapySwarm.Tests
     using System.Collections.Generic;
     using System.IO;
     using System.Reflection;
+    using System.Text.Json;
     using NUnit.Framework;
     using UnityEngine;
     using CapySwarm.Config;
@@ -72,6 +73,15 @@ namespace CapySwarm.Tests
             Assert.AreEqual(4, snapshots[0]["pressure_level"]);
             Assert.AreEqual(1, snapshots[0]["energy_spawn_rate_level"]);
             Assert.AreEqual(1.25f, (float)snapshots[0]["speed_multiplier"], 1e-6f);
+            Assert.AreEqual(0, snapshots[0]["lives_remaining"]);
+            Assert.AreEqual(7, snapshots[0]["max_herd_size"]);
+            Assert.AreEqual(3, snapshots[0]["bots_defeated"]);
+            Assert.AreEqual(0, snapshots[0]["coin_pickups_collected"]);
+            Assert.AreEqual(0, snapshots[0]["coins_collected"]);
+            Assert.AreEqual(0, snapshots[0]["food_active"]);
+            Assert.AreEqual(0, snapshots[0]["coin_active"]);
+            Assert.AreEqual(0, snapshots[0]["shield_active"]);
+            Assert.AreEqual(0, snapshots[0]["energy_active"]);
 
             // bot_metrics is populated (one row per bot) instead of staying absent, per
             // HerdView.ComputeOverlapMetrics.
@@ -130,6 +140,35 @@ namespace CapySwarm.Tests
             Assert.IsTrue(File.Exists(reportPath), "DemoReport.Write should create the timed-run report file.");
             Assert.AreEqual(1, CountLines(" event=report "));
             Assert.AreEqual(1, CountLines(" event=summary "));
+
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(reportPath)))
+            {
+                Assert.AreEqual("duration", document.RootElement.GetProperty("end_reason").GetString());
+                Assert.IsTrue(document.RootElement.GetProperty("final_summary").TryGetProperty("elapsed_seconds", out _));
+                Assert.AreEqual(0, document.RootElement.GetProperty("balance_events").GetArrayLength());
+            }
+        }
+
+        [Test]
+        public void EndRun_WhenArcadeGameIsOverEarly_WritesGameOverMetadata()
+        {
+            string reportPath = TempReportPath("arcade-game-over");
+            var ctx = BuildContext(reportPath, elapsedTime: 12f, runSeconds: 50);
+            ctx.State.Mode = GameMode.Arcade;
+            ctx.State.IsGameOver = true;
+            DemoReport.Enable(ctx.DemoReportPath);
+            DemoReport.Begin("mall", "arcade", seed: 42, runSeconds: ctx.DemoRunSeconds);
+
+            Assert.IsTrue(DemoOrchestrator.EndRun(ctx));
+
+            using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(reportPath)))
+            {
+                Assert.AreEqual("game_over", document.RootElement.GetProperty("end_reason").GetString());
+                Assert.AreEqual("arcade", document.RootElement.GetProperty("mode").GetString());
+                Assert.AreEqual(12f,
+                    document.RootElement.GetProperty("final_summary").GetProperty("elapsed_seconds").GetSingle(),
+                    1e-6f);
+            }
         }
 
         private GameContext BuildContext(string reportPath, float elapsedTime, int runSeconds)

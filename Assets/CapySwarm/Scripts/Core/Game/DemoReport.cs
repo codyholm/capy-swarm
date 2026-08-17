@@ -22,6 +22,7 @@ namespace CapySwarm.Game
         private static readonly List<Dictionary<string, object>> _snapshots = new();
         private static readonly List<Dictionary<string, object>> _abilityPicks = new();
         private static readonly List<Dictionary<string, object>> _abilityEvents = new();
+        private static readonly List<Dictionary<string, object>> _balanceEvents = new();
         private static readonly List<Dictionary<string, object>> _pickupEvents = new();
         private static readonly List<Dictionary<string, object>> _failures = new();
 
@@ -78,6 +79,7 @@ namespace CapySwarm.Game
             _snapshots.Clear();
             _abilityPicks.Clear();
             _abilityEvents.Clear();
+            _balanceEvents.Clear();
             _pickupEvents.Clear();
             _failures.Clear();
 
@@ -114,7 +116,16 @@ namespace CapySwarm.Game
             int pressureLevel,
             int energySpawnRateLevel,
             float speedMultiplier,
-            object botMetrics = null)
+            object botMetrics = null,
+            int livesRemaining = 0,
+            int maxHerdSize = 0,
+            int botsDefeated = 0,
+            int coinPickupsCollected = 0,
+            int coinsCollected = 0,
+            int foodActive = 0,
+            int coinActive = 0,
+            int shieldActive = 0,
+            int energyActive = 0)
         {
             if (!IsEnabled)
                 return;
@@ -134,6 +145,15 @@ namespace CapySwarm.Game
                 ["pressure_level"] = pressureLevel,
                 ["energy_spawn_rate_level"] = energySpawnRateLevel,
                 ["speed_multiplier"] = speedMultiplier,
+                ["lives_remaining"] = livesRemaining,
+                ["max_herd_size"] = maxHerdSize,
+                ["bots_defeated"] = botsDefeated,
+                ["coin_pickups_collected"] = coinPickupsCollected,
+                ["coins_collected"] = coinsCollected,
+                ["food_active"] = foodActive,
+                ["coin_active"] = coinActive,
+                ["shield_active"] = shieldActive,
+                ["energy_active"] = energyActive,
             };
 
             if (botMetrics != null)
@@ -181,6 +201,35 @@ namespace CapySwarm.Game
 
             _abilityEvents.Add(entry);
             Inc("ability_events", 1);
+        }
+
+        /// <summary>
+        /// Adds one ordered balance outcome. The method is deliberately gated before creating the
+        /// event dictionary so normal runtime (non-demo) frames remain allocation-free.
+        /// </summary>
+        public static void AddBalanceEvent(
+            int frame,
+            float tSeconds,
+            string eventName,
+            Dictionary<string, object> fields = null)
+        {
+            if (!IsEnabled)
+                return;
+
+            var entry = new Dictionary<string, object>
+            {
+                ["frame"] = frame,
+                ["t_seconds"] = tSeconds,
+                ["event"] = eventName,
+            };
+
+            if (fields != null)
+            {
+                foreach (var kv in fields)
+                    entry[kv.Key] = kv.Value;
+            }
+
+            _balanceEvents.Add(entry);
         }
 
         public static void AddPickupEvent(
@@ -453,7 +502,11 @@ namespace CapySwarm.Game
 
         public static int FailureCount => _failures.Count;
 
-        public static void Write(int finalPlayerSize, int finalBotCount)
+        public static void Write(
+            int finalPlayerSize,
+            int finalBotCount,
+            string endReason = "duration",
+            Dictionary<string, object> finalSummary = null)
         {
             if (!_enabled || string.IsNullOrWhiteSpace(_path))
                 return;
@@ -469,11 +522,14 @@ namespace CapySwarm.Game
                 ["counters"] = _counters,
                 ["final_player_size"] = finalPlayerSize,
                 ["final_bot_count"] = finalBotCount,
+                ["end_reason"] = string.IsNullOrWhiteSpace(endReason) ? "duration" : endReason,
+                ["final_summary"] = finalSummary ?? new Dictionary<string, object>(),
                 ["assertion_failures"] = _failures.Count,
                 ["failures"] = _failures,
                 ["snapshots"] = _snapshots,
                 ["ability_picks"] = _abilityPicks,
                 ["ability_events"] = _abilityEvents,
+                ["balance_events"] = _balanceEvents,
                 ["pickup_events"] = _pickupEvents,
             };
 

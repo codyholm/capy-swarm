@@ -1,6 +1,7 @@
 namespace CapySwarm.Tests
 {
     using System.Collections.Generic;
+    using System.Reflection;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
@@ -40,6 +41,7 @@ namespace CapySwarm.Tests
             _spawned.Clear();
             DemoRng.Reset();
             DemoRng.ResetDelegates();
+            DemoReport.Enable(null);
         }
 
         // ============================== battle branches ==============================
@@ -52,6 +54,26 @@ namespace CapySwarm.Tests
 
             Assert.AreEqual(5, playerHerd.TotalSize, "player-bigger: player steals 1 (4 -> 5)");
             Assert.AreEqual(2, bot.TotalSize, "player-bigger: bot loses 1 (3 -> 2, not defeated)");
+        }
+
+        [Test]
+        public void Battle_Resolved_EmitsCausalBalanceEventAfterOutcome()
+        {
+            var (ctx, playerHerd, bot) = SetupBattle(playerSize: 4, botSize: 3, botType: EnemyType.Hedgehog);
+            DemoReport.Enable("memory://battle-balance.json");
+            DemoReport.Begin("mall", "endless", seed: 42, runSeconds: 12);
+
+            new CollisionsOrchestrator().CheckBotBattles(ctx, playerHerd.LeaderPosition);
+
+            var events = GetBalanceEvents();
+            Assert.AreEqual(1, events.Count);
+            Assert.AreEqual("battle_resolved", events[0]["event"]);
+            Assert.AreEqual(4, events[0]["player_size_before"]);
+            Assert.AreEqual(5, events[0]["player_size_after"]);
+            Assert.AreEqual(3, events[0]["bot_size_before"]);
+            Assert.AreEqual(2, events[0]["bot_size_after"]);
+            Assert.AreEqual("player_won", events[0]["result"]);
+            Assert.AreEqual("hedgehog", events[0]["enemy_type"]);
         }
 
         [Test]
@@ -360,11 +382,19 @@ namespace CapySwarm.Tests
         {
             // bot-bigger (player -5) but player has an active shield -> TryAbsorbIncomingHit absorbs, no shrink.
             var (ctx, playerHerd, bot) = SetupBattle(playerSize: 8, botSize: 15, botType: EnemyType.Hedgehog, hasShield: true);
+            DemoReport.Enable("memory://shield-balance.json");
+            DemoReport.Begin("mall", "endless", seed: 42, runSeconds: 12);
             new CollisionsOrchestrator().CheckBotBattles(ctx, playerHerd.LeaderPosition);
 
             Assert.AreEqual(8, playerHerd.TotalSize, "shield absorbs the battle hit: player does NOT shrink");
             Assert.AreEqual(16, bot.TotalSize, "the bot still grows (+1) even when the player's hit is absorbed");
             Assert.IsFalse(ctx.State.HasActiveShield, "the shield is consumed on absorb");
+            var events = GetBalanceEvents();
+            Assert.AreEqual(2, events.Count, "absorption and resolved battle should both be recorded");
+            Assert.AreEqual("incoming_hit_absorbed", events[0]["event"]);
+            Assert.AreEqual("battle", events[0]["cause"]);
+            Assert.AreEqual("pickup_shield", events[0]["provider"]);
+            Assert.AreEqual("battle_resolved", events[1]["event"]);
         }
 
         [Test]
@@ -597,6 +627,13 @@ namespace CapySwarm.Tests
             }
 
             return null;
+        }
+
+        private static List<Dictionary<string, object>> GetBalanceEvents()
+        {
+            FieldInfo field = typeof(DemoReport).GetField(
+                "_balanceEvents", BindingFlags.NonPublic | BindingFlags.Static);
+            return (List<Dictionary<string, object>>)field.GetValue(null);
         }
     }
 }
